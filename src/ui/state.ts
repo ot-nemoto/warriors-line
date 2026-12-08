@@ -1,5 +1,6 @@
 import { DEFAULT_CONFIG, makeConfig, type DamageMode, type GameConfig } from '../core/config';
 import type { ArmySetup, Reaction, UnitSetup, UnitType, Vec } from '../core/types';
+import { COMMANDERS } from '../data/commanders';
 import { PRESETS } from '../data/presets';
 
 /** プレイヤーの編制・配置・指示と、対戦設定 */
@@ -98,12 +99,20 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
   return { ...plan, army: { units } };
 }
 
+/** 今はいない武将の割り当てを外す（画面で選び直せない値を残さないため） */
+function dropUnknownCommanders(plan: PlayerPlan): PlayerPlan {
+  for (const unit of plan.army.units) {
+    if (unit.commanderId !== undefined && !Object.hasOwn(COMMANDERS, unit.commanderId)) delete unit.commanderId;
+  }
+  return plan;
+}
+
 export function loadPlan(): PlayerPlan {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const plan = JSON.parse(raw) as PlayerPlan;
-      if (plan.army?.units?.length && plan.army.units.every((unit) => Array.isArray(unit.path))) return plan;
+      if (plan.army?.units?.length && plan.army.units.every((unit) => Array.isArray(unit.path))) return dropUnknownCommanders(plan);
     }
   } catch {
     /* 旧版の保存データがあれば読み込む */

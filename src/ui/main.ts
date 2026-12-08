@@ -1,9 +1,11 @@
 import './style.css';
 import { EPS } from '../core/config';
 import { add, dist, initialHeading, sub } from '../core/geometry';
-import { runBattle, type MarchEvent } from '../core/simulation';
+import { runBattle, type BattleEvent, type MarchEvent } from '../core/simulation';
+import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, MarchStart, MarchWait, MarchWaypoint, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange, validateArmyForMatch } from '../core/validate';
+import { COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawArrow, drawBattleAlert, drawBattleRipple, drawUnitRanges, drawField, drawUnit, MARCH_ROUTE_COLOR, ORDER_COLORS, fieldLegend, setupCanvas, TYPE_NAME, unitBodyContains, VIEW, View } from './render';
 import { showRules } from './rules';
@@ -65,6 +67,10 @@ function segmentLabel(unit: UnitSetup, index: number): string | undefined {
 function segmentOptionLabel(unit: UnitSetup, index: number): string {
   return segmentLabel(unit, index - 1) ?? `終点・${waypointLabel(unit.path[index - 1], index - 1)}`;
 }
+/** 部隊に割り当てた武将。いなければ経路で指示する */
+const commanderOf = (unit: UnitSetup) => (unit.commanderId === undefined ? undefined : COMMANDERS[unit.commanderId]);
+/** 盤面の駒に付ける武将の印（武将名の頭文字） */
+const commanderMark = (unit: UnitSetup) => commanderOf(unit)?.name.charAt(0);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 function orderColor(unitId: string): string {
@@ -276,7 +282,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         <label for="arrival-target-picker">地点一覧</label>
         <select id="arrival-target-picker">
           <option value="" selected disabled>味方の地点を選ぶ</option>
-          ${plan.army.units.map((ally, unitIndex) => ally === unit || !ally.path.length ? '' : `
+          ${plan.army.units.map((ally, unitIndex) => ally === unit || !ally.path.length || commanderOf(ally) ? '' : `
             <optgroup label="${unitLabel(ally, unitIndex)}">
               ${ally.path.map((point, index) => `<option value="${unitIndex}:${index}">${esc(waypointLabel(point, index))}</option>`).join('')}
             </optgroup>`).join('')}
@@ -292,7 +298,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const start = getCondition(unit);
     const signal = start?.kind === 'contact' || start?.kind === 'arrival' ? start : undefined;
     const value = signal?.kind === 'contact' ? `contact:${signal.allyId}` : start?.kind ?? (point ? 'none' : 'time');
-    const hasTargets = plan.army.units.some((ally) => ally !== unit && ally.path.length > 0);
+    const hasTargets = plan.army.units.some((ally) => ally !== unit && ally.path.length > 0 && !commanderOf(ally));
     const options = [
       ...(point ? [['none', '合図なし']] : []),
       ['time', '開戦からの時間'],
@@ -362,6 +368,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   function renderMarchPlan(): void {
     const rows: string[] = [];
     for (const [index, unit] of plan.army.units.entries()) {
+      const commander = commanderOf(unit);
+      if (commander) {
+        rows.push(`<li>${unitLabel(unit, index)}・武将「${esc(commander.name)}」が指示する</li>`);
+        continue;
+      }
       const addRow = (idx: number, condition?: MarchStart, wait = 0) => {
         const segment = segmentLabel(unit, idx);
         if (!segment) return;
@@ -372,7 +383,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       addRow(-1, unit.marchStart);
       unit.path.slice(0, -1).forEach((point, idx) => addRow(idx, point.next, point.wait));
     }
-    planItems.innerHTML = rows.length ? `<ul>${rows.join('')}</ul>` : '<p class="small">矢印や頂点に設定した進軍条件がここに表示されます。</p>';
+    planItems.innerHTML = rows.length ? `<ul>${rows.join('')}</ul>` : '<p class="small">矢印や頂点に設定した進軍条件と、武将を割り当てた部隊がここに表示されます。</p>';
   }
 
   planItems.addEventListener('click', (ev) => {
@@ -392,6 +403,12 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const unit = routeUnit();
     if (!unit) {
       routeControls.textContent = '部隊を1つ選ぶと進軍経路を編集できます。';
+      return;
+    }
+    const commander = commanderOf(unit);
+    if (commander) {
+      routeControls.innerHTML = `<p class="small commander-note">武将「${esc(commander.name)}」が戦闘中に行き先と索敵時の反応を決めます。
+        経路で指示するには、武将を「なし」にします。</p>`;
       return;
     }
     const editing = mode.kind === 'draw';
@@ -599,6 +616,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       if (inspectedEnemy) drawArrow(ctx, view, inspectedEnemy.pos, inspectedEnemy.path, INSPECTED_ENEMY_ROUTE_COLOR, 1.45);
     }
     for (const u of plan.army.units) {
+      if (commanderOf(u)) continue;
       if (fieldLines.route || u === editing || pickingArrival) drawArrow(ctx, view, u.pos, pathFor(u), orderColor(u.id));
     }
     if (fieldLines.enemyRoute && inspectedEnemy) {
@@ -662,10 +680,12 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       });
     }
     for (const u of plan.army.units) {
-      const path = u.path.length === 0 && u === editing && draft?.end ? [draft.end] : pathFor(u);
+      const commanded = commanderOf(u) !== undefined;
+      const path = commanded ? [] : u.path.length === 0 && u === editing && draft?.end ? [draft.end] : pathFor(u);
       drawUnit(ctx, view, u.pos, initialHeading(u.pos, path, 'player'), 'player', u.type, cfg.unitStrength, {
         selected: activeTab !== 'enemy' && selected.has(u.id),
-        orderColor: fieldLines.route && u.path.length > 0 ? orderColor(u.id) : undefined,
+        orderColor: !commanded && fieldLines.route && u.path.length > 0 ? orderColor(u.id) : undefined,
+        commanderMark: commanderMark(u),
       });
     }
     if (editing && editingPath) {
@@ -820,7 +840,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       if (!onUnit || (editing === unit && canInsertVertex(hit))) return hit;
     }
     if (onUnit) return undefined;
-    return fieldLines.route ? routeAt(plan.army.units, p) : undefined;
+    return fieldLines.route ? routeAt(plan.army.units.filter((ally) => !commanderOf(ally)), p) : undefined;
   }
 
   const enemyRouteUnitAt = (p: Vec, distance?: number) =>
@@ -1087,10 +1107,16 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
           ${(Object.keys(TYPE_NAME) as UnitType[]).map((type) => `<option value="${type}"
             ${unit.type === type ? 'selected' : ''}>${TYPE_NAME[type]}</option>`).join('')}
         </select></div>
-        <div><label for="unit-reaction">索敵時の反応</label> <select id="unit-reaction">
+        <div><label for="unit-commander">武将</label> <select id="unit-commander">
+          <option value="" ${commanderOf(unit) ? '' : 'selected'}>なし（経路で指示）</option>
+          ${Object.values(COMMANDERS).map((commander) => `<option value="${esc(commander.id)}"
+            ${unit.commanderId === commander.id ? 'selected' : ''}>${esc(commander.name)}</option>`).join('')}
+        </select></div>
+        ${commanderOf(unit) ? '' : `<div><label for="unit-reaction">索敵時の反応</label> <select id="unit-reaction">
           ${(Object.keys(REACTION_LABEL) as Reaction[]).map((reaction) => `<option value="${reaction}"
             ${unit.reaction === reaction ? 'selected' : ''}>${REACTION_LABEL[reaction]}</option>`).join('')}
-        </select></div>
+        </select></div>`}
+        ${commanderOf(unit) ? `<p class="small commander-description">${esc(commanderOf(unit)!.description)}</p>` : ''}
       </div>` : ''}`;
     renderRouteControls();
     renderEnemyControls();
@@ -1145,7 +1171,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (!(control instanceof HTMLSelectElement) || !unit) return;
     if (control.id === 'unit-type') unit.type = control.value as UnitType;
     else if (control.id === 'unit-reaction') unit.reaction = control.value as Reaction;
-    else return;
+    else if (control.id === 'unit-commander') {
+      if (control.value) unit.commanderId = control.value;
+      else delete unit.commanderId;
+      exitRouteEditor();
+    } else return;
     commit();
     unitControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
   });
@@ -1184,7 +1214,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   rippleRadius.addEventListener('change', () => savePlan(plan));
 
   panel.querySelector('#start')!.addEventListener('click', () => {
-    errors = validateArmyForMatch(plan.army, 'player', configFor(plan));
+    errors = validateArmyForMatch(plan.army, 'player', configFor(plan), COMMANDERS);
     if (errors.length) {
       renderPanel();
       return;
@@ -1217,14 +1247,23 @@ const WINNER_LABEL = { player: 'プレイヤーの勝利', enemy: '敵の勝利'
 // 倍率表示の「×1」は観戦用に調整した基準再生速度。
 const NORMAL_PLAYBACK_RATE = 0.65;
 
-const HISTORY_ACTIONS: Record<MarchEvent['kind'], string> = {
+/** 行動履歴に並べる出来事：経路の進み具合と、武将の指示の変更 */
+type OrderEvent = Extract<BattleEvent, { kind: 'order' }>;
+type HistoryEvent = MarchEvent | OrderEvent;
+
+const HISTORY_ACTIONS: Record<HistoryEvent['kind'], string> = {
   arrive: '到着',
   depart: '出発・再出発',
   wait: '待機開始',
   interrupt: '経路の中断',
+  order: '武将の指示',
 };
 
-function createBattleHistory(setup: BattleSetup, events: MarchEvent[], dt: number) {
+function historyEvents(result: { marchEvents: MarchEvent[]; events: BattleEvent[] }): HistoryEvent[] {
+  return [...result.marchEvents, ...result.events.filter((event): event is OrderEvent => event.kind === 'order')];
+}
+
+function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: number) {
   const unitNames = new Map<string, string>([
     ...setup.player.units.map((unit, index) => [`P:${unit.id}`, unitLabel(unit, index)] as const),
     ...setup.enemy.units.map((unit, index) => [`E:${unit.id}`, `敵 ${unitLabel(unit, index)}`] as const),
@@ -1252,7 +1291,21 @@ function createBattleHistory(setup: BattleSetup, events: MarchEvent[], dt: numbe
     return wait.fallbackRemaining === undefined ? reason : `${reason}（合図なしならあと ${wait.fallbackRemaining.toFixed(2)} 秒）`;
   }
 
-  function historyLabel(event: MarchEvent): string {
+  function intentLabel(intent: OrderIntent): string {
+    switch (intent.kind) {
+      case 'hold': return 'その場で待つ';
+      case 'goal': return '敵の本陣へ向かう';
+      case 'attack': return `${unitNames.get(intent.target) ?? '敵部隊'}へ向かう`;
+      case 'move': return `地点（${intent.point.x.toFixed(1)}, ${intent.point.y.toFixed(1)}）へ向かう`;
+    }
+  }
+
+  function historyLabel(event: HistoryEvent): string {
+    if (event.kind === 'order') {
+      const unit = battleUnits.get(event.unit);
+      const commander = unit && commanderOf(unit);
+      return `武将「${commander?.name ?? '不明'}」の指示：${intentLabel(event.intent)}・索敵時は「${REACTION_LABEL[event.reaction]}」`;
+    }
     if (event.kind === 'interrupt') {
       const target = unitNames.get(event.target) ?? '敵部隊';
       return `${event.source === 'ripple' ? '狼煙で検知' : '索敵で発見'}（${target}）・経路を中断して「${REACTION_LABEL[event.reaction]}」`;
@@ -1298,8 +1351,8 @@ function createBattleHistory(setup: BattleSetup, events: MarchEvent[], dt: numbe
   const callbacks: { seek?: (step: number, unit: string) => void; filter?: (unit: string | undefined) => void } = {};
   const stepAt = (time: number) => Math.round(time / dt);
   const selectedUnit = () => unitNames.has(unitFilter.value) ? unitFilter.value : undefined;
-  let ordered: MarchEvent[];
-  let filtered: MarchEvent[];
+  let ordered: HistoryEvent[];
+  let filtered: HistoryEvent[];
   let through = 0;
   let shown = 0;
 
@@ -1328,7 +1381,7 @@ function createBattleHistory(setup: BattleSetup, events: MarchEvent[], dt: numbe
     renderThrough(through);
   }
 
-  function reset(next: MarchEvent[]): void {
+  function reset(next: HistoryEvent[]): void {
     ordered = [...next].sort((a, b) => stepAt(a.time) - stepAt(b.time));
     through = 0;
     applyFilters();
@@ -1352,13 +1405,17 @@ function createReplay() {
   const cfg = configFor(plan);
   const enemy = getPreset(plan.presetId);
   const setup = { player: structuredClone(plan.army), enemy: structuredClone(enemy.army) };
-  const result = runBattle(setup, cfg);
-  const history = createBattleHistory(setup, result.marchEvents, cfg.dt);
+  const result = runBattle(setup, cfg, COMMANDERS);
+  const history = createBattleHistory(setup, historyEvents(result), cfg.dt);
   return { cfg, setup, enemyName: enemy.name, result, history };
 }
 
 function showBattle(replay = createReplay(), selection?: { step: number; unit: string }): void {
   const { cfg, setup, history } = replay;
+  const battleMarks = new Map<string, string | undefined>([
+    ...setup.player.units.map((unit) => [`P:${unit.id}`, commanderMark(unit)] as const),
+    ...setup.enemy.units.map((unit) => [`E:${unit.id}`, commanderMark(unit)] as const),
+  ]);
   const view = new View(cfg);
   let result = replay.result;
   let fingerprint = JSON.stringify(result);
@@ -1438,7 +1495,9 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
       for (const u of setup.enemy.units) drawArrow(ctx, view, u.pos, u.path, MARCH_ROUTE_COLOR.enemy, 1.45);
     }
     if (fieldLines.route) {
-      for (const u of setup.player.units) drawArrow(ctx, view, u.pos, u.path, MARCH_ROUTE_COLOR.player);
+      for (const u of setup.player.units) {
+        if (!commanderOf(u)) drawArrow(ctx, view, u.pos, u.path, MARCH_ROUTE_COLOR.player);
+      }
     }
     if (fieldLines.ripple) {
       for (const ripple of f.ripples) drawBattleRipple(ctx, view, ripple);
@@ -1448,7 +1507,10 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
       if (u.alerted && !u.engaged) drawBattleAlert(ctx, view, u);
     }
     for (const u of f.units) {
-      drawUnit(ctx, view, u, u.heading, u.side, u.type, u.strength, { selected: u.id === inspectedUnit });
+      drawUnit(ctx, view, u, u.heading, u.side, u.type, u.strength, {
+        selected: u.id === inspectedUnit,
+        commanderMark: battleMarks.get(u.id),
+      });
     }
 
     clock.textContent = `経過 ${f.time.toFixed(2)} 秒 ／ 制限 ${cfg.timeLimit} 秒`;
@@ -1513,13 +1575,13 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
     playing = false;
   });
   document.getElementById('rerun')!.addEventListener('click', () => {
-    result = replay.result = runBattle(setup, cfg);
+    result = replay.result = runBattle(setup, cfg, COMMANDERS);
     const fp = JSON.stringify(result);
     rerunNote = fp === fingerprint ? '再実行の結果は前回と完全に一致しました。' : '注意：前回と結果が異なります。';
     fingerprint = fp;
     playT = 0;
     playing = true;
-    history.reset(result.marchEvents);
+    history.reset(historyEvents(result));
     render();
   });
   document.getElementById('back')!.addEventListener('click', () => {

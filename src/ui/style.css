@@ -383,3 +383,10 @@ table.score tr.e td:first-child {
   gap: 4px;
 }
 .field-line-controls input { margin: 0; accent-color: #286c69; }
+.unit-properties .commander-description {
+  flex-basis: 100%;
+  margin: 0;
+}
+.commander-note {
+  margin: 0;
+}
