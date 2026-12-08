@@ -117,6 +117,27 @@ describe('武将', () => {
     expect(r.events.filter((ev) => ev.kind === 'order')).toHaveLength(1);
   });
 
+  it('経路が同じなら、反応だけを変えても経路をどこまで進んだかを保つ', () => {
+    // 2 点目に近づいたら反応を変える武将
+    const route: Commander = {
+      id: 'route', name: '経路', description: '決まった 2 点を順にたどり、2 点目の近くで反応を変える',
+      decide: (view) => ({
+        intent: { kind: 'move', point: { x: 2, y: 6 } },
+        path: [{ x: 2, y: 4 }, { x: 2, y: 6 }],
+        reaction: view.self.pos.y > 5 ? 'advance' : 'hold',
+      }),
+    };
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 2, y: 2 }, commanderId: 'route' }]),
+      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 9, y: 9.5 }, reaction: 'hold' }]),
+    };
+    const r = runBattle(setup, makeConfig({ timeLimit: 8 }), { route });
+    const ys = r.frames.map((f) => f.units.find((u) => u.id === 'P:a')!.y);
+    for (let i = 1; i < ys.length; i++) expect(ys[i]).toBeGreaterThanOrEqual(ys[i - 1] - 1e-9);
+    expect(ys.at(-1)).toBeCloseTo(6, 6);
+    expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.reaction)).toEqual(['hold', 'advance']);
+  });
+
   it('武将の付いた部隊の到着は進軍の合図にできない', () => {
     const army = soloArmy([
       { id: 'a', type: 'spear', pos: { x: 2, y: 2 }, commanderId: 'charger', path: [{ x: 2, y: 3, id: 'p1' }] },
