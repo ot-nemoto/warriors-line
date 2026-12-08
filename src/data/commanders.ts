@@ -1,5 +1,6 @@
 import { nearestUnit, type BattlefieldView, type Commander, type UnitOrder } from '../core/commander';
 import { dist } from '../core/geometry';
+import type { Vec } from '../core/types';
 
 /** 一番近い敵へ、いなければ敵の本陣へまっすぐ向かう */
 function charge(view: BattlefieldView): UnitOrder {
@@ -34,7 +35,71 @@ const waiter: Commander = {
   },
 };
 
+/** 本陣狙い型が進む、戦場の端からの距離 */
+const RAIDER_LANE_MARGIN = 0.5;
+/** 本陣狙い型が回り込み先を選ぶとき、敵を数える進路からの距離 */
+const RAIDER_THREAT_DISTANCE = 3;
+/** 本陣狙い型が回り込み先を変えるのに必要な、敵の数の差 */
+const RAIDER_SWITCH_MARGIN = 2;
+/** 本陣狙い型が「引く」をやめて突っ込む、敵の本陣の中心からの距離 */
+const RAIDER_PUSH_DISTANCE = 2.5;
+
+/** 本陣狙い型：戦場の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む */
+const raider: Commander = {
+  id: 'raider',
+  name: '本陣狙い型',
+  description: '戦場の左右の端のうち敵の少ない側を進み、横から敵の本陣を目指す。本陣の近くまでは、敵を見つけると引いて戦いを避ける。',
+  decide(view) {
+    const { self, enemyGoal, fieldSize } = view;
+    // 本陣の手前（自軍の側）で、端から本陣へ曲がる地点
+    const turnY = enemyGoal.y + (enemyGoal.y > fieldSize / 2 ? -1.5 : 1.5);
+    const lanes = [RAIDER_LANE_MARGIN, fieldSize - RAIDER_LANE_MARGIN].map((x) => ({
+      point: { x, y: turnY },
+      threat: view.enemies.filter((enemy) => Math.abs(enemy.pos.x - x) <= RAIDER_THREAT_DISTANCE).length,
+    }));
+    const current = view.currentIntent?.kind === 'move'
+      ? lanes.find((lane) => lane.point.x === (view.currentIntent as { point: Vec }).point.x)
+      : undefined;
+    const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
+    const other = (lane: (typeof lanes)[number]) => (lane === lanes[0] ? lanes[1] : lanes[0]);
+    // 一度選んだ側は、反対側の敵が目立って少なくならない限り変えない（行ったり来たりしないため）
+    let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
+    if (lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
+    const pushing = dist(self.pos, enemyGoal) <= RAIDER_PUSH_DISTANCE;
+    return { intent: { kind: 'move', point: lane.point }, path: [lane.point, enemyGoal], reaction: pushing ? 'advance' : 'retreat' };
+  },
+};
+
+/** 守将型が迎え撃つ、自軍の本陣の中心からの距離 */
+const GUARD_RADIUS = 3;
+/** 守将型が待つ、自軍の本陣の中心からの距離 */
+const GUARD_POST_DISTANCE = 2;
+
+/** 守将型：自軍の本陣の近くにとどまり、本陣に近づいた敵だけを迎え撃つ */
+const guard: Commander = {
+  id: 'guard',
+  name: '守将型',
+  description: `自軍の本陣から${GUARD_POST_DISTANCE}マスの範囲にとどまり、本陣から${GUARD_RADIUS}マス以内に入った敵だけを迎え撃つ。`,
+  decide(view) {
+    const { self, ownGoal } = view;
+    const intruder = nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, ownGoal) <= GUARD_RADIUS));
+    if (intruder) return { intent: { kind: 'attack', target: intruder.id }, path: [intruder.pos], reaction: 'advance' };
+    const distance = dist(self.pos, ownGoal);
+    if (distance <= GUARD_POST_DISTANCE + 1e-6) return { intent: { kind: 'hold' }, path: [], reaction: 'hold' };
+    // 本陣へ向かう線の上で、本陣から GUARD_POST_DISTANCE の地点まで戻る（同じ指示が揺れないよう丸める）
+    const round = (value: number) => Math.round(value * 100) / 100;
+    const ratio = GUARD_POST_DISTANCE / distance;
+    const post = {
+      x: round(ownGoal.x + (self.pos.x - ownGoal.x) * ratio),
+      y: round(ownGoal.y + (self.pos.y - ownGoal.y) * ratio),
+    };
+    return { intent: { kind: 'move', point: post }, path: [post], reaction: 'hold' };
+  },
+};
+
 export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
   [charger.id]: charger,
   [waiter.id]: waiter,
+  [raider.id]: raider,
+  [guard.id]: guard,
 });
