@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "stage1": "tsx scripts/stage1.ts",
-    "stage2": "tsx scripts/stage2.ts"
+    "stage2": "tsx scripts/stage2.ts",
+    "stage3": "tsx scripts/stage3.ts"
   },
   "repository": {
     "type": "git",
