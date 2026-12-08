@@ -332,8 +332,8 @@ export class Simulation {
       const changed = u.reaction !== order.reaction || !sameIntent(u.orderIntent, order.intent);
       const samePath = order.path.length === u.path.length &&
         order.path.every((point, j) => point.x === u.path[j].x && point.y === u.path[j].y);
-      // 同じ指示を出し直しただけなら、経路をどこまで進んだかを保つ。
-      if (changed || !samePath) {
+      // 経路が同じなら、狙いや反応だけが変わっても、経路をどこまで進んだかを保つ。
+      if (!samePath) {
         u.path = order.path.map((point) => ({ x: point.x, y: point.y }));
         u.pathIdx = 0;
         u.resumeAt = 0;

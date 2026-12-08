@@ -117,12 +117,120 @@ describe('武将', () => {
     expect(r.events.filter((ev) => ev.kind === 'order')).toHaveLength(1);
   });
 
+  it('経路が同じなら、反応だけを変えても経路をどこまで進んだかを保つ', () => {
+    // 2 点目に近づいたら反応を変える武将
+    const route: Commander = {
+      id: 'route', name: '経路', description: '決まった 2 点を順にたどり、2 点目の近くで反応を変える',
+      decide: (view) => ({
+        intent: { kind: 'move', point: { x: 2, y: 6 } },
+        path: [{ x: 2, y: 4 }, { x: 2, y: 6 }],
+        reaction: view.self.pos.y > 5 ? 'advance' : 'hold',
+      }),
+    };
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 2, y: 2 }, commanderId: 'route' }]),
+      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 9, y: 9.5 }, reaction: 'hold' }]),
+    };
+    const r = runBattle(setup, makeConfig({ timeLimit: 8 }), { route });
+    const ys = r.frames.map((f) => f.units.find((u) => u.id === 'P:a')!.y);
+    for (let i = 1; i < ys.length; i++) expect(ys[i]).toBeGreaterThanOrEqual(ys[i - 1] - 1e-9);
+    expect(ys.at(-1)).toBeCloseTo(6, 6);
+    expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.reaction)).toEqual(['hold', 'advance']);
+  });
+
   it('武将の付いた部隊の到着は進軍の合図にできない', () => {
     const army = soloArmy([
       { id: 'a', type: 'spear', pos: { x: 2, y: 2 }, commanderId: 'charger', path: [{ x: 2, y: 3, id: 'p1' }] },
       { id: 'b', type: 'spear', pos: { x: 8, y: 2 }, path: [{ x: 8, y: 3 }], marchStart: { kind: 'arrival', allyId: 'a', waypointId: 'p1' } },
     ]);
     expect(validateArmy(army, 'player', makeConfig(), COMMANDERS)).toEqual(['武将の付いた部隊の到着は進軍の合図にできない: b']);
+  });
+
+  it('本陣狙い型は敵の少ない側の端を進み、敵を避けて敵の本陣に到達する', () => {
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'r', type: 'cavalry', pos: { x: 3, y: 2 }, commanderId: 'raider' }]),
+      // 左寄りに敵を並べる（本陣狙い型は左の端のほうが近い）
+      enemy: soloArmy([0.8, 2, 3.2].map((x, i) => ({ id: `e${i}`, type: 'spear' as const, pos: { x, y: 7 + (i % 2) }, reaction: 'hold' as const }))),
+    };
+    const r = runBattle(setup, makeConfig(), COMMANDERS);
+    expect(r).toMatchObject({ winner: 'player', reason: 'goal' });
+    expect(r.events.some((ev) => ev.kind === 'contact')).toBe(false);
+    const orders = r.events.filter((ev) => ev.kind === 'order');
+    expect(orders.every((ev) => ev.kind === 'order' && ev.intent.kind === 'move' && ev.intent.point.x === 9.5)).toBe(true);
+    // 敵の索敵範囲（1.5 マス）に入らずに進む
+    for (const frame of r.frames) {
+      const raider = frame.units.find((u) => u.id === 'P:r')!;
+      for (const enemy of frame.units.filter((u) => u.side === 'enemy')) expect(dist(raider, enemy)).toBeGreaterThan(1.5);
+    }
+  });
+
+  it('本陣狙い型は曲がり角を過ぎたら、追い越した敵につられて端を変えない', () => {
+    // 敵の槍 3 部隊が、本陣狙い型の背後で右の端へ寄っていく
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'r', type: 'cavalry', pos: { x: 5, y: 2 }, commanderId: 'raider' }]),
+      enemy: soloArmy([0, 1, 2].map((i) => ({
+        id: `e${i}`, type: 'spear' as const, pos: { x: 1 + i, y: 7 + (i % 2) * 0.9 },
+        path: [{ x: 1 + i, y: 3 }, { x: 8.5 - i * 0.6, y: 3 }], reaction: 'hold' as const,
+      }))),
+    };
+    const r = runBattle(setup, makeConfig({ timeLimit: 60 }), COMMANDERS);
+    expect(r).toMatchObject({ winner: 'player', reason: 'goal' });
+    const lanes = r.events.flatMap((ev) => (ev.kind === 'order' && ev.intent.kind === 'move' ? [ev.intent.point.x] : []));
+    expect(new Set(lanes)).toEqual(new Set([9.5]));
+    expect(r.time).toBeLessThan(15);
+  });
+
+  it('本陣狙い型は敵が同じ数なら近い側の端を選ぶ', () => {
+    const self: UnitView = {
+      id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 3, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
+    };
+    const view = battlefieldViewFor(self, [self], {
+      time: 0, fieldSize: 10, sightRadius: 1.5, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+    });
+    expect(COMMANDERS.raider.decide(view)).toEqual({
+      intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat',
+    });
+  });
+
+  it('守将型は本陣から外れた敵には動かず、本陣に近づいた敵だけを迎え撃つ', () => {
+    const run = (path: { x: number; y: number }[]) => runBattle({
+      player: soloArmy([{ id: 'g', type: 'spear', pos: { x: 5, y: 1.5 }, commanderId: 'guard' }]),
+      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 8, y: 8 }, path, reaction: 'hold' }]),
+    }, makeConfig({ timeLimit: 30 }), COMMANDERS);
+
+    // 本陣から 3 マスより遠くで止まる敵：守将型はその場を動かない
+    const passing = run([{ x: 9, y: 4 }]);
+    expect(passing.reason).toBe('timeout');
+    for (const frame of passing.frames) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ x: 5, y: 1.5 });
+
+    // 本陣へ向かう敵：3 マス以内に入ってから迎え撃つ
+    const raid = run([{ x: 5, y: 0 }]);
+    expect(raid).toMatchObject({ winner: 'player', reason: 'annihilation' });
+    const attack = raid.events.find((ev) => ev.kind === 'order' && ev.intent.kind === 'attack')!;
+    const enemyAt = raid.frames.find((f) => Math.abs(f.time - attack.time) < 1e-9)!.units.find((u) => u.id === 'E:e')!;
+    expect(dist(enemyAt, { x: 5, y: 0 })).toBeLessThanOrEqual(3);
+    const before = raid.frames.filter((f) => f.time < attack.time - 1e-9);
+    for (const frame of before) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ x: 5, y: 1.5 });
+  });
+
+  it('守将型は本陣から離れていれば本陣の近くへ戻る', () => {
+    const r = runBattle({
+      player: soloArmy([{ id: 'g', type: 'spear', pos: { x: 8, y: 3 }, commanderId: 'guard' }]),
+      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 1, y: 9 }, reaction: 'hold' }]),
+    }, makeConfig({ timeLimit: 10 }), COMMANDERS);
+    const last = r.frames.at(-1)!.units.find((u) => u.id === 'P:g')!;
+    expect(dist(last, { x: 5, y: 0 })).toBeCloseTo(2, 1);
+    expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent.kind)).toEqual(['move', 'hold']);
+  });
+
+  it('守将型は丸めた戻り先に着いたら待つ', () => {
+    for (const pos of [{ x: 6.7, y: 2.7 }, { x: 9, y: 1 }, { x: 2.1, y: 2.4 }, { x: 7.9, y: 2.3 }]) {
+      const r = runBattle({
+        player: soloArmy([{ id: 'g', type: 'spear', pos, commanderId: 'guard' }]),
+        enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 1, y: 9 }, reaction: 'hold' }]),
+      }, makeConfig({ timeLimit: 15 }), COMMANDERS);
+      expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent.kind)).toEqual(['move', 'hold']);
+    }
   });
 
   it('武将の付いた部隊は開戦前の経路の行動履歴を残さない', () => {
