@@ -25,6 +25,8 @@ const waiter: Commander = {
   name: '待機型',
   description: `味方のだれかが接敵するか、敵が${WAITER_ALERT_DISTANCE}マスまで近づくまでその場で待ち、そのあとは突撃型と同じに動く。`,
   decide(view) {
+    // 一度動き出したら、きっかけ（接敵した味方や近づいた敵）が消えても待機に戻らない。
+    if (view.currentIntent && view.currentIntent.kind !== 'hold') return charge(view);
     const allyContacted = view.self.contacted || view.allies.some((ally) => ally.contacted);
     const enemyNear = view.enemies.some((enemy) => dist(view.self.pos, enemy.pos) <= WAITER_ALERT_DISTANCE);
     if (allyContacted || enemyNear) return charge(view);

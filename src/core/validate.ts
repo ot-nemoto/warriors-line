@@ -12,20 +12,20 @@ export function deployRange(side: Side, cfg: GameConfig): { yMin: number; yMax: 
 
 /**
  * 一軍の設定を検査し、問題点の一覧を返す（空なら OK）。
- * commanders を渡すと、部隊に割り当てた武将がその中にいるかも検査する。
+ * 部隊に割り当てた武将が commanders の中にいるかも検査する（省くと武将はいないものとして扱う。Simulation と同じ）。
  */
 export function validateArmy(
   army: ArmySetup,
   side: Side,
   cfg: GameConfig,
-  commanders?: Readonly<Record<string, Commander>>,
+  commanders: Readonly<Record<string, Commander>> = {},
 ): string[] {
   const errors: string[] = [];
   const { yMin, yMax } = deployRange(side, cfg);
   const ids = new Set<string>();
   for (const u of army.units) {
     if (ids.has(u.id)) errors.push(`部隊ID重複: ${u.id}`);
-    if (u.commanderId !== undefined && commanders && !Object.hasOwn(commanders, u.commanderId)) {
+    if (u.commanderId !== undefined && !Object.hasOwn(commanders, u.commanderId)) {
       errors.push(`存在しない武将: ${u.id} (${u.commanderId})`);
     }
     ids.add(u.id);
@@ -42,6 +42,12 @@ export function validateArmy(
     };
     if (!validCondition(u.marchStart) || u.path.some((point) => !validCondition(point.next))) {
       errors.push(`進軍条件は他の味方部隊または0秒以上の時間を指定: ${u.id}`);
+    }
+    // 武将の付いた部隊は経路を武将が決めるので、その経由点への到着は合図にならない。
+    const waitsForCommanded = (condition: MarchStart | undefined) => condition?.kind === 'arrival' &&
+      army.units.some((ally) => ally.id === condition.allyId && ally.commanderId !== undefined);
+    if (u.commanderId === undefined && (waitsForCommanded(u.marchStart) || u.path.some((point) => waitsForCommanded(point.next)))) {
+      errors.push(`武将の付いた部隊の到着は進軍の合図にできない: ${u.id}`);
     }
     if (u.path.some((point) => point.wait !== undefined && (!Number.isFinite(point.wait) || point.wait < 0))) {
       errors.push(`経由点の待機時間は0秒以上で指定: ${u.id}`);
@@ -62,7 +68,7 @@ export function validateArmyForMatch(
   army: ArmySetup,
   side: Side,
   cfg: GameConfig,
-  commanders?: Readonly<Record<string, Commander>>,
+  commanders: Readonly<Record<string, Commander>> = {},
 ): string[] {
   const errors = validateArmy(army, side, cfg, commanders);
   if (army.units.length !== cfg.unitsPerSide) {

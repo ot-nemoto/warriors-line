@@ -323,14 +323,22 @@ export class Simulation {
     if (!units.some((u) => u.commander)) return;
     const views = units.map((u) => this.unitView(u));
     const context = { time: t, fieldSize: this.cfg.fieldSize, sightRadius: this.cfg.sightRadius, goals: this.goals };
-    const orders = units.map((u, i) => u.commander?.decide(battlefieldViewFor(views[i], views, context)));
+    const orders = units.map((u, i) => u.commander?.decide(
+      battlefieldViewFor(views[i], views, { ...context, currentIntent: u.orderIntent }),
+    ));
     units.forEach((u, i) => {
       const order = orders[i];
       if (!order) return;
-      u.path = order.path.map((point) => ({ x: point.x, y: point.y }));
-      u.pathIdx = 0;
-      u.resumeAt = 0;
-      if (u.reaction !== order.reaction || !sameIntent(u.orderIntent, order.intent)) {
+      const changed = u.reaction !== order.reaction || !sameIntent(u.orderIntent, order.intent);
+      const samePath = order.path.length === u.path.length &&
+        order.path.every((point, j) => point.x === u.path[j].x && point.y === u.path[j].y);
+      // 同じ指示を出し直しただけなら、経路をどこまで進んだかを保つ。
+      if (changed || !samePath) {
+        u.path = order.path.map((point) => ({ x: point.x, y: point.y }));
+        u.pathIdx = 0;
+        u.resumeAt = 0;
+      }
+      if (changed) {
         this.events.push({ time: t, kind: 'order', unit: u.id, intent: order.intent, reaction: order.reaction });
       }
       u.reaction = order.reaction;

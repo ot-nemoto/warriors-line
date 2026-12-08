@@ -33,6 +33,8 @@ export interface BattlefieldView {
   ownGoal: Vec;
   /** 狙う本陣 */
   enemyGoal: Vec;
+  /** 自分の部隊にいま出ている指示の狙い（開戦時の判断ではまだない） */
+  currentIntent?: OrderIntent;
 }
 
 /** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う */
@@ -65,7 +67,7 @@ export interface Commander {
 export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
-  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius'> & { goals: Record<Side, Vec> },
+  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent'> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -77,6 +79,7 @@ export function battlefieldViewFor(
     enemies: units.filter((unit) => unit.side === enemySide),
     ownGoal: context.goals[self.side],
     enemyGoal: context.goals[enemySide],
+    ...(context.currentIntent && { currentIntent: context.currentIntent }),
   };
 }
 
