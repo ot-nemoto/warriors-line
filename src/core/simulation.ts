@@ -118,8 +118,8 @@ export class Simulation {
   private readonly loggedWait = new Map<UnitState, { waypointIndex: number; kind: MarchWait['kind'] | 'fixed' }>();
   private ripples: RippleSignal[] = [];
   private readonly stepMovement = new Map<UnitState, MovementSegment[]>();
-  /** このステップの開始時に動こうとした部隊と、その開始位置。敵どうしの押し合いを処理順によらず決めるのに使う */
-  private readonly stepStart = new Map<UnitState, Vec>();
+  /** このステップの開始時に動こうとした部隊の、開始位置と予定の移動。敵どうしの押し合いを処理順によらず決めるのに使う */
+  private readonly stepPlan = new Map<UnitState, { start: Vec; delta: Vec }>();
   private readonly goals: Record<Side, Vec>;
   private readonly commanders: Readonly<Record<string, Commander>>;
   /** 武将の付いた部隊。経路の行動履歴（marchEvents）は開戦前の経路の頂点を指すので、これらの部隊では残さない */
@@ -516,7 +516,7 @@ export class Simulation {
     const cfg = this.cfg;
     const step = cfg.speed * cfg.dt;
     // 処理順：両軍を交互に並べ、先手の軍をステップごとに入れ替える。
-    // 敵どうしが同じステップに近づく場合は、処理順によらず中点で分け合う（fractionBeforeMidline）。
+    // 敵どうしが同じステップに近づく場合は、処理順によらず間を分け合う（fractionWithinShare）。
     const p = this.alive('player');
     const e = this.alive('enemy');
     const [first, second] = this.steps % 2 === 0 ? [p, e] : [e, p];
@@ -533,8 +533,8 @@ export class Simulation {
       const delta = this.movement(unit, step, this.time);
       if (delta) moves.push({ unit, delta, remaining: step });
     }
-    this.stepStart.clear();
-    for (const { unit } of moves) this.stepStart.set(unit, { ...unit.pos });
+    this.stepPlan.clear();
+    for (const { unit, delta } of moves) this.stepPlan.set(unit, { start: { ...unit.pos }, delta });
 
     const blocked = new Map<UnitState, Move>();
     while (moves.length) {
@@ -700,7 +700,7 @@ export class Simulation {
       if (o === u || o === around || !o.alive) continue;
       const clearance = u.side === o.side ? cfg.allyCollisionDistance : cfg.unitDiameter;
       f = Math.min(f, u.side !== o.side && this.contested(u, o)
-        ? this.fractionBeforeMidline(u, d, o)
+        ? this.fractionWithinShare(u, d, o)
         : maxFractionOutsideCircle(u.pos, d, o.pos, clearance, EPS));
       if (f <= 0) return 0;
     }
@@ -716,26 +716,35 @@ export class Simulation {
 
   /** 両方がこのステップに動こうとした敵どうし */
   private contested(u: UnitState, o: UnitState): boolean {
-    return this.stepStart.has(u) && this.stepStart.has(o);
+    return this.stepPlan.has(u) && this.stepPlan.has(o);
   }
 
   /**
-   * 両方が動く敵どうしは、開始位置の中点から、相手へ向かう向きに半径分（unitDiameter/2）手前までしか進めない。
-   * 開始位置だけで決まるので、どちらを先に動かしても結果が同じになり、両者がそれぞれ近づいても重ならない。
+   * 両方が動こうとした敵どうしは、開始時の間（中心間の距離 - unitDiameter）を、
+   * それぞれが予定の移動で相手へ近づこうとした量の比で分け合い、自分の分までしか相手の側へ進めない。
+   * - 開始位置と予定の移動だけで決まるので、どちらを先に動かしても結果が同じになる。
+   * - 分けた量の和が間なので重ならない。相手が予定どおり動けなくても、間は毎ステップ縮むので、いずれ接敵の判定（間が EPS 以下）に入る。
+   * - 相手が離れようとしていれば（壁で止まる場合を含む）、近づく側が間をすべて使える。
    */
-  private fractionBeforeMidline(u: UnitState, d: Vec, o: UnitState): number {
-    const su = this.stepStart.get(u)!;
-    const so = this.stepStart.get(o)!;
-    const apart = sub(su, so);
+  private fractionWithinShare(u: UnitState, d: Vec, o: UnitState): number {
+    const pu = this.stepPlan.get(u)!;
+    const po = this.stepPlan.get(o)!;
+    const apart = sub(pu.start, po.start);
     const distance = len(apart);
     if (distance <= EPS) return 1;
     const n = scale(apart, 1 / distance);
-    const mid = scale(add(su, so), 0.5);
-    const offset = sub(u.pos, mid);
-    const margin = offset.x * n.x + offset.y * n.y - this.cfg.unitDiameter / 2;
-    const approach = -(d.x * n.x + d.y * n.y);
+    const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y;
+    const approach = -dot(d, n);
     if (approach <= 0) return 1;
-    if (margin <= EPS) return 0;
+    // 相手へ近づく向きの成分（離れる予定なら 0）
+    const plannedU = Math.max(0, -dot(pu.delta, n));
+    const plannedO = Math.max(0, dot(po.delta, n));
+    const ratio = plannedU + plannedO > 0 ? plannedU / (plannedU + plannedO) : 0.5;
+    const share = (distance - this.cfg.unitDiameter) * ratio;
+    // 開始位置から相手の側へ進んだ量
+    const used = -dot(sub(u.pos, pu.start), n);
+    const margin = share - used;
+    if (margin <= 0) return 0;
     return Math.min(1, margin / approach);
   }
 

@@ -930,6 +930,14 @@ describe('上下を反転した対戦の対称性', () => {
     expect(b.pos.y - a.pos.y).toBeCloseTo(1, 9);
   });
 
+  it('壁際まで下がって止まった敵にも、追う部隊が詰め切って接敵する', () => {
+    const r = runBattle({
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 3, y: 3 }, path: [{ x: 3, y: 10 }] }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 3, y: 8.5 }, reaction: 'retreat' }]),
+    });
+    expect(r.events.find((ev) => ev.kind === 'contact')?.time).toBeCloseTo(7.5, 6);
+  });
+
   const charger = getPreset('standard').army.units.map((u) => ({ ...u, path: [], commanderId: 'charger' }));
   const armies = [
     ...['standard', 'dango', 'spread'].map((id) => [id, getPreset(id).army] as const),
