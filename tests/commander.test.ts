@@ -256,6 +256,37 @@ describe('武将', () => {
     expect(() => runBattle(setup, makeConfig(), COMMANDERS)).toThrow('存在しない武将');
   });
 
+  it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
+    const seen: Record<string, { pos: { x: number; y: number }; ownGoal: { x: number; y: number }; enemyGoal: { x: number; y: number }; enemy: { x: number; y: number } }> = {};
+    // 自軍の本陣から見て (2, 3) の地点へ向かう武将
+    const recorder: Commander = {
+      id: 'recorder',
+      name: '記録',
+      description: '',
+      decide(view) {
+        seen[view.self.id] ??= { pos: view.self.pos, ownGoal: view.ownGoal, enemyGoal: view.enemyGoal, enemy: view.enemies[0].pos };
+        return { intent: { kind: 'move', point: { x: 2, y: 3 } }, path: [{ x: 2, y: 3 }], reaction: 'hold' };
+      },
+    };
+    const sim = new Simulation({
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 4, y: 1 }, commanderId: 'recorder' }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 6, y: 8 }, commanderId: 'recorder' }]),
+    }, makeConfig(), { recorder });
+    while (sim.time < 20) sim.step();
+
+    expect(seen['P:a']).toEqual({ pos: { x: 4, y: 1 }, ownGoal: { x: 5, y: 0 }, enemyGoal: { x: 5, y: 10 }, enemy: { x: 6, y: 8 } });
+    // 敵側の武将には、盤面を上下反転して見せる
+    expect(seen['E:b']).toEqual({ pos: { x: 6, y: 2 }, ownGoal: { x: 5, y: 0 }, enemyGoal: { x: 5, y: 10 }, enemy: { x: 4, y: 9 } });
+    // 返した経路は、敵側では盤面の (2, 7) になる
+    expect(unitOf(sim, 'P:a')).toMatchObject({ x: 2, y: 3 });
+    expect(unitOf(sim, 'E:b')).toMatchObject({ x: 2, y: 7 });
+    const orders = sim.events.filter((ev) => ev.kind === 'order');
+    expect(orders.map((ev) => ev.kind === 'order' && ev.intent)).toEqual([
+      { kind: 'move', point: { x: 2, y: 3 } },
+      { kind: 'move', point: { x: 2, y: 7 } },
+    ]);
+  });
+
   it('決定性：武将の付いた 10 対 10 を 2 回実行すると完全一致する', () => {
     const player = mirrorArmy(getPreset('standard').army);
     player.units.forEach((unit, i) => {

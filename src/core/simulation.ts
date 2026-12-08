@@ -1,6 +1,6 @@
 import { battlefieldViewFor, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
-import { add, dist, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
+import { add, dist, headingOf, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
 import type {
   ArmySetup,
   BattleResult,
@@ -102,6 +102,7 @@ const qualify = (side: Side, id: string) => `${side === 'player' ? 'P' : 'E'}:${
 
 export class Simulation {
   readonly cfg: GameConfig;
+  /** 部隊の状態。座標は盤面の中心を原点にした値（toInner）。盤面の座標は frames で受け取る */
   readonly units: UnitState[] = [];
   readonly events: BattleEvent[] = [];
   readonly marchEvents: MarchEvent[] = [];
@@ -128,10 +129,8 @@ export class Simulation {
   constructor(setup: BattleSetup, cfg: GameConfig = makeConfig(), commanders: Readonly<Record<string, Commander>> = {}) {
     this.cfg = cfg;
     this.commanders = commanders;
-    this.goals = {
-      player: { x: cfg.fieldSize / 2, y: 0 },
-      enemy: { x: cfg.fieldSize / 2, y: cfg.fieldSize },
-    };
+    const half = cfg.fieldSize / 2;
+    this.goals = { player: { x: 0, y: -half }, enemy: { x: 0, y: half } };
     this.addArmy(setup.player, 'player');
     this.addArmy(setup.enemy, 'enemy');
     for (const unit of this.units) {
@@ -159,18 +158,19 @@ export class Simulation {
       const id = qualify(side, unit.id);
       if (commander) this.commanded.add(id);
       // 武将の付いた部隊は、開戦時（最初のステップ）の判断で経路と反応が決まる。
-      const path = commander ? [] : unit.path;
+      const path = commander ? [] : unit.path.map((point) => ({ ...point, ...this.toInner(point) }));
+      const pos = this.toInner(unit.pos);
       this.units.push({
         id,
         side,
         type: unit.type,
-        pos: { ...unit.pos },
-        heading: initialHeading(unit.pos, path, side),
+        pos,
+        heading: initialHeading(pos, path, side),
         strength: this.cfg.unitStrength,
         alive: true,
         alertUntil: 0,
         warnings: new Map(),
-        path: path.map((point) => ({ ...point })),
+        path,
         marchStart: commander ? undefined : unit.marchStart && { ...unit.marchStart },
         resumeAt: 0,
         pathIdx: 0,
@@ -181,6 +181,37 @@ export class Simulation {
         ...(commander && { commander }),
       });
     }
+  }
+
+  /**
+   * 盤面の座標（左下が原点）を、シミュレーション内の座標（盤面の中心が原点）に変える。
+   * 中心を原点にすると、上下反転が y の符号の反転だけになる。浮動小数点の計算は符号について対称なので、
+   * 上下反転した対戦で、両軍の計算が丸めまで含めて正確に対称になる。
+   */
+  private toInner(p: Vec): Vec {
+    const half = this.cfg.fieldSize / 2;
+    return { x: p.x - half, y: p.y - half };
+  }
+
+  /** シミュレーション内の座標を、盤面の座標に戻す（出力用） */
+  private toOuter(p: Vec): Vec {
+    const half = this.cfg.fieldSize / 2;
+    return { x: p.x + half, y: p.y + half };
+  }
+
+  /**
+   * 武将が見る座標。武将は、どちらの軍でも自軍の本陣が下（y = 0）にあるように盤面を見る。
+   * 敵側は y の符号を反転してから盤面の座標に直すので、上下反転した部隊には同じ数値が渡る。
+   */
+  private toCommander(p: Vec, side: Side): Vec {
+    const half = this.cfg.fieldSize / 2;
+    return { x: p.x + half, y: (side === 'player' ? p.y : -p.y) + half };
+  }
+
+  private fromCommander(p: Vec, side: Side): Vec {
+    const half = this.cfg.fieldSize / 2;
+    const y = p.y - half;
+    return { x: p.x - half, y: side === 'player' ? y : -y };
   }
 
   private alive(side?: Side): UnitState[] {
@@ -306,13 +337,14 @@ export class Simulation {
     if (!this.commanded.has(event.unit)) this.marchEvents.push(event);
   }
 
-  private unitView(u: UnitState): UnitView {
+  /** viewer の軍の武将が見る部隊の様子 */
+  private unitView(u: UnitState, viewer: Side): UnitView {
     return {
       id: u.id,
       side: u.side,
       type: u.type,
-      pos: { ...u.pos },
-      heading: u.heading,
+      pos: this.toCommander(u.pos, viewer),
+      heading: viewer === 'player' ? u.heading : -u.heading,
       strength: u.strength,
       engaged: this.engagedEnemies(u).length > 0,
       contacted: this.contacted.has(u.id),
@@ -323,25 +355,36 @@ export class Simulation {
   private commandUnits(t: number): void {
     const units = this.alive();
     if (!units.some((u) => u.commander)) return;
-    const views = units.map((u) => this.unitView(u));
-    const context = { time: t, fieldSize: this.cfg.fieldSize, sightRadius: this.cfg.sightRadius, goals: this.goals };
+    const views = {
+      player: units.map((u) => this.unitView(u, 'player')),
+      enemy: units.map((u) => this.unitView(u, 'enemy')),
+    };
+    const context = { time: t, fieldSize: this.cfg.fieldSize, sightRadius: this.cfg.sightRadius };
+    const goals = {
+      player: { player: this.toCommander(this.goals.player, 'player'), enemy: this.toCommander(this.goals.enemy, 'player') },
+      enemy: { player: this.toCommander(this.goals.player, 'enemy'), enemy: this.toCommander(this.goals.enemy, 'enemy') },
+    };
     const orders = units.map((u, i) => u.commander?.decide(
-      battlefieldViewFor(views[i], views, { ...context, currentIntent: u.orderIntent }),
+      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent }),
     ));
     units.forEach((u, i) => {
       const order = orders[i];
       if (!order) return;
       const changed = u.reaction !== order.reaction || !sameIntent(u.orderIntent, order.intent);
-      const samePath = order.path.length === u.path.length &&
-        order.path.every((point, j) => point.x === u.path[j].x && point.y === u.path[j].y);
+      const path = order.path.map((point) => this.fromCommander(point, u.side));
+      const samePath = path.length === u.path.length &&
+        path.every((point, j) => point.x === u.path[j].x && point.y === u.path[j].y);
       // 経路が同じなら、狙いや反応だけが変わっても、経路をどこまで進んだかを保つ。
       if (!samePath) {
-        u.path = order.path.map((point) => ({ x: point.x, y: point.y }));
+        u.path = path;
         u.pathIdx = 0;
         u.resumeAt = 0;
       }
       if (changed) {
-        this.events.push({ time: t, kind: 'order', unit: u.id, intent: order.intent, reaction: order.reaction });
+        const intent = order.intent.kind === 'move'
+          ? { ...order.intent, point: this.toOuter(this.fromCommander(order.intent.point, u.side)) }
+          : order.intent;
+        this.events.push({ time: t, kind: 'order', unit: u.id, intent, reaction: order.reaction });
       }
       u.reaction = order.reaction;
       u.orderIntent = order.intent;
@@ -366,7 +409,7 @@ export class Simulation {
   private turnTowardEnemy(unit: UnitState, target: UnitState): boolean {
     const direction = sub(target.pos, unit.pos);
     if (len(direction) <= EPS) return false;
-    const heading = Math.atan2(direction.y, direction.x);
+    const heading = headingOf(direction, unit.side);
     const difference = heading - unit.heading;
     const turn = Math.atan2(Math.sin(difference), Math.cos(difference));
     if (Math.abs(turn) <= EPS) return false;
@@ -685,7 +728,7 @@ export class Simulation {
   private headOnDetourDirection(unit: UnitState, radial: Vec): 1 | -1 {
     // 接線の向きは (-radial.y, radial.x) × direction
     if (Math.abs(radial.y) > EPS) {
-      const towardCenter = unit.pos.x <= this.cfg.fieldSize / 2 + EPS ? 1 : -1;
+      const towardCenter = unit.pos.x <= EPS ? 1 : -1;
       return -towardCenter * Math.sign(radial.y) as 1 | -1;
     }
     const forward = unit.side === 'player' ? 1 : -1;
@@ -704,10 +747,11 @@ export class Simulation {
         : maxFractionOutsideCircle(u.pos, d, o.pos, clearance, EPS));
       if (f <= 0) return 0;
     }
-    // 戦場の外（中心が 0〜fieldSize の外）には出ない
+    // 戦場の外（中心が -fieldSize/2〜fieldSize/2 の外）には出ない
+    const half = cfg.fieldSize / 2;
     const axis = (p: number, dd: number) => {
-      if (dd > 0 && p + dd > cfg.fieldSize) return Math.max(0, (cfg.fieldSize - p) / dd);
-      if (dd < 0 && p + dd < 0) return Math.max(0, -p / dd);
+      if (dd > 0 && p + dd > half) return Math.max(0, (half - p) / dd);
+      if (dd < 0 && p + dd < -half) return Math.max(0, (-half - p) / dd);
       return 1;
     };
     f = Math.min(f, axis(u.pos.x, d.x), axis(u.pos.y, d.y));
@@ -762,7 +806,7 @@ export class Simulation {
         if (path) path.push(segment);
         else this.stepMovement.set(unit, [segment]);
       }
-      unit.heading = Math.atan2(delta.y, delta.x);
+      unit.heading = headingOf(delta, unit.side);
     }
     unit.pos = add(unit.pos, delta);
   }
@@ -827,7 +871,7 @@ export class Simulation {
         unit.alertUntil = Math.max(unit.alertUntil, until);
         if (enemy.alive) unit.warnings.set(enemy, Math.max(unit.warnings.get(enemy) ?? 0, until));
       }
-      frames.push({ center: signal.center, radius });
+      frames.push({ center: this.toOuter(signal.center), radius });
       // 最大半径に達したステップを処理してから消す。
       return sampleTime < expiresAt;
     });
@@ -849,8 +893,7 @@ export class Simulation {
           id: u.id,
           side: u.side,
           type: u.type,
-          x: u.pos.x,
-          y: u.pos.y,
+          ...this.toOuter(u.pos),
           heading: u.heading,
           strength: u.strength,
           engaged,
@@ -879,7 +922,7 @@ export class Simulation {
     } else if (wait.fallbackRemaining !== undefined) {
       wait = { ...wait, fallbackRemaining: Math.max(0, wait.fallbackRemaining - elapsed) };
     }
-    this.logMarch({ time, kind: 'wait', unit: unit.id, waypointIndex, position: { ...unit.pos }, wait, fixed });
+    this.logMarch({ time, kind: 'wait', unit: unit.id, waypointIndex, position: this.toOuter(unit.pos), wait, fixed });
   }
 
   private finish(winner: Winner, reason: EndReason): void {
