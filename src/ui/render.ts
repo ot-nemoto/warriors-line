@@ -13,6 +13,7 @@ export const TYPE_LABEL: Record<UnitType, string> = { spear: '槍', cavalry: '�
 export const TYPE_NAME: Record<UnitType, string> = { spear: '槍隊', cavalry: '騎馬隊', archer: '弓隊' };
 const TYPE_COLOR: Record<UnitType, string> = { spear: '#f0c419', cavalry: '#3fb26b', archer: '#a374e0' };
 const ALERT_COLOR = '#a64b1c';
+const COMMANDER_MARK_COLOR = '#3b3f4a';
 const SIGHT_RANGE_COLOR = '#7177a8';
 const MOVEMENT_RANGE_COLOR = '#286c69';
 const SIDE_COLOR: Record<Side, string> = { player: '#2f6fd6', enemy: '#d0413b' };
@@ -104,6 +105,8 @@ export interface UnitDrawOpts {
   selected?: boolean;
   invalid?: boolean;
   orderColor?: string;
+  /** 割り当てた武将の印（武将名の頭文字） */
+  commanderMark?: string;
 }
 
 const UNIT_BODY = { halfWidth: 0.78, rear: 0.6, shoulder: 0.42, noseHalfWidth: 0.35, front: 0.94 };
@@ -161,6 +164,25 @@ export function drawUnit(
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.lineWidth = 1;
+  }
+  if (opts.commanderMark) {
+    // 武将の印：左上の小さな丸に頭文字
+    const x = c.x - r * 0.75;
+    const y = c.y - r * 0.75;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = COMMANDER_MARK_COLOR;
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(opts.commanderMark, x, y + 0.5);
+    ctx.restore();
   }
   if (opts.selected || opts.invalid) {
     ctx.beginPath();
