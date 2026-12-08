@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeConfig, runBattle, Simulation, type BattleSetup, type UnitType } from '../src/core';
+import { COMMANDERS } from '../src/data/commanders';
+import { getPreset, mirrorArmy } from '../src/data/presets';
 import { soloArmy } from './helpers';
 
 /** 中央で正面からぶつかる 1 対 1 */
@@ -915,3 +917,44 @@ function tenVsTen(): BattleSetup {
   };
   return { player: mk('p'), enemy: mk('e') };
 }
+
+describe('上下を反転した対戦の対称性', () => {
+  it.each([3, 2.92])('正面から近づく 2 部隊は、どちらが先に動くステップでも同じ距離ずつ進んで接敵する（プレイヤーの y=%s）', (y) => {
+    const sim = new Simulation({
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y }, path: [{ x: 5, y: 10 }] }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5, y: 7 }, path: [{ x: 5, y: 0 }] }]),
+    });
+    while (!sim.events.some((ev) => ev.kind === 'contact')) sim.step();
+    const [a, b] = sim.units;
+    expect(a.pos.y - y).toBeCloseTo(7 - b.pos.y, 9);
+    expect(b.pos.y - a.pos.y).toBeCloseTo(1, 9);
+  });
+
+  it('壁際まで下がって止まった敵にも、追う部隊が詰め切って接敵する', () => {
+    const r = runBattle({
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 3, y: 3 }, path: [{ x: 3, y: 10 }] }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 3, y: 8.5 }, reaction: 'retreat' }]),
+    });
+    expect(r.events.find((ev) => ev.kind === 'contact')?.time).toBeCloseTo(7.5, 6);
+  });
+
+  const charger = getPreset('standard').army.units.map((u) => ({ ...u, path: [], commanderId: 'charger' }));
+  const armies = [
+    ...['standard', 'dango', 'spread'].map((id) => [id, getPreset(id).army] as const),
+    ['全員突撃', { units: charger }] as const,
+  ];
+  it.each(armies)('%s どうしのミラー対戦は、両軍が上下対称に動いて引き分けになる', (_, army) => {
+    const cfg = makeConfig();
+    const sim = new Simulation({ player: mirrorArmy(army, cfg.fieldSize), enemy: army }, cfg, COMMANDERS);
+    while (!sim.finished) {
+      sim.step();
+      for (const p of sim.units.filter((u) => u.side === 'player')) {
+        const e = sim.units.find((u) => u.side === 'enemy' && u.id.slice(2) === p.id.slice(2))!;
+        expect(Math.abs(p.pos.x - e.pos.x)).toBeLessThan(1e-6);
+        expect(Math.abs(p.pos.y - (cfg.fieldSize - e.pos.y))).toBeLessThan(1e-6);
+        expect(Math.abs(p.strength - e.strength)).toBeLessThan(1e-6);
+      }
+    }
+    expect(sim.result!.winner).toBe('draw');
+  });
+});

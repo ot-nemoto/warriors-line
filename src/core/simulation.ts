@@ -118,6 +118,8 @@ export class Simulation {
   private readonly loggedWait = new Map<UnitState, { waypointIndex: number; kind: MarchWait['kind'] | 'fixed' }>();
   private ripples: RippleSignal[] = [];
   private readonly stepMovement = new Map<UnitState, MovementSegment[]>();
+  /** このステップの開始時に動こうとした部隊の、開始位置と予定の移動。敵どうしの押し合いを処理順によらず決めるのに使う */
+  private readonly stepPlan = new Map<UnitState, { start: Vec; delta: Vec }>();
   private readonly goals: Record<Side, Vec>;
   private readonly commanders: Readonly<Record<string, Commander>>;
   /** 武将の付いた部隊。経路の行動履歴（marchEvents）は開戦前の経路の頂点を指すので、これらの部隊では残さない */
@@ -513,7 +515,8 @@ export class Simulation {
   private moveUnits(endTime: number): Set<UnitState> {
     const cfg = this.cfg;
     const step = cfg.speed * cfg.dt;
-    // 処理順：両軍を交互に並べ、先手の軍をステップごとに入れ替える（片軍だけ有利にならないように）
+    // 処理順：両軍を交互に並べ、先手の軍をステップごとに入れ替える。
+    // 敵どうしが同じステップに近づく場合は、処理順によらず間を分け合う（fractionWithinShare）。
     const p = this.alive('player');
     const e = this.alive('enemy');
     const [first, second] = this.steps % 2 === 0 ? [p, e] : [e, p];
@@ -530,6 +533,8 @@ export class Simulation {
       const delta = this.movement(unit, step, this.time);
       if (delta) moves.push({ unit, delta, remaining: step });
     }
+    this.stepPlan.clear();
+    for (const { unit, delta } of moves) this.stepPlan.set(unit, { start: { ...unit.pos }, delta });
 
     const blocked = new Map<UnitState, Move>();
     while (moves.length) {
@@ -644,7 +649,9 @@ export class Simulation {
     if (radius <= EPS || radius < clearance - EPS) return;
     const cross = radial.x * towardDestination.y - radial.y * towardDestination.x;
     // いったん選んだ側を覚え、壁際などで次のステップに逆戻りしないようにする。
-    const preferred = unit.detour?.blocker === blocker ? unit.detour.direction : cross < 0 ? -1 : 1;
+    const preferred = unit.detour?.blocker === blocker
+      ? unit.detour.direction
+      : Math.abs(cross) <= EPS ? this.headOnDetourDirection(unit, radial) : cross < 0 ? -1 : 1;
     const opposite = preferred === 1 ? -1 : 1;
 
     // 円の上を直線で結ぶと内側を横切るので、両端の接線を使って円の外側を回る。
@@ -670,6 +677,21 @@ export class Simulation {
     }
   }
 
+  /**
+   * 行き先の真正面にふさがれたときの回り込む向き（接線 = direction × radial を 90° 回した向き）。
+   * 回転の向きは上下を反転すると逆になるので、反転しても変わらない盤面の向きで決める：
+   * 縦に並んだ味方なら戦場の中央の側（中央なら x の正の側）、横に並んだ味方なら敵陣の側へ回る。
+   */
+  private headOnDetourDirection(unit: UnitState, radial: Vec): 1 | -1 {
+    // 接線の向きは (-radial.y, radial.x) × direction
+    if (Math.abs(radial.y) > EPS) {
+      const towardCenter = unit.pos.x <= this.cfg.fieldSize / 2 + EPS ? 1 : -1;
+      return -towardCenter * Math.sign(radial.y) as 1 | -1;
+    }
+    const forward = unit.side === 'player' ? 1 : -1;
+    return forward * Math.sign(radial.x) as 1 | -1;
+  }
+
   /** 変位 d のうち、他部隊と重ならず戦場から出ずに進める割合。回り込み相手は接線で別途保証する。 */
   private allowedFraction(u: UnitState, d: Vec, around?: UnitState): number {
     const cfg = this.cfg;
@@ -677,7 +699,9 @@ export class Simulation {
     for (const o of this.units) {
       if (o === u || o === around || !o.alive) continue;
       const clearance = u.side === o.side ? cfg.allyCollisionDistance : cfg.unitDiameter;
-      f = Math.min(f, maxFractionOutsideCircle(u.pos, d, o.pos, clearance, EPS));
+      f = Math.min(f, u.side !== o.side && this.contested(u, o)
+        ? this.fractionWithinShare(u, d, o)
+        : maxFractionOutsideCircle(u.pos, d, o.pos, clearance, EPS));
       if (f <= 0) return 0;
     }
     // 戦場の外（中心が 0〜fieldSize の外）には出ない
@@ -688,6 +712,40 @@ export class Simulation {
     };
     f = Math.min(f, axis(u.pos.x, d.x), axis(u.pos.y, d.y));
     return Math.max(0, f);
+  }
+
+  /** 両方がこのステップに動こうとした敵どうし */
+  private contested(u: UnitState, o: UnitState): boolean {
+    return this.stepPlan.has(u) && this.stepPlan.has(o);
+  }
+
+  /**
+   * 両方が動こうとした敵どうしは、開始時の間（中心間の距離 - unitDiameter）を、
+   * それぞれが予定の移動で相手へ近づこうとした量の比で分け合い、自分の分までしか相手の側へ進めない。
+   * - 開始位置と予定の移動だけで決まるので、どちらを先に動かしても結果が同じになる。
+   * - 分けた量の和が間なので重ならない。相手が予定どおり動けなくても、間は毎ステップ縮むので、いずれ接敵の判定（間が EPS 以下）に入る。
+   * - 相手が離れようとしていれば（壁で止まる場合を含む）、近づく側が間をすべて使える。
+   */
+  private fractionWithinShare(u: UnitState, d: Vec, o: UnitState): number {
+    const pu = this.stepPlan.get(u)!;
+    const po = this.stepPlan.get(o)!;
+    const apart = sub(pu.start, po.start);
+    const distance = len(apart);
+    if (distance <= EPS) return 1;
+    const n = scale(apart, 1 / distance);
+    const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y;
+    const approach = -dot(d, n);
+    if (approach <= 0) return 1;
+    // 相手へ近づく向きの成分（離れる予定なら 0）
+    const plannedU = Math.max(0, -dot(pu.delta, n));
+    const plannedO = Math.max(0, dot(po.delta, n));
+    const ratio = plannedU + plannedO > 0 ? plannedU / (plannedU + plannedO) : 0.5;
+    const share = (distance - this.cfg.unitDiameter) * ratio;
+    // 開始位置から相手の側へ進んだ量
+    const used = -dot(sub(u.pos, pu.start), n);
+    const margin = share - used;
+    if (margin <= 0) return 0;
+    return Math.min(1, margin / approach);
   }
 
   private moveUnit(unit: UnitState, delta: Vec): void {
