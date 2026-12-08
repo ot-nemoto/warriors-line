@@ -1,0 +1,105 @@
+import { dist } from './geometry';
+import type { Reaction, Side, UnitType, Vec } from './types';
+
+/** 武将が見る部隊の様子（読み取り専用） */
+export interface UnitView {
+  /** シミュレーション内の部隊 ID（イベントやフレームと同じ） */
+  id: string;
+  side: Side;
+  type: UnitType;
+  pos: Vec;
+  heading: number;
+  strength: number;
+  /** いま接敵しているか */
+  engaged: boolean;
+  /** 開戦から一度でも接敵したか */
+  contacted: boolean;
+}
+
+/**
+ * 武将が判断に使う戦場の様子。
+ * 柵などの地形は、ここに項目を足して武将に渡す（武将の作りを変えずに済むようにする）。
+ */
+export interface BattlefieldView {
+  time: number;
+  fieldSize: number;
+  sightRadius: number;
+  self: UnitView;
+  /** 自分以外の生き残っている味方 */
+  allies: UnitView[];
+  /** 生き残っている敵 */
+  enemies: UnitView[];
+  /** 守る本陣 */
+  ownGoal: Vec;
+  /** 狙う本陣 */
+  enemyGoal: Vec;
+}
+
+/** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う */
+export type OrderIntent =
+  | { kind: 'hold' }
+  | { kind: 'goal' }
+  | { kind: 'attack'; target: string }
+  | { kind: 'move'; point: Vec };
+
+/** 武将が部隊に出す指示 */
+export interface UnitOrder {
+  intent: OrderIntent;
+  /** 向かう地点の列。空ならその場にとどまる */
+  path: Vec[];
+  /** 敵を見つけたときの反応 */
+  reaction: Reaction;
+}
+
+/**
+ * 武将。戦場の様子を受け取り、部隊への指示を返す。
+ * 返さなければ前の指示を続ける。同じ入力には同じ指示を返すこと（乱数を使わない）。
+ */
+export interface Commander {
+  id: string;
+  name: string;
+  description: string;
+  decide(view: BattlefieldView): UnitOrder | undefined;
+}
+
+export function battlefieldViewFor(
+  self: UnitView,
+  units: readonly UnitView[],
+  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius'> & { goals: Record<Side, Vec> },
+): BattlefieldView {
+  const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
+  return {
+    time: context.time,
+    fieldSize: context.fieldSize,
+    sightRadius: context.sightRadius,
+    self,
+    allies: units.filter((unit) => unit.side === self.side && unit.id !== self.id),
+    enemies: units.filter((unit) => unit.side === enemySide),
+    ownGoal: context.goals[self.side],
+    enemyGoal: context.goals[enemySide],
+  };
+}
+
+/** 最も近い部隊。同じ距離なら先に並んでいる部隊 */
+export function nearestUnit(from: Vec, units: readonly UnitView[]): UnitView | undefined {
+  let best: UnitView | undefined;
+  let bestDistance = Infinity;
+  for (const unit of units) {
+    const distance = dist(from, unit.pos);
+    if (distance < bestDistance) {
+      best = unit;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+export function sameIntent(a: OrderIntent | undefined, b: OrderIntent): boolean {
+  if (!a || a.kind !== b.kind) return false;
+  if (a.kind === 'attack') return a.target === (b as typeof a).target;
+  if (a.kind === 'move') {
+    const point = (b as typeof a).point;
+    return a.point.x === point.x && a.point.y === point.y;
+  }
+  return true;
+}

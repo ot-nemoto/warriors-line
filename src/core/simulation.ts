@@ -1,3 +1,4 @@
+import { battlefieldViewFor, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
 import { add, dist, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
 import type {
@@ -37,7 +38,8 @@ export type BattleEvent =
   | { time: number; kind: 'destroyed'; unit: string }
   | { time: number; kind: 'reactStart'; unit: string; target: string; reaction: Reaction; source?: 'ripple' }
   | { time: number; kind: 'reactEnd'; unit: string; target: string; why: 'destroyed' | 'lost' }
-  | { time: number; kind: 'goal'; unit: string };
+  | { time: number; kind: 'goal'; unit: string }
+  | { time: number; kind: 'order'; unit: string; intent: OrderIntent; reaction: Reaction };
 
 export type MarchEvent = { time: number; unit: string } & (
   | { kind: 'arrive' | 'depart'; waypointIndex: number }
@@ -65,6 +67,9 @@ interface UnitState {
   target: UnitState | null;
   targetFromRipple: boolean;
   detour: { blocker: UnitState; direction: 1 | -1 } | null;
+  /** 割り当てた武将。いれば path と reaction を武将が決める */
+  commander?: Commander;
+  orderIntent?: OrderIntent;
 }
 
 interface RippleSignal {
@@ -114,9 +119,13 @@ export class Simulation {
   private ripples: RippleSignal[] = [];
   private readonly stepMovement = new Map<UnitState, MovementSegment[]>();
   private readonly goals: Record<Side, Vec>;
+  private readonly commanders: Readonly<Record<string, Commander>>;
+  /** 武将の付いた部隊。経路の行動履歴（marchEvents）は開戦前の経路の頂点を指すので、これらの部隊では残さない */
+  private readonly commanded = new Set<string>();
 
-  constructor(setup: BattleSetup, cfg: GameConfig = makeConfig()) {
+  constructor(setup: BattleSetup, cfg: GameConfig = makeConfig(), commanders: Readonly<Record<string, Commander>> = {}) {
     this.cfg = cfg;
+    this.commanders = commanders;
     this.goals = {
       player: { x: cfg.fieldSize / 2, y: 0 },
       enemy: { x: cfg.fieldSize / 2, y: cfg.fieldSize },
@@ -141,27 +150,33 @@ export class Simulation {
   }
 
   private addArmy(army: ArmySetup, side: Side): void {
-    const errors = validateArmy(army, side, this.cfg);
+    const errors = validateArmy(army, side, this.cfg, this.commanders);
     if (errors.length) throw new Error(`${side} の設定が不正です:\n${errors.join('\n')}`);
     for (const unit of army.units) {
+      const commander = unit.commanderId === undefined ? undefined : this.commanders[unit.commanderId];
+      const id = qualify(side, unit.id);
+      if (commander) this.commanded.add(id);
+      // 武将の付いた部隊は、開戦時（最初のステップ）の判断で経路と反応が決まる。
+      const path = commander ? [] : unit.path;
       this.units.push({
-        id: qualify(side, unit.id),
+        id,
         side,
         type: unit.type,
         pos: { ...unit.pos },
-        heading: initialHeading(unit.pos, unit.path, side),
+        heading: initialHeading(unit.pos, path, side),
         strength: this.cfg.unitStrength,
         alive: true,
         alertUntil: 0,
         warnings: new Map(),
-        path: unit.path.map((point) => ({ ...point })),
-        marchStart: unit.marchStart && { ...unit.marchStart },
+        path: path.map((point) => ({ ...point })),
+        marchStart: commander ? undefined : unit.marchStart && { ...unit.marchStart },
         resumeAt: 0,
         pathIdx: 0,
         reaction: unit.reaction,
         target: null,
         targetFromRipple: false,
         detour: null,
+        ...(commander && { commander }),
       });
     }
   }
@@ -185,6 +200,7 @@ export class Simulation {
     const cfg = this.cfg;
     const dt = cfg.dt;
     const t = this.time;
+    const eventCount = this.events.length;
 
     // 1. 接敵の判定
     const engaged = new Map<UnitState, UnitState[]>();
@@ -245,13 +261,17 @@ export class Simulation {
       return this.finish(winner, 'annihilation');
     }
 
-    // 4. 発見と反応
+    // 4. 武将の判断（一定の間隔と、接敵・撃破が起きたステップ）
+    const decisionSteps = Math.max(1, Math.round(cfg.commanderDecisionInterval / dt));
+    if (this.steps % decisionSteps === 0 || this.events.length > eventCount) this.commandUnits(t);
+
+    // 5. 発見と反応
     for (const u of this.alive()) this.updateReaction(u, t);
 
-    // 5. 部隊の移動
+    // 6. 部隊の移動
     const arrived = this.moveUnits(t + dt);
 
-    // 6. 本陣到達の判定
+    // 7. 本陣到達の判定
     this.steps++;
     this.recordFrame();
     const reached: Record<Side, boolean> = { player: false, enemy: false };
@@ -261,7 +281,7 @@ export class Simulation {
         // 本陣判定が先に成立しても、その移動で踏んだ頂点は履歴に残す。
         const waypoint = u.path[u.pathIdx];
         if (arrived.has(u) && !u.target && waypoint && dist(u.pos, waypoint) <= EPS && !this.marchWait(u, t)) {
-          this.marchEvents.push({ time: this.time, kind: 'arrive', unit: u.id, waypointIndex: u.pathIdx });
+          this.logMarch({ time: this.time, kind: 'arrive', unit: u.id, waypointIndex: u.pathIdx });
         }
         this.events.push({ time: this.time, kind: 'goal', unit: u.id });
       }
@@ -271,13 +291,51 @@ export class Simulation {
       return this.finish(winner, 'goal');
     }
 
-    // 7. 制限時間
+    // 8. 制限時間
     if (this.time >= cfg.timeLimit - EPS) {
       const r = this.remaining();
       const diff = r.player - r.enemy;
       const winner: Winner = Math.abs(diff) < 1e-6 ? 'draw' : diff > 0 ? 'player' : 'enemy';
       this.finish(winner, 'timeout');
     }
+  }
+
+  private logMarch(event: MarchEvent): void {
+    if (!this.commanded.has(event.unit)) this.marchEvents.push(event);
+  }
+
+  private unitView(u: UnitState): UnitView {
+    return {
+      id: u.id,
+      side: u.side,
+      type: u.type,
+      pos: { ...u.pos },
+      heading: u.heading,
+      strength: u.strength,
+      engaged: this.engagedEnemies(u).length > 0,
+      contacted: this.contacted.has(u.id),
+    };
+  }
+
+  /** 武将の付いた部隊の指示を決め直す。全員が同じ時点の戦場の様子を見て決める */
+  private commandUnits(t: number): void {
+    const units = this.alive();
+    if (!units.some((u) => u.commander)) return;
+    const views = units.map((u) => this.unitView(u));
+    const context = { time: t, fieldSize: this.cfg.fieldSize, sightRadius: this.cfg.sightRadius, goals: this.goals };
+    const orders = units.map((u, i) => u.commander?.decide(battlefieldViewFor(views[i], views, context)));
+    units.forEach((u, i) => {
+      const order = orders[i];
+      if (!order) return;
+      u.path = order.path.map((point) => ({ x: point.x, y: point.y }));
+      u.pathIdx = 0;
+      u.resumeAt = 0;
+      if (u.reaction !== order.reaction || !sameIntent(u.orderIntent, order.intent)) {
+        this.events.push({ time: t, kind: 'order', unit: u.id, intent: order.intent, reaction: order.reaction });
+      }
+      u.reaction = order.reaction;
+      u.orderIntent = order.intent;
+    });
   }
 
   /** 単一攻撃の対象・交戦時の向き：最も早く接敵した敵、同時なら処理順が先の敵 */
@@ -364,7 +422,7 @@ export class Simulation {
       });
       if (!previous && u.pathIdx < u.path.length) {
         this.marchingTo.delete(u);
-        this.marchEvents.push({
+        this.logMarch({
           time: t, kind: 'interrupt', unit: u.id, target: target.id, reaction: u.reaction,
           ...(fromRipple && { source: 'ripple' }),
         });
@@ -417,7 +475,7 @@ export class Simulation {
     while (u.pathIdx < u.path.length && dist(u.pos, u.path[u.pathIdx]) <= EPS) {
       const waypointIndex = u.pathIdx++;
       const point = u.path[waypointIndex];
-      this.marchEvents.push({ time, kind: 'arrive', unit: u.id, waypointIndex });
+      this.logMarch({ time, kind: 'arrive', unit: u.id, waypointIndex });
       if (point.id) {
         let reached = this.waypointArrivals.get(u.id);
         if (!reached) this.waypointArrivals.set(u.id, reached = new Map());
@@ -630,7 +688,7 @@ export class Simulation {
       if (!unit.target && unit.pathIdx < unit.path.length && this.marchingTo.get(unit) !== unit.pathIdx) {
         this.marchingTo.set(unit, unit.pathIdx);
         // 最初に移動が見える観戦フレームに合わせる。
-        this.marchEvents.push({ time: this.time + this.cfg.dt, kind: 'depart', unit: unit.id, waypointIndex: unit.pathIdx });
+        this.logMarch({ time: this.time + this.cfg.dt, kind: 'depart', unit: unit.id, waypointIndex: unit.pathIdx });
       }
       if (this.ripples.length > 0) {
         const segment = { start: unit.pos, delta, distance };
@@ -755,7 +813,7 @@ export class Simulation {
     } else if (wait.fallbackRemaining !== undefined) {
       wait = { ...wait, fallbackRemaining: Math.max(0, wait.fallbackRemaining - elapsed) };
     }
-    this.marchEvents.push({ time, kind: 'wait', unit: unit.id, waypointIndex, position: { ...unit.pos }, wait, fixed });
+    this.logMarch({ time, kind: 'wait', unit: unit.id, waypointIndex, position: { ...unit.pos }, wait, fixed });
   }
 
   private finish(winner: Winner, reason: EndReason): void {
@@ -778,6 +836,10 @@ export class Simulation {
 }
 
 /** 対戦を最後まで実行して結果を返す */
-export function runBattle(setup: BattleSetup, cfg: GameConfig = makeConfig()) {
-  return new Simulation(setup, cfg).run();
+export function runBattle(
+  setup: BattleSetup,
+  cfg: GameConfig = makeConfig(),
+  commanders: Readonly<Record<string, Commander>> = {},
+) {
+  return new Simulation(setup, cfg, commanders).run();
 }

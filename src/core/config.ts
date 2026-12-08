@@ -43,6 +43,8 @@ export interface GameConfig {
   dt: number;
   /** ダメージ方式：'all' = 接敵中の全員へ、'single' = 1 部隊だけへ */
   damageMode: DamageMode;
+  /** 武将が指示を決め直す間隔（秒）。接敵・撃破が起きたステップでも決め直す */
+  commanderDecisionInterval: number;
 }
 
 const DEFAULT_MOVE_SPEED = 0.8;
@@ -67,6 +69,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   deployDepth: 3,
   dt: 0.05,
   damageMode: 'all',
+  commanderDecisionInterval: 0.5,
 });
 
 export function makeConfig(overrides: Partial<GameConfig> = {}): GameConfig {

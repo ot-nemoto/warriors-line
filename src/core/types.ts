@@ -36,6 +36,8 @@ export interface UnitSetup {
   path: MarchWaypoint[];
   marchStart?: MarchStart;
   reaction: Reaction;
+  /** 割り当てた武将。指定すると path・marchStart・reaction の代わりに武将が戦闘中に指示を決める */
+  commanderId?: string;
 }
 
 /** 一軍の編制・配置・指示 */

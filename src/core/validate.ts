@@ -1,5 +1,6 @@
 import { EPS, type GameConfig } from './config';
 import { dist } from './geometry';
+import type { Commander } from './commander';
 import type { ArmySetup, MarchStart, Side } from './types';
 
 /** 配置可能範囲（y の下限・上限） */
@@ -9,13 +10,24 @@ export function deployRange(side: Side, cfg: GameConfig): { yMin: number; yMax: 
     : { yMin: cfg.fieldSize - cfg.deployDepth, yMax: cfg.fieldSize };
 }
 
-/** 一軍の設定を検査し、問題点の一覧を返す（空なら OK） */
-export function validateArmy(army: ArmySetup, side: Side, cfg: GameConfig): string[] {
+/**
+ * 一軍の設定を検査し、問題点の一覧を返す（空なら OK）。
+ * commanders を渡すと、部隊に割り当てた武将がその中にいるかも検査する。
+ */
+export function validateArmy(
+  army: ArmySetup,
+  side: Side,
+  cfg: GameConfig,
+  commanders?: Readonly<Record<string, Commander>>,
+): string[] {
   const errors: string[] = [];
   const { yMin, yMax } = deployRange(side, cfg);
   const ids = new Set<string>();
   for (const u of army.units) {
     if (ids.has(u.id)) errors.push(`部隊ID重複: ${u.id}`);
+    if (u.commanderId !== undefined && commanders && !Object.hasOwn(commanders, u.commanderId)) {
+      errors.push(`存在しない武将: ${u.id} (${u.commanderId})`);
+    }
     ids.add(u.id);
     const { x, y } = u.pos;
     if (x < -EPS || x > cfg.fieldSize + EPS || y < yMin - EPS || y > yMax + EPS) {
@@ -46,8 +58,13 @@ export function validateArmy(army: ArmySetup, side: Side, cfg: GameConfig): stri
 }
 
 /** 正式な対戦用の検査（総兵力・部隊数が規定どおりか）も含める */
-export function validateArmyForMatch(army: ArmySetup, side: Side, cfg: GameConfig): string[] {
-  const errors = validateArmy(army, side, cfg);
+export function validateArmyForMatch(
+  army: ArmySetup,
+  side: Side,
+  cfg: GameConfig,
+  commanders?: Readonly<Record<string, Commander>>,
+): string[] {
+  const errors = validateArmy(army, side, cfg, commanders);
   if (army.units.length !== cfg.unitsPerSide) {
     errors.push(`部隊数が ${cfg.unitsPerSide} ではない: ${army.units.length}`);
   }
