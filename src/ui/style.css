@@ -390,3 +390,7 @@ table.score tr.e td:first-child {
 .commander-note {
   margin: 0;
 }
+.notices {
+  color: #5a4a00;
+  font-size: 13px;
+}

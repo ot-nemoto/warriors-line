@@ -69,6 +69,8 @@ function segmentOptionLabel(unit: UnitSetup, index: number): string {
 }
 /** 部隊に割り当てた武将。いなければ経路で指示する */
 const commanderOf = (unit: UnitSetup) => (unit.commanderId === undefined ? undefined : COMMANDERS[unit.commanderId]);
+/** 戦闘で使われる経路。武将の付いた部隊は経路を武将が決めるので、設定してある経路は使われない */
+const plannedPath = (unit: UnitSetup) => (commanderOf(unit) ? [] : unit.path);
 /** 盤面の駒に付ける武将の印（武将名の頭文字） */
 const commanderMark = (unit: UnitSetup) => commanderOf(unit)?.name.charAt(0);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -111,6 +113,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   let arrivalOptions: { unit: UnitSetup; index: number }[] = [];
   const setupListeners = new AbortController();
   let errors: string[] = [];
+  let notices: string[] = [];
 
   app.innerHTML = `
     <h1>自動配置戦略ゲーム（試作）— 設定</h1>
@@ -611,9 +614,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     for (const u of plan.army.units) drawUnitRanges(ctx, view, u.pos, fieldLines);
     if (fieldLines.enemyRoute) {
       for (const u of enemyUnits) {
-        if (u !== inspectedEnemy) drawArrow(ctx, view, u.pos, u.path, MARCH_ROUTE_COLOR.enemy, 1.45);
+        if (u !== inspectedEnemy) drawArrow(ctx, view, u.pos, plannedPath(u), MARCH_ROUTE_COLOR.enemy, 1.45);
       }
-      if (inspectedEnemy) drawArrow(ctx, view, inspectedEnemy.pos, inspectedEnemy.path, INSPECTED_ENEMY_ROUTE_COLOR, 1.45);
+      if (inspectedEnemy) drawArrow(ctx, view, inspectedEnemy.pos, plannedPath(inspectedEnemy), INSPECTED_ENEMY_ROUTE_COLOR, 1.45);
     }
     for (const u of plan.army.units) {
       if (commanderOf(u)) continue;
@@ -675,13 +678,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.restore();
     }
     for (const u of enemyUnits) {
-      drawUnit(ctx, view, u.pos, initialHeading(u.pos, u.path, 'enemy'), 'enemy', u.type, cfg.unitStrength, {
+      drawUnit(ctx, view, u.pos, initialHeading(u.pos, plannedPath(u), 'enemy'), 'enemy', u.type, cfg.unitStrength, {
         selected: u === inspectedEnemy,
       });
     }
     for (const u of plan.army.units) {
       const commanded = commanderOf(u) !== undefined;
-      const path = commanded ? [] : u.path.length === 0 && u === editing && draft?.end ? [draft.end] : pathFor(u);
+      const path = commanded ? plannedPath(u) : u.path.length === 0 && u === editing && draft?.end ? [draft.end] : pathFor(u);
       drawUnit(ctx, view, u.pos, initialHeading(u.pos, path, 'player'), 'player', u.type, cfg.unitStrength, {
         selected: activeTab !== 'enemy' && selected.has(u.id),
         orderColor: !commanded && fieldLines.route && u.path.length > 0 ? orderColor(u.id) : undefined,
@@ -714,7 +717,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (linked?.kind === 'arrival' && !pickingArrival) {
       const ally = plan.army.units.find((unit) => unit.id === linked.allyId);
       const index = ally?.path.findIndex((point) => point.id === linked.waypointId) ?? -1;
-      if (ally && index >= 0) {
+      if (ally && !commanderOf(ally) && index >= 0) {
         const { x, y } = view.toScreen(ally.path[index]);
         ctx.save();
         ctx.strokeStyle = orderColor(ally.id);
@@ -832,8 +835,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   function routeForGesture(p: Vec, unit: UnitSetup | undefined, enemy: UnitSetup | undefined, editing: UnitSetup | undefined): RoutePick | undefined {
-    if (enemy && unitBodyContains(cfg, enemy.pos, initialHeading(enemy.pos, enemy.path, 'enemy'), p)) return undefined;
-    const onUnit = unit !== undefined && unitBodyContains(cfg, unit.pos, initialHeading(unit.pos, unit.path, 'player'), p);
+    if (enemy && unitBodyContains(cfg, enemy.pos, initialHeading(enemy.pos, plannedPath(enemy), 'enemy'), p)) return undefined;
+    const onUnit = unit !== undefined && unitBodyContains(cfg, unit.pos, initialHeading(unit.pos, plannedPath(unit), 'player'), p);
     const segment = editing && routeSegmentAt(editing, p, fieldDistance(12));
     if (editing && segment) {
       const hit = { unit: editing, ...segment, onUnit };
@@ -844,7 +847,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   const enemyRouteUnitAt = (p: Vec, distance?: number) =>
-    fieldLines.enemyRoute ? routeAt(enemyPreset().army.units, p, distance)?.unit : undefined;
+    fieldLines.enemyRoute ? routeAt(enemyPreset().army.units.filter((enemy) => !commanderOf(enemy)), p, distance)?.unit : undefined;
 
   function* waypointHits(unit: UnitSetup, p: Vec) {
     const { path } = unit;
@@ -879,7 +882,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (!editing) return;
     const radius = fieldDistance(14);
     arrivalOptions = plan.army.units.flatMap((unit) => {
-      if (unit === editing) return [];
+      if (unit === editing || commanderOf(unit)) return [];
       return unit.path.flatMap((point, index) => dist(point, p) < radius ? [{ unit, index }] : []);
     });
     if (arrivalOptions.length === 1) chooseArrival(arrivalOptions[0]);
@@ -1091,6 +1094,38 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ${route ? `<ul class="enemy-route" aria-label="敵の進軍経路">${route}</ul>` : ''}`;
   }
 
+  /**
+   * 武将を付けた部隊の到着は進軍の合図にできないので、それを合図にしていたほかの部隊の合図を外す。
+   * 合図が来ないときの時刻を決めてあればその時刻で進み、なければ合図なしにする。外した部隊の一覧を返す。
+   */
+  function releaseArrivalSignals(commanded: UnitSetup): string[] {
+    const released: string[] = [];
+    const release = (condition: MarchStart | undefined): MarchStart | undefined | false => {
+      if (condition?.kind !== 'arrival' || condition.allyId !== commanded.id) return false;
+      return condition.fallback === undefined ? undefined : { kind: 'time', seconds: condition.fallback };
+    };
+    for (const [index, ally] of plan.army.units.entries()) {
+      let changed = false;
+      const start = release(ally.marchStart);
+      if (start !== false) {
+        changed = true;
+        if (start) ally.marchStart = start;
+        else delete ally.marchStart;
+      }
+      ally.path = ally.path.map((point) => {
+        const next = release(point.next);
+        if (next === false) return point;
+        changed = true;
+        const { next: _, ...rest } = point;
+        return next ? { ...rest, next } : rest;
+      });
+      if (changed) released.push(unitLabel(ally, index));
+    }
+    if (!released.length) return [];
+    const name = unitLabel(commanded, plan.army.units.indexOf(commanded));
+    return [`${name}に武将を付けたので、${name}の到着を待つ合図を外しました（${released.join('・')}）。合図が来ないときの時刻を決めていた区間は、その時刻に進みます。`];
+  }
+
   function renderPanel(): void {
     for (const key of tabKeys) {
       const active = activeTab === key;
@@ -1121,9 +1156,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     renderRouteControls();
     renderEnemyControls();
     renderMarchPlan();
-    panel.querySelector('#setup-errors')!.innerHTML = errors.length
+    panel.querySelector('#setup-errors')!.innerHTML = (errors.length
       ? `<ul class="errors">${errors.map((error) => `<li>${esc(error)}</li>`).join('')}</ul>`
-      : '';
+      : '') + (notices.length
+      ? `<ul class="notices" role="status">${notices.map((notice) => `<li>${esc(notice)}</li>`).join('')}</ul>`
+      : '');
   }
 
   function switchTab(tab: SetupTab): void {
@@ -1172,8 +1209,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (control.id === 'unit-type') unit.type = control.value as UnitType;
     else if (control.id === 'unit-reaction') unit.reaction = control.value as Reaction;
     else if (control.id === 'unit-commander') {
-      if (control.value) unit.commanderId = control.value;
-      else delete unit.commanderId;
+      if (control.value) {
+        unit.commanderId = control.value;
+        notices = releaseArrivalSignals(unit);
+      } else {
+        delete unit.commanderId;
+        notices = [];
+      }
       exitRouteEditor();
     } else return;
     commit();
@@ -1492,7 +1534,7 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
     drawField(ctx, view, ['player', 'enemy']);
     if (fieldLines.enemyRoute) {
       // 重なる区間でも、味方の矢印の両脇に敵の枠線が見える太さで描く。
-      for (const u of setup.enemy.units) drawArrow(ctx, view, u.pos, u.path, MARCH_ROUTE_COLOR.enemy, 1.45);
+      for (const u of setup.enemy.units) drawArrow(ctx, view, u.pos, plannedPath(u), MARCH_ROUTE_COLOR.enemy, 1.45);
     }
     if (fieldLines.route) {
       for (const u of setup.player.units) {
