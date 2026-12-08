@@ -164,6 +164,22 @@ describe('武将', () => {
     }
   });
 
+  it('本陣狙い型は曲がり角を過ぎたら、追い越した敵につられて端を変えない', () => {
+    // 敵の槍 3 部隊が、本陣狙い型の背後で右の端へ寄っていく
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'r', type: 'cavalry', pos: { x: 5, y: 2 }, commanderId: 'raider' }]),
+      enemy: soloArmy([0, 1, 2].map((i) => ({
+        id: `e${i}`, type: 'spear' as const, pos: { x: 1 + i, y: 7 + (i % 2) * 0.9 },
+        path: [{ x: 1 + i, y: 3 }, { x: 8.5 - i * 0.6, y: 3 }], reaction: 'hold' as const,
+      }))),
+    };
+    const r = runBattle(setup, makeConfig({ timeLimit: 60 }), COMMANDERS);
+    expect(r).toMatchObject({ winner: 'player', reason: 'goal' });
+    const lanes = r.events.flatMap((ev) => (ev.kind === 'order' && ev.intent.kind === 'move' ? [ev.intent.point.x] : []));
+    expect(new Set(lanes)).toEqual(new Set([9.5]));
+    expect(r.time).toBeLessThan(15);
+  });
+
   it('本陣狙い型は敵が同じ数なら近い側の端を選ぶ', () => {
     const self: UnitView = {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 3, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
@@ -205,6 +221,16 @@ describe('武将', () => {
     const last = r.frames.at(-1)!.units.find((u) => u.id === 'P:g')!;
     expect(dist(last, { x: 5, y: 0 })).toBeCloseTo(2, 1);
     expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent.kind)).toEqual(['move', 'hold']);
+  });
+
+  it('守将型は丸めた戻り先に着いたら待つ', () => {
+    for (const pos of [{ x: 6.7, y: 2.7 }, { x: 9, y: 1 }, { x: 2.1, y: 2.4 }, { x: 7.9, y: 2.3 }]) {
+      const r = runBattle({
+        player: soloArmy([{ id: 'g', type: 'spear', pos, commanderId: 'guard' }]),
+        enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 1, y: 9 }, reaction: 'hold' }]),
+      }, makeConfig({ timeLimit: 15 }), COMMANDERS);
+      expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent.kind)).toEqual(['move', 'hold']);
+    }
   });
 
   it('武将の付いた部隊は開戦前の経路の行動履歴を残さない', () => {

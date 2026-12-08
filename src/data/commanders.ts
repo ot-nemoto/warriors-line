@@ -41,6 +41,8 @@ const RAIDER_LANE_MARGIN = 0.5;
 const RAIDER_THREAT_DISTANCE = 3;
 /** 本陣狙い型が回り込み先を変えるのに必要な、敵の数の差 */
 const RAIDER_SWITCH_MARGIN = 2;
+/** 本陣狙い型が曲がり角に着いたとみなす、曲がり角の高さとの差 */
+const RAIDER_TURN_TOLERANCE = 0.05;
 /** 本陣狙い型が「引く」をやめて突っ込む、敵の本陣の中心からの距離 */
 const RAIDER_PUSH_DISTANCE = 2.5;
 
@@ -52,10 +54,13 @@ const raider: Commander = {
   decide(view) {
     const { self, enemyGoal, fieldSize } = view;
     // 本陣の手前（自軍の側）で、端から本陣へ曲がる地点
-    const turnY = enemyGoal.y + (enemyGoal.y > fieldSize / 2 ? -1.5 : 1.5);
+    const forward = enemyGoal.y > fieldSize / 2 ? 1 : -1;
+    const turnY = enemyGoal.y - forward * 1.5;
+    // 追い越した敵は数えない（前方の敵だけが進路をふさぐ）
+    const ahead = view.enemies.filter((enemy) => (enemy.pos.y - self.pos.y) * forward > 0);
     const lanes = [RAIDER_LANE_MARGIN, fieldSize - RAIDER_LANE_MARGIN].map((x) => ({
       point: { x, y: turnY },
-      threat: view.enemies.filter((enemy) => Math.abs(enemy.pos.x - x) <= RAIDER_THREAT_DISTANCE).length,
+      threat: ahead.filter((enemy) => Math.abs(enemy.pos.x - x) <= RAIDER_THREAT_DISTANCE).length,
     }));
     const current = view.currentIntent?.kind === 'move'
       ? lanes.find((lane) => lane.point.x === (view.currentIntent as { point: Vec }).point.x)
@@ -64,7 +69,9 @@ const raider: Commander = {
     const other = (lane: (typeof lanes)[number]) => (lane === lanes[0] ? lanes[1] : lanes[0]);
     // 一度選んだ側は、反対側の敵が目立って少なくならない限り変えない（行ったり来たりしないため）
     let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
-    if (lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
+    // 曲がり角の高さまで来たら、本陣へ向かう最後の区間なので端を選び直さない
+    const pastTurn = (self.pos.y - turnY) * forward >= -RAIDER_TURN_TOLERANCE;
+    if (!(current && pastTurn) && lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
     const pushing = dist(self.pos, enemyGoal) <= RAIDER_PUSH_DISTANCE;
     return { intent: { kind: 'move', point: lane.point }, path: [lane.point, enemyGoal], reaction: pushing ? 'advance' : 'retreat' };
   },
@@ -74,6 +81,8 @@ const raider: Commander = {
 const GUARD_RADIUS = 3;
 /** 守将型が待つ、自軍の本陣の中心からの距離 */
 const GUARD_POST_DISTANCE = 2;
+/** 守将型の戻り先を丸める単位（同じ指示が小さな誤差で揺れないようにする） */
+const GUARD_POST_ROUNDING = 0.01;
 
 /** 守将型：自軍の本陣の近くにとどまり、本陣に近づいた敵だけを迎え撃つ */
 const guard: Commander = {
@@ -85,9 +94,10 @@ const guard: Commander = {
     const intruder = nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, ownGoal) <= GUARD_RADIUS));
     if (intruder) return { intent: { kind: 'attack', target: intruder.id }, path: [intruder.pos], reaction: 'advance' };
     const distance = dist(self.pos, ownGoal);
-    if (distance <= GUARD_POST_DISTANCE + 1e-6) return { intent: { kind: 'hold' }, path: [], reaction: 'hold' };
-    // 本陣へ向かう線の上で、本陣から GUARD_POST_DISTANCE の地点まで戻る（同じ指示が揺れないよう丸める）
-    const round = (value: number) => Math.round(value * 100) / 100;
+    // 戻り先は丸めてあるので、丸めの誤差の分だけ遠くても着いたとみなす
+    if (distance <= GUARD_POST_DISTANCE + GUARD_POST_ROUNDING) return { intent: { kind: 'hold' }, path: [], reaction: 'hold' };
+    // 本陣へ向かう線の上で、本陣から GUARD_POST_DISTANCE の地点まで戻る
+    const round = (value: number) => Math.round(value / GUARD_POST_ROUNDING) * GUARD_POST_ROUNDING;
     const ratio = GUARD_POST_DISTANCE / distance;
     const post = {
       x: round(ownGoal.x + (self.pos.x - ownGoal.x) * ratio),
