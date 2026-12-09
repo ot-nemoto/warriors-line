@@ -52,9 +52,20 @@ export const TRAITS = Object.freeze({
     description: '向かう敵を選ぶとき、兵種の相性（槍は騎馬に、騎馬は弓に、弓は槍に強い）をどれだけ重く見るか。有利な敵は近くに、不利な敵は遠くに見て選ぶ。途中で索敵範囲に入った敵とは、相性にかかわらず戦う。',
     levels: {
       none: { name: 'なし', description: '相性を見ない。一番近い敵へ向かう。' },
-      m1: { name: '1', description: '有利な敵が少し遠いだけなら、そちらへ向かう。' },
+      m1: { name: '1', description: '有利な敵が少し遠いだけなら、そちらへ向かい、近くの不利な敵を少し避ける。' },
       m2: { name: '2', description: '有利な敵がいくらか遠くても、そちらへ向かい、不利な敵を避ける。' },
       m3: { name: '3', description: '有利な敵がかなり遠くても、そちらへ向かい、不利な敵を大きく避ける。' },
+    },
+    defaultLevel: 'none',
+  }),
+  support: defineTrait({
+    name: '援護',
+    description: '交戦中の味方が劣勢（周りの敵の残兵が、相性を含めて味方より多い）なら、どこまで遠くの味方を助けに行くか。一番劣勢な味方の周りの敵へ向かう。自分が交戦中のときは行かない。',
+    levels: {
+      none: { name: 'なし', description: '助けに行かない。' },
+      s1: { name: '1', description: 'すぐ近くの劣勢な味方だけを助けに行く。' },
+      s2: { name: '2', description: '少し離れた劣勢な味方まで助けに行く。' },
+      s3: { name: '3', description: '戦場の遠くの劣勢な味方まで助けに行く。' },
     },
     defaultLevel: 'none',
   }),

@@ -1,10 +1,10 @@
-import { nearestUnit, type BattlefieldView, type Commander } from '../core/commander';
+import { nearestUnit, type BattlefieldView, type Commander, type UnitView } from '../core/commander';
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
 import type { TraitId } from '../core/traits';
 import type { Vec } from '../core/types';
-import { AIM_SCORE, chooseAim, MATCHUP_REACH, type AimCandidate, type AimId } from './aims';
+import { AIM_SCORE, chooseAim, MATCHUP_REACH, SUPPORT_MATCHUP_WEIGHT, SUPPORT_REACH, type AimCandidate, type AimId } from './aims';
 
 /** 狙い「近くの敵を討つ」：一番近い敵へまっすぐ向かう。敵がいなければ選べない */
 function strikeNearest(view: BattlefieldView): AimCandidate | undefined {
@@ -35,6 +35,46 @@ function strikeFavoured(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'matchup', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: best.id }, path: [best.pos], reaction: 'advance' } };
 }
 
+/**
+ * 援護で見積もる、units の力。残兵の合計で、各部隊の残兵に、opponents との相性の平均に応じた倍率
+ * （有利なら SUPPORT_MATCHUP_WEIGHT 倍、不利ならその逆数）を掛ける
+ */
+function supportPower(units: readonly UnitView[], opponents: readonly UnitView[]): number {
+  let power = 0;
+  for (const unit of units) {
+    let edge = 0;
+    for (const opponent of opponents) edge += matchup(unit.type, opponent.type);
+    power += unit.strength * SUPPORT_MATCHUP_WEIGHT ** (edge / opponents.length);
+  }
+  return power;
+}
+
+/**
+ * 狙い「劣勢な味方を援護する」（個性「援護」）：届く範囲にいる交戦中の味方のうち、一番劣勢な味方の周りの敵へ向かう。
+ * 味方の周り（索敵範囲以内）の敵と味方（自分を除く）の力を比べ、敵の側が強ければ劣勢とみなす（劣勢の度合いは、力の比）。
+ * 同じ度合いなら近い味方、それも同じなら先に並んでいる味方。向かう敵は、その味方の周りの敵のうち、自分に一番近い敵。
+ * 援護しない段階のとき、自分が交戦中のとき（自分の戦いを離れられないため）、劣勢な味方がいないときは選べない
+ */
+function supportAlly(view: BattlefieldView): AimCandidate | undefined {
+  const { self, sightRadius } = view;
+  const reach = SUPPORT_REACH[view.traits.support];
+  if (reach <= 0 || self.engaged) return undefined;
+  let best: { foes: UnitView[]; ratio: number; distance: number } | undefined;
+  for (const ally of view.allies) {
+    const distance = dist(self.pos, ally.pos);
+    if (!ally.engaged || distance > reach) continue;
+    const foes = view.enemies.filter((enemy) => dist(ally.pos, enemy.pos) <= sightRadius);
+    if (foes.length === 0) continue;
+    const friends = view.allies.filter((other) => dist(ally.pos, other.pos) <= sightRadius);
+    const ratio = supportPower(foes, friends) / supportPower(friends, foes);
+    if (ratio <= 1) continue;
+    if (!best || ratio > best.ratio || (ratio === best.ratio && distance < best.distance)) best = { foes, ratio, distance };
+  }
+  const target = best && nearestUnit(self.pos, best.foes);
+  if (!target) return undefined;
+  return { aim: 'support', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' } };
+}
+
 /** 狙い「敵の本陣を目指す」：敵の本陣へまっすぐ向かう */
 function rushGoal(view: BattlefieldView): AimCandidate {
   return { aim: 'raid', score: AIM_SCORE.base, order: { intent: { kind: 'goal' }, path: [view.enemyGoal], reaction: 'advance' } };
@@ -42,18 +82,19 @@ function rushGoal(view: BattlefieldView): AimCandidate {
 
 /**
  * 突撃型の狙いの候補と優先順：一番近い敵を討ち、敵がいなければ本陣を目指す。
- * 個性「相性」があれば、相性の良い敵を先に考える（同じ点数なので、優先順で「近くの敵を討つ」より前に選ぶ）
+ * 個性「援護」「相性」があれば、劣勢な味方の援護と、相性の良い敵を先に考える（どれも同じ点数なので、優先順で選ぶ）。
+ * 援護を相性より先にするのは、劣勢な味方を放っておくと、全滅（負け条件）に近づくため
  */
-const CHARGER_AIMS: readonly AimId[] = ['matchup', 'strike', 'raid'];
+const CHARGER_AIMS: readonly AimId[] = ['support', 'matchup', 'strike', 'raid'];
 /** 突撃型の狙いの候補 */
-const chargerCandidates = (view: BattlefieldView) => [strikeFavoured(view), strikeNearest(view), rushGoal(view)];
+const chargerCandidates = (view: BattlefieldView) => [supportAlly(view), strikeFavoured(view), strikeNearest(view), rushGoal(view)];
 
 /** 突撃型：開戦から一番近い敵へ向かう */
 const charger: Commander = {
   id: 'charger',
   name: '突撃型',
-  description: '開戦からすぐに一番近い敵へ向かい、敵がいなければ敵の本陣を目指す。個性「相性」があると、兵種の相性が有利な敵を選んで向かう。',
-  traits: ['matchup'],
+  description: '開戦からすぐに一番近い敵へ向かい、敵がいなければ敵の本陣を目指す。個性「相性」があると、兵種の相性が有利な敵を選んで向かう。個性「援護」があると、劣勢な味方を先に助けに行く。',
+  traits: ['matchup', 'support'],
   aims: CHARGER_AIMS,
   decide: (view) => chooseAim(chargerCandidates(view), CHARGER_AIMS),
 };
@@ -84,7 +125,7 @@ const waiter: Commander = {
   id: 'waiter',
   name: '待機型',
   description: `味方のだれかが接敵するか、敵が${WAITER_ALERT_DISTANCE}マスまで近づくまでその場で待ち、そのあとは突撃型と同じに動く。どちらも起きなくても、開戦から${WAITER_PATIENCE}秒たったら動き出す。`,
-  traits: ['matchup'],
+  traits: ['matchup', 'support'],
   aims: WAITER_AIMS,
   decide: (view) => chooseAim([waitForCue(view), ...chargerCandidates(view)], WAITER_AIMS),
 };
