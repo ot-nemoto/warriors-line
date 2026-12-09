@@ -17,6 +17,8 @@ export interface GameConfig {
   speed: number;
   /** 接敵時の旋回速度（ラジアン毎秒） */
   combatTurnSpeed: number;
+  /** 移動の向きを変えるときの旋回速度（ラジアン毎秒）。既定は接敵時と同じ */
+  moveTurnSpeed: number;
   /** 索敵半径（中心間距離） */
   sightRadius: number;
   /** 接敵地点から広がる狼煙の最大半径。0なら無効 */
@@ -56,6 +58,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   unitsPerSide: 10,
   speed: DEFAULT_MOVE_SPEED,
   combatTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
+  moveTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   sightRadius: 1.5,
   battleRippleRadius: 2.5,
   battleRippleSpeed: 4,
@@ -73,10 +76,12 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
 });
 
 export function makeConfig(overrides: Partial<GameConfig> = {}): GameConfig {
+  const combatTurnSpeed = overrides.combatTurnSpeed ?? (overrides.speed ?? DEFAULT_CONFIG.speed) * TURN_PER_TILE;
   return {
     ...DEFAULT_CONFIG,
     ...overrides,
-    combatTurnSpeed: overrides.combatTurnSpeed ?? (overrides.speed ?? DEFAULT_CONFIG.speed) * TURN_PER_TILE,
+    combatTurnSpeed,
+    moveTurnSpeed: overrides.moveTurnSpeed ?? combatTurnSpeed,
   };
 }
 

@@ -29,9 +29,13 @@ describe('武将', () => {
     const sim = new Simulation(setup, cfg, COMMANDERS);
     for (let i = 0; i < 2 / cfg.dt; i++) sim.step();
     const unit = unitOf(sim, 'P:a')!;
-    // 2 秒で一番近い敵へ速さ×時間だけ近づいている（索敵範囲 1.5 にはまだ入らない）
+    // 2 秒で一番近い敵へ、向きを変える間を除いた速さ×時間だけ近づいている（索敵範囲 1.5 にはまだ入らない）
     const before = dist({ x: 2, y: 2 }, { x: 1, y: 9 });
-    expect(dist(unit, { x: 1, y: 9 })).toBeCloseTo(before - cfg.speed * 2, 6);
+    // 敵陣側（真上）から敵の方向まで回る間は進まない。最後の 1 ステップ分の回転は、進みながら合わせる
+    const angle = Math.atan2(9 - 2, 1 - 2) - Math.PI / 2;
+    const turnSteps = Math.ceil(angle / (cfg.moveTurnSpeed * cfg.dt)) - 1;
+    expect(turnSteps).toBe(2);
+    expect(dist(unit, { x: 1, y: 9 })).toBeCloseTo(before - cfg.speed * (2 - turnSteps * cfg.dt), 6);
     expect(sim.events.filter((ev) => ev.kind === 'order')).toEqual([
       { time: 0, kind: 'order', unit: 'P:a', intent: { kind: 'attack', target: 'E:near' }, reaction: 'advance' },
     ]);
@@ -200,7 +204,8 @@ describe('武将', () => {
     expect(r).toMatchObject({ winner: 'player', reason: 'goal' });
     const lanes = r.events.flatMap((ev) => (ev.kind === 'order' && ev.intent.kind === 'move' ? [ev.intent.point.x] : []));
     expect(new Set(lanes)).toEqual(new Set([9.5]));
-    expect(r.time).toBeLessThan(15);
+    // 端を行き来しなければ、最初と曲がり角で向きを変える間（約 2 秒）を含めて 17 秒以内に着く
+    expect(r.time).toBeLessThan(17);
   });
 
   it('本陣狙い型は敵が同じ数なら近い側の端を選ぶ', () => {
