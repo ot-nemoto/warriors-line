@@ -1,9 +1,10 @@
 import { nearestUnit, type BattlefieldView, type Commander } from '../core/commander';
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
+import { matchup } from '../core/matchup';
 import type { TraitId } from '../core/traits';
 import type { Vec } from '../core/types';
-import { AIM_SCORE, chooseAim, type AimCandidate, type AimId } from './aims';
+import { AIM_SCORE, chooseAim, MATCHUP_REACH, type AimCandidate, type AimId } from './aims';
 
 /** 狙い「近くの敵を討つ」：一番近い敵へまっすぐ向かう。敵がいなければ選べない */
 function strikeNearest(view: BattlefieldView): AimCandidate | undefined {
@@ -12,21 +13,49 @@ function strikeNearest(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'strike', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: enemy.id }, path: [enemy.pos], reaction: 'advance' } };
 }
 
+/**
+ * 狙い「相性の良い敵を攻める」（個性「相性」）：距離から「ずらす幅 × 相性」を引いた見かけの距離が一番近い敵へまっすぐ向かう
+ * （有利な敵は近く、不利な敵は遠くに見る。同じなら先に並んでいる敵）。
+ * 選んだ敵が一番近い敵で、しかも有利でなければ、「近くの敵を討つ」と同じなので選べない。相性を見ない段階と、敵がいないときも選べない
+ */
+function strikeFavoured(view: BattlefieldView): AimCandidate | undefined {
+  const reach = MATCHUP_REACH[view.traits.matchup];
+  const nearest = nearestUnit(view.self.pos, view.enemies);
+  if (reach <= 0 || !nearest) return undefined;
+  let best = nearest;
+  let bestDistance = Infinity;
+  for (const enemy of view.enemies) {
+    const distance = dist(view.self.pos, enemy.pos) - reach * matchup(view.self.type, enemy.type);
+    if (distance < bestDistance) {
+      best = enemy;
+      bestDistance = distance;
+    }
+  }
+  if (best === nearest && matchup(view.self.type, best.type) <= 0) return undefined;
+  return { aim: 'matchup', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: best.id }, path: [best.pos], reaction: 'advance' } };
+}
+
 /** 狙い「敵の本陣を目指す」：敵の本陣へまっすぐ向かう */
 function rushGoal(view: BattlefieldView): AimCandidate {
   return { aim: 'raid', score: AIM_SCORE.base, order: { intent: { kind: 'goal' }, path: [view.enemyGoal], reaction: 'advance' } };
 }
 
-/** 突撃型の狙いの候補と優先順：一番近い敵を討ち、敵がいなければ本陣を目指す */
-const CHARGER_AIMS: readonly AimId[] = ['strike', 'raid'];
+/**
+ * 突撃型の狙いの候補と優先順：一番近い敵を討ち、敵がいなければ本陣を目指す。
+ * 個性「相性」があれば、相性の良い敵を先に考える（同じ点数なので、優先順で「近くの敵を討つ」より前に選ぶ）
+ */
+const CHARGER_AIMS: readonly AimId[] = ['matchup', 'strike', 'raid'];
+/** 突撃型の狙いの候補 */
+const chargerCandidates = (view: BattlefieldView) => [strikeFavoured(view), strikeNearest(view), rushGoal(view)];
 
 /** 突撃型：開戦から一番近い敵へ向かう */
 const charger: Commander = {
   id: 'charger',
   name: '突撃型',
-  description: '開戦からすぐに一番近い敵へ向かい、敵がいなければ敵の本陣を目指す。',
+  description: '開戦からすぐに一番近い敵へ向かい、敵がいなければ敵の本陣を目指す。個性「相性」があると、兵種の相性が有利な敵を選んで向かう。',
+  traits: ['matchup'],
   aims: CHARGER_AIMS,
-  decide: (view) => chooseAim([strikeNearest(view), rushGoal(view)], CHARGER_AIMS),
+  decide: (view) => chooseAim(chargerCandidates(view), CHARGER_AIMS),
 };
 
 /** 待機型が動き出す、敵との中心間の距離 */
@@ -55,8 +84,9 @@ const waiter: Commander = {
   id: 'waiter',
   name: '待機型',
   description: `味方のだれかが接敵するか、敵が${WAITER_ALERT_DISTANCE}マスまで近づくまでその場で待ち、そのあとは突撃型と同じに動く。どちらも起きなくても、開戦から${WAITER_PATIENCE}秒たったら動き出す。`,
+  traits: ['matchup'],
   aims: WAITER_AIMS,
-  decide: (view) => chooseAim([waitForCue(view), strikeNearest(view), rushGoal(view)], WAITER_AIMS),
+  decide: (view) => chooseAim([waitForCue(view), ...chargerCandidates(view)], WAITER_AIMS),
 };
 
 /** 本陣狙い型が進む、戦場の端からの距離 */

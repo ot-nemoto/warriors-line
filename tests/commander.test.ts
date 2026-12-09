@@ -414,7 +414,7 @@ describe('武将', () => {
 
   it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
     // 継承したプロパティは、検証（traitErrors）と同じく読まない
-    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal', insight: 'none' });
+    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal', insight: 'none', matchup: 'none' });
     const traits = resolveTraits({ caution: 'low' });
     expect(Object.isFrozen(traits)).toBe(true);
     expect(() => { (traits as { caution: string }).caution = 'high'; }).toThrow(TypeError);
@@ -437,9 +437,9 @@ describe('武将', () => {
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { caution: 'low' } }]),
     };
     runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
-    expect(seen.get('P:careful')).toEqual({ caution: 'high', insight: 'none' });
-    expect(seen.get('P:plain')).toEqual({ caution: 'normal', insight: 'none' });
-    expect(seen.get('E:e')).toEqual({ caution: 'low', insight: 'none' });
+    expect(seen.get('P:careful')).toEqual({ caution: 'high', insight: 'none', matchup: 'none' });
+    expect(seen.get('P:plain')).toEqual({ caution: 'normal', insight: 'none', matchup: 'none' });
+    expect(seen.get('E:e')).toEqual({ caution: 'low', insight: 'none', matchup: 'none' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
@@ -584,5 +584,66 @@ describe('武将の狙い', () => {
     }, makeConfig(), { plain });
     sim.step();
     expect(sim.events.filter((ev) => ev.kind === 'order').map((ev) => 'aim' in ev)).toEqual([false]);
+  });
+});
+
+describe('個性「相性」', () => {
+  // 自軍の本陣の近くにいる槍隊（槍は騎馬に有利、弓に不利）
+  const self: UnitView = {
+    id: 'P:s', side: 'player', type: 'spear', pos: { x: 5, y: 1 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
+  };
+  const enemyAt = (id: string, type: UnitView['type'], y: number): UnitView => ({ ...self, id, side: 'enemy', type, pos: { x: 5, y } });
+  const viewFor = (matchupLevel: 'none' | 'm1' | 'm2' | 'm3', enemies: UnitView[], time = 40) => battlefieldViewFor(self, [self, ...enemies], {
+    time, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ matchup: matchupLevel }), insightRange: 0,
+    goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'attack', target: enemies[0].id },
+  });
+  const choice = (level: 'none' | 'm1' | 'm2' | 'm3', enemies: UnitView[]) => {
+    const order = COMMANDERS.charger.decide(viewFor(level, enemies));
+    return [order?.aim, order?.intent.kind === 'attack' && order.intent.target];
+  };
+
+  it('有利な敵が少し遠いとき、段階が上がると、一番近い同じ相性の敵より有利な敵へ向かう', () => {
+    // 同じ相性の槍隊が 2 マス、有利な騎馬隊が 4 マス
+    const enemies = [enemyAt('E:same', 'spear', 3), enemyAt('E:good', 'cavalry', 5)];
+    expect(choice('none', enemies)).toEqual(['strike', 'E:same']);
+    expect(choice('m1', enemies)).toEqual(['strike', 'E:same']);
+    expect(choice('m2', enemies)).toEqual(['matchup', 'E:good']);
+    expect(choice('m3', enemies)).toEqual(['matchup', 'E:good']);
+  });
+
+  it('一番近い敵が不利なとき、段階が上がると、その敵を避けて同じ相性の敵へ向かう', () => {
+    // 不利な弓隊が 2 マス、同じ相性の槍隊が 4 マス
+    const enemies = [enemyAt('E:bad', 'archer', 3), enemyAt('E:same', 'spear', 5)];
+    expect(choice('none', enemies)).toEqual(['strike', 'E:bad']);
+    expect(choice('m1', enemies)).toEqual(['strike', 'E:bad']);
+    expect(choice('m2', enemies)).toEqual(['matchup', 'E:same']);
+    expect(choice('m3', enemies)).toEqual(['matchup', 'E:same']);
+  });
+
+  it('段階が高いほど、遠くの有利な敵まで選ぶ', () => {
+    // 同じ相性の槍隊が 2 マス、有利な騎馬隊が 6 マス（見かけの距離: 1 で 4.5、2 で 3、3 で 1.5）
+    const enemies = [enemyAt('E:same', 'spear', 3), enemyAt('E:good', 'cavalry', 7)];
+    expect(choice('m2', enemies)).toEqual(['strike', 'E:same']);
+    expect(choice('m3', enemies)).toEqual(['matchup', 'E:good']);
+  });
+
+  it('一番近い敵が有利なら、その敵へ「相性の良い敵を攻める」として向かう（「なし」では「近くの敵を討つ」）', () => {
+    const enemies = [enemyAt('E:good', 'cavalry', 3), enemyAt('E:same', 'spear', 5)];
+    expect(choice('none', enemies)).toEqual(['strike', 'E:good']);
+    expect(choice('m1', enemies)).toEqual(['matchup', 'E:good']);
+  });
+
+  it('待機型は、相性があっても、きっかけが起きるまでは待つ', () => {
+    const enemies = [enemyAt('E:good', 'cavalry', 8)];
+    const waiting = viewFor('m3', enemies, 0);
+    expect(COMMANDERS.waiter.decide({ ...waiting, currentIntent: undefined })?.aim).toBe('wait');
+    expect(COMMANDERS.waiter.decide(viewFor('m3', enemies))?.aim).toBe('matchup');
+  });
+
+  it('本陣狙い型・守将型には効かない（宣言していない）', () => {
+    expect(COMMANDERS.raider.traits).not.toContain('matchup');
+    expect(COMMANDERS.guard.traits ?? []).not.toContain('matchup');
+    expect(COMMANDERS.charger.traits).toContain('matchup');
+    expect(COMMANDERS.waiter.traits).toContain('matchup');
   });
 });
