@@ -1,40 +1,20 @@
 import { DEFAULT_CONFIG, makeConfig, type DamageMode, type GameConfig } from '../core/config';
 import { TRAITS, TRAIT_IDS, type TraitSetup } from '../core/traits';
 import type { ArmySetup, Reaction, UnitSetup, UnitType, Vec } from '../core/types';
-import { COMMANDERS } from '../data/commanders';
+import { GENERAL_ID } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 
-/** プレイヤーの編制・配置・武将と、対戦設定 */
+/** プレイヤーの編制・配置・個性と、対戦設定 */
 export interface PlayerPlan {
   army: ArmySetup;
   presetId: string;
   damageMode: DamageMode;
   battleRippleRadius?: number;
-  /** 敵の部隊に、プリセットの武将に代えて付けた武将。プリセットごとに、部隊 ID から武将 ID への対応で持つ */
-  enemyCommanders?: Record<string, Record<string, string>>;
 }
 
-/** 敵の部隊：選んだプリセットの武将を、そのプリセットで敵の部隊に付けた武将で置き換える */
+/** 敵の部隊：選んだプリセットのまま使う */
 export function enemyArmyFor(plan: PlayerPlan): ArmySetup {
-  const assigned = plan.enemyCommanders?.[plan.presetId] ?? {};
-  const army = structuredClone(getPreset(plan.presetId).army);
-  for (const unit of army.units) {
-    const commanderId = assigned[unit.id];
-    if (commanderId !== undefined) unit.commanderId = commanderId;
-  }
-  return army;
-}
-
-/** 選んだプリセットの敵の部隊に武将を付ける。commanderId がなければ外し、プリセットの武将に戻す */
-export function setEnemyCommander(plan: PlayerPlan, unitIds: readonly string[], commanderId: string | undefined): void {
-  const all = plan.enemyCommanders ??= {};
-  const assigned = { ...all[plan.presetId] };
-  for (const unitId of unitIds) {
-    if (commanderId === undefined) delete assigned[unitId];
-    else assigned[unitId] = commanderId;
-  }
-  if (Object.keys(assigned).length) all[plan.presetId] = assigned;
-  else delete all[plan.presetId];
+  return structuredClone(getPreset(plan.presetId).army);
 }
 
 interface LegacyPlan {
@@ -84,10 +64,18 @@ export function configFor(plan: PlayerPlan): GameConfig {
   return makeConfig({ damageMode: plan.damageMode, battleRippleRadius });
 }
 
-/** 武将の決まっていない部隊に付ける武将 */
-export const DEFAULT_COMMANDER_ID = 'charger';
+/**
+ * 前の版の武将の型を、同じ動きになる個性に読み替える（型は 0008 でなくした）。
+ * 突撃型（charger）は個性なしになる。
+ */
+const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, TraitSetup>> = {
+  charger: {},
+  waiter: { waiting: 'cue' },
+  raider: { stance: 'avoid' },
+  guard: { post: 'base' },
+};
 
-/** 初期状態：槍4・騎馬3・弓3 を2列に並べ、全部隊を突撃型にする */
+/** 初期状態：槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通す） */
 export function defaultPlan(): PlayerPlan {
   const types: UnitType[] = ['spear', 'spear', 'spear', 'spear', 'cavalry', 'cavalry', 'cavalry', 'archer', 'archer', 'archer'];
   const units: UnitSetup[] = types.map((type, i) => ({
@@ -96,7 +84,7 @@ export function defaultPlan(): PlayerPlan {
     pos: i < 5 ? { x: 1 + i * 2, y: 2.5 } : { x: 1 + (i - 5) * 2, y: 1 },
     path: [],
     reaction: 'advance',
-    commanderId: DEFAULT_COMMANDER_ID,
+    commanderId: GENERAL_ID,
   }));
   return { army: { units }, presetId: PRESETS[0].id, damageMode: 'all' };
 }
@@ -122,33 +110,25 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
 
 /**
  * 読み込んだ作戦を、今の画面で扱える形にそろえる。
- * - 部隊は武将の判断で動くので、経路と進軍の合図を外し、武将のない部隊（前の版の保存データ）や今はいない武将の部隊には突撃型を付ける
- * - 今はいない武将と、今はいない敵の部隊への割り当てを外す（画面で選び直せない値を残さないため）
+ * - 部隊は武将の判断で動くので、経路と進軍の合図を外し、全部隊に武将を付ける
+ * - 前の版の武将の型は、同じ動きになる個性に読み替える（LEGACY_COMMANDER_TRAITS）。保存した個性があれば、そちらを優先する
  * - 個性は、今ある個性と段階の指定だけを残す（normalizeTraits）
+ * - 前の版の、敵の部隊に付けた武将（enemyCommanders）は捨てる（敵はプリセットのまま使う）
  */
 export function normalizePlan(plan: PlayerPlan): PlayerPlan {
-  const known = (id: unknown) => typeof id === 'string' && Object.hasOwn(COMMANDERS, id);
   for (const unit of plan.army.units) {
-    if (!known(unit.commanderId)) unit.commanderId = DEFAULT_COMMANDER_ID;
+    const legacy = typeof unit.commanderId === 'string' && Object.hasOwn(LEGACY_COMMANDER_TRAITS, unit.commanderId)
+      ? LEGACY_COMMANDER_TRAITS[unit.commanderId]
+      : {};
+    const saved = typeof unit.traits === 'object' && unit.traits !== null && !Array.isArray(unit.traits) ? unit.traits : {};
+    unit.commanderId = GENERAL_ID;
     unit.path = [];
     delete unit.marchStart;
-    const traits = normalizeTraits(unit.traits);
+    const traits = normalizeTraits({ ...legacy, ...saved });
     if (traits) unit.traits = traits;
     else delete unit.traits;
   }
-  const enemy = plan.enemyCommanders;
-  if (enemy !== undefined) {
-    const kept: Record<string, Record<string, string>> = {};
-    for (const [presetId, assigned] of Object.entries(typeof enemy === 'object' && enemy ? enemy : {})) {
-      const preset = PRESETS.find((p) => p.id === presetId);
-      if (!preset || typeof assigned !== 'object' || !assigned) continue;
-      const entries = Object.entries(assigned)
-        .filter(([unitId, commanderId]) => known(commanderId) && preset.army.units.some((unit) => unit.id === unitId));
-      if (entries.length) kept[presetId] = Object.fromEntries(entries);
-    }
-    if (Object.keys(kept).length) plan.enemyCommanders = kept;
-    else delete plan.enemyCommanders;
-  }
+  delete (plan as PlayerPlan & { enemyCommanders?: unknown }).enemyCommanders;
   return plan;
 }
 

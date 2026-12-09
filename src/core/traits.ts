@@ -1,6 +1,6 @@
 /**
- * 部隊の個性。武将の型（全体としてどういう指針で動くか）とは別に、動き方の癖を段階で選ぶ。
- * どの型の部隊にも付けられ、その型で使わない個性は効かないだけ。
+ * 部隊の個性。部隊の動き方は、個性の段階の組み合わせだけで決まる（武将の型はなくした。#100）。
+ * どの部隊にも付けられる。ほかの個性との組み合わせで効かない個性がある（持ち場が「本陣の前」なら戦い方は効かない、など。src/data/commanders.ts の traitInEffect）。
  * 段階から実際の値への変換は、戦闘コアの設定（GameConfig）か、個性を使う武将が持つ。
  */
 
@@ -23,9 +23,36 @@ function defineTrait<const L extends string>(definition: TraitDefinition<L>): Re
 }
 
 export const TRAITS = Object.freeze({
+  stance: defineTrait({
+    name: '戦い方',
+    description: '敵の本陣へ向かう途中で敵に会ったとき、戦って押し通すか、避けて回り込むか。',
+    levels: {
+      push: { name: '押し通す', description: '敵の本陣へまっすぐ向かい、索敵範囲に入った敵とは戦う。' },
+      avoid: { name: '避ける', description: '戦場の左右の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む。本陣の近くまでは、敵を見つけると引いて戦いを避ける。' },
+    },
+    defaultLevel: 'push',
+  }),
+  waiting: defineTrait({
+    name: '待ち',
+    description: '開戦からすぐに動くか、きっかけまでその場で待つか。',
+    levels: {
+      none: { name: 'なし', description: '開戦からすぐに動く。' },
+      cue: { name: 'あり', description: '味方のだれかが接敵するか、敵が 3 マスまで近づくまでその場で待つ。どちらも起きなくても、開戦から 30 秒たったら動き出す。一度動き出したら待ちに戻らない。' },
+    },
+    defaultLevel: 'none',
+  }),
+  post: defineTrait({
+    name: '持ち場',
+    description: '敵の本陣へ向かうか、自軍の本陣の前にとどまるか。',
+    levels: {
+      front: { name: '前へ出る', description: '敵の本陣を目指す。' },
+      base: { name: '本陣の前', description: '自軍の本陣から 2 マスの範囲にとどまり、本陣から 3 マス以内に入った敵を迎え撃つ。' },
+    },
+    defaultLevel: 'front',
+  }),
   caution: defineTrait({
     name: '慎重さ',
-    description: '敵から引いている部隊が、どこまで離れたら引くのをやめるか。読みで反対の端へ移っている途中に、通り道が詰まりそうになったら、押し通すか待つか。',
+    description: '敵から引いている部隊が、どこまで離れたら引くのをやめるか。読みで反対の端へ移っている途中に、通り道が詰まりそうになったら、押し通すか待つか。敵から引くのは、戦い方が「避ける」部隊。',
     levels: {
       low: { name: '低い', description: '敵が索敵範囲の外へ出たら、すぐに引くのをやめる。移っている途中は押し通す。' },
       normal: { name: 'ふつう', description: '索敵範囲の外へ出ても、少し離れるまで引き続ける。移っている途中は、その場で待つ。' },
@@ -35,10 +62,10 @@ export const TRAITS = Object.freeze({
   }),
   insight: defineTrait({
     name: '読み',
-    description: 'どこまで先の敵を見て、進む道を決めるか（読みの範囲）。範囲の中に見えている敵で、今の道と反対の端へ移る道を比べ、進む・移る・待つを決める。',
+    description: 'どこまで先の敵を見て、進む道を決めるか（読みの範囲）。範囲の中に見えている敵で、今の道と反対の端へ移る道を比べ、進む・移る・待つを決める。今は、戦い方が「避ける」部隊で効く。',
     // 段階の id は数字だけにしない（数字だけのキーは、オブジェクトの中で並び順が変わるため）
     levels: {
-      none: { name: 'なし', description: '読まない。型の決まりどおりに進み、敵を見つけてから反応する。' },
+      none: { name: 'なし', description: '読まない。決まった道を進み、敵を見つけてから反応する。' },
       r1: { name: '1', description: 'すぐ先の敵だけを見て、進む道を決める。' },
       r2: { name: '2', description: '少し先の敵まで見て、進む道を決める。' },
       r3: { name: '3', description: '戦場の半分くらい先の敵まで見て、進む道を決める。' },
@@ -49,12 +76,12 @@ export const TRAITS = Object.freeze({
   }),
   matchup: defineTrait({
     name: '相性',
-    description: '向かう敵を選ぶとき、兵種の相性（槍は騎馬に、騎馬は弓に、弓は槍に強い）をどれだけ重く見るか。有利な敵は近くに、不利な敵は遠くに見て選ぶ。途中で索敵範囲に入った敵とは、相性にかかわらず戦う。',
+    description: '兵種の相性（槍は騎馬に、騎馬は弓に、弓は槍に強い）で有利な敵を、どこまで遠くから狙いに行くか。有利な敵は近くに、不利な敵は遠くに見て、一番近く見える敵が有利なら、その敵へ向かう。そうでなければ敵の本陣へ向かう。途中で索敵範囲に入った敵とは、相性にかかわらず戦う。',
     levels: {
-      none: { name: 'なし', description: '相性を見ない。一番近い敵へ向かう。' },
-      m1: { name: '1', description: '有利な敵が少し遠いだけなら、そちらへ向かい、近くの不利な敵を少し避ける。' },
-      m2: { name: '2', description: '有利な敵がいくらか遠くても、そちらへ向かい、不利な敵を避ける。' },
-      m3: { name: '3', description: '有利な敵がかなり遠くても、そちらへ向かい、不利な敵を大きく避ける。' },
+      none: { name: 'なし', description: '相性を見ない。有利な敵を狙いに行かない。' },
+      m1: { name: '1', description: '有利な敵が、ほかの敵より少し遠いだけなら、狙いに行く。' },
+      m2: { name: '2', description: '有利な敵が、ほかの敵よりいくらか遠くても、狙いに行く。' },
+      m3: { name: '3', description: '有利な敵が、ほかの敵よりかなり遠くても、狙いに行く。' },
     },
     defaultLevel: 'none',
   }),
@@ -73,7 +100,7 @@ export const TRAITS = Object.freeze({
     name: '守り',
     description: '自軍の本陣に迫る敵を、どこまで遠くから止めに戻るか（守る範囲）。範囲に入った敵のうち本陣に一番近い敵を、自分のほうが本陣に近い（間に入れる）なら止めに行く。本陣に近い敵ほど、ほかの狙いより先に選ぶ。自分が交戦中のときは戻らない。',
     levels: {
-      none: { name: 'なし', description: '戻らない（型の決まりのまま）。' },
+      none: { name: 'なし', description: '戻らない。' },
       p1: { name: '1', description: '本陣のすぐ近くまで来た敵だけを止めに戻る。' },
       p2: { name: '2', description: '本陣に近づいてきた敵を止めに戻る。' },
       p3: { name: '3', description: '自陣に入ってきた敵から止めに戻る。' },

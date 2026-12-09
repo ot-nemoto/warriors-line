@@ -1,10 +1,11 @@
 /**
- * 段階3：武将の組み合わせで勝敗が変わるかを調べる。
- * 配置と兵種はすべて標準型にそろえ、各部隊に割り当てる武将だけを変える。
- * 1. 武将の割り当てごとに、敵プリセット（プリセットの武将で動く）と戦わせる
- * 2. 武将の割り当てどうしを総当たりで戦わせる（両軍とも標準型の配置）
+ * 段階3：個性の組み合わせで勝敗が変わるかを調べる。
+ * 配置と兵種はすべて標準型にそろえ、各部隊に付ける個性（戦い方・待ち・持ち場）だけを変える。
+ * 1. 個性の割り当てごとに、敵プリセット（プリセットの個性で動く）と戦わせる
+ * 2. 個性の割り当てどうしを総当たりで戦わせる（両軍とも標準型の配置）
  */
 import { makeConfig, runBattle, type ArmySetup, type BattleSetup, type UnitSetup } from '../src/core';
+import type { TraitSetup } from '../src/core/traits';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 
@@ -17,23 +18,28 @@ const FRONT_CAVALRY = new Set(['c1', 'c2']);
 
 interface Plan {
   name: string;
-  assign: (unit: UnitSetup) => string;
+  assign: (unit: UnitSetup) => TraitSetup;
 }
 
+const PUSH: TraitSetup = {};
+const WAIT: TraitSetup = { waiting: 'cue' };
+const AVOID: TraitSetup = { stance: 'avoid' };
+const POST: TraitSetup = { post: 'base' };
+
 const PLANS: Plan[] = [
-  { name: '全員突撃', assign: () => 'charger' },
-  { name: '全員待機', assign: () => 'waiter' },
-  { name: '全員本陣狙い', assign: () => 'raider' },
-  { name: '全員守将', assign: () => 'guard' },
-  { name: '突撃＋本陣前は守将', assign: (u) => (REAR.has(u.id) ? 'guard' : 'charger') },
-  { name: '待機＋本陣前は守将', assign: (u) => (REAR.has(u.id) ? 'guard' : 'waiter') },
-  { name: '中段の騎馬が本陣狙い＋突撃＋守将', assign: (u) => (REAR.has(u.id) ? 'guard' : FRONT_CAVALRY.has(u.id) ? 'raider' : 'charger') },
+  { name: '全員押し通す', assign: () => PUSH },
+  { name: '全員待ち', assign: () => WAIT },
+  { name: '全員避ける', assign: () => AVOID },
+  { name: '全員本陣の前', assign: () => POST },
+  { name: '押し通す＋本陣前は持ち場', assign: (u) => (REAR.has(u.id) ? POST : PUSH) },
+  { name: '待ち＋本陣前は持ち場', assign: (u) => (REAR.has(u.id) ? POST : WAIT) },
+  { name: '中段の騎馬が避ける＋押し通す＋持ち場', assign: (u) => (REAR.has(u.id) ? POST : FRONT_CAVALRY.has(u.id) ? AVOID : PUSH) },
 ];
 
-/** 標準型の配置に武将を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する） */
+/** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */
 function army(plan: Plan, side: 'player' | 'enemy'): ArmySetup {
   const base = getPreset('standard').army;
-  const units = base.units.map((u) => ({ ...u, commanderId: plan.assign(u) }));
+  const units = base.units.map((u) => ({ ...u, traits: plan.assign(u) }));
   return side === 'enemy' ? { units } : mirrorArmy({ units });
 }
 
@@ -41,9 +47,9 @@ function run(setup: BattleSetup) {
   return runBattle(setup, makeConfig(), COMMANDERS);
 }
 
-console.log('### 1. 武将の割り当て（プレイヤー側）と敵プリセットの対戦\n');
-console.log('配置・兵種はプレイヤー側も標準型。敵プリセットは、プリセットに決めた武将で動く（標準型は「突撃＋本陣前は守将」と同じ割り当て）。\n');
-console.log('| 武将の割り当て | 敵プリセット | 勝者 | 終了理由 | 時間(秒) | 残兵 P | 残兵 E | 残部隊 P/E |');
+console.log('### 1. 個性の割り当て（プレイヤー側）と敵プリセットの対戦\n');
+console.log('配置・兵種はプレイヤー側も標準型。敵プリセットは、プリセットに決めた個性で動く（標準型は「押し通す＋本陣前は持ち場」と同じ割り当て）。\n');
+console.log('| 個性の割り当て | 敵プリセット | 勝者 | 終了理由 | 時間(秒) | 残兵 P | 残兵 E | 残部隊 P/E |');
 console.log('|---|---|---|---|---|---|---|---|');
 for (const plan of PLANS) {
   for (const preset of PRESETS) {
@@ -53,7 +59,7 @@ for (const plan of PLANS) {
   }
 }
 
-console.log('\n### 2. 武将の割り当てどうしの総当たり\n');
+console.log('\n### 2. 個性の割り当てどうしの総当たり\n');
 console.log('両軍とも標準型の配置。行がプレイヤー側、列が敵側。マスは「勝者（終了理由 秒）」で、P はプレイヤー側（行）、E は敵側（列）の勝ち。\n');
 console.log(`| プレイヤー＼敵 | ${PLANS.map((p) => p.name).join(' | ')} |`);
 console.log(`|---|${PLANS.map(() => '---').join('|')}|`);
@@ -74,6 +80,6 @@ for (const p of PLANS) {
 }
 
 console.log('\n### 3. 総当たりの成績（プレイヤー側・敵側の両方の対戦を合算）\n');
-console.log('| 武将の割り当て | 勝ち | 引き分け | 負け |');
+console.log('| 個性の割り当て | 勝ち | 引き分け | 負け |');
 console.log('|---|---|---|---|');
 for (const [name, s] of score) console.log(`| ${name} | ${s.win} | ${s.draw} | ${s.lose} |`);
