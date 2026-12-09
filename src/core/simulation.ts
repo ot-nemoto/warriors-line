@@ -121,6 +121,8 @@ export class Simulation {
   private readonly stepMovement = new Map<UnitState, MovementSegment[]>();
   /** このステップの開始時に動こうとした部隊の、開始位置と予定の移動。敵どうしの押し合いを処理順によらず決めるのに使う */
   private readonly stepPlan = new Map<UnitState, { start: Vec; delta: Vec }>();
+  /** このステップの移動を計画したときの向き。1 ステップで変えられる向きは、ここから数える */
+  private readonly stepHeading = new Map<UnitState, number>();
   private readonly goals: Record<Side, Vec>;
   private readonly commanders: Readonly<Record<string, Commander>>;
   /** 武将の付いた部隊。経路の行動履歴（marchEvents）は開戦前の経路の頂点を指すので、これらの部隊では残さない */
@@ -435,6 +437,16 @@ export class Simulation {
   }
 
   /**
+   * このステップの計画時の向きから見て、delta の向きが 1 ステップで回れる角度を超えるか。
+   * 1 ステップの中で経由点を何度か越えても、向きの変化が積み重ならないよう、計画時の向きと比べる。
+   */
+  private turnsTooFarThisStep(unit: UnitState, delta: Vec): boolean {
+    const start = this.stepHeading.get(unit) ?? unit.heading;
+    const difference = headingOf(delta, unit.side) - start;
+    return Math.abs(Math.atan2(Math.sin(difference), Math.cos(difference))) > this.maxMoveTurn() + EPS;
+  }
+
+  /**
    * 移動の向きへ旋回する。このステップで回り切れなければ、その場で 1 ステップ分だけ回り、true を返す（このステップは進まない）。
    * 回り切れる小さな向きの変化は、進むときに向きを合わせる（moveUnit）。
    */
@@ -607,7 +619,11 @@ export class Simulation {
       if (detouring || !this.turnBeforeMove(unit, delta)) moves.push({ unit, delta, remaining: step });
     }
     this.stepPlan.clear();
-    for (const { unit, delta } of moves) this.stepPlan.set(unit, { start: { ...unit.pos }, delta });
+    this.stepHeading.clear();
+    for (const { unit, delta } of moves) {
+      this.stepHeading.set(unit, unit.heading);
+      this.stepPlan.set(unit, { start: { ...unit.pos }, delta });
+    }
 
     const blocked = new Map<UnitState, Move>();
     while (moves.length) {
@@ -633,7 +649,7 @@ export class Simulation {
         }
         const delta = this.movement(unit, remaining, this.time);
         // 経由点で向きを大きく変えるときは、このステップはそこで止まり、次のステップから回る
-        if (delta && !this.needsTurn(unit, delta)) {
+        if (delta && !this.turnsTooFarThisStep(unit, delta)) {
           next.push({ unit, delta, remaining });
           continues ||= reachedWaypoint;
         }
@@ -664,7 +680,8 @@ export class Simulation {
       const rest: Move[] = [];
       for (const move of pending) {
         const { unit, delta } = move;
-        if (this.allowedFraction(unit, delta) >= 1 - EPS) {
+        // 回り込みの途中の部隊は、ふさいでいた味方が動いて道が空いても、向きを大きく変えるならまっすぐは進まない
+        if (!this.turnsTooFarThisStep(unit, delta) && this.allowedFraction(unit, delta) >= 1 - EPS) {
           this.moveUnit(unit, delta);
           unit.detour = null;
           move.remaining -= len(delta);
@@ -677,6 +694,7 @@ export class Simulation {
     }
     for (const move of pending) {
       const { unit, delta } = move;
+      if (this.turnsTooFarThisStep(unit, delta)) continue;
       const fraction = this.allowedFraction(unit, delta);
       if (fraction <= EPS) continue;
       const traveled = scale(delta, fraction);

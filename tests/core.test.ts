@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeConfig, runBattle, Simulation, type ArmySetup, type BattleSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
-import { getPreset, mirrorArmy } from '../src/data/presets';
+import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
 
 /** 移動の向きを瞬時に変える。旋回と関係のない仕組み（経路・合図・狼煙・回り込みの形）を調べるテストで使う */
@@ -738,6 +738,30 @@ describe('補助的な確認', () => {
     expect(trace[resume].y).toBeGreaterThan(trace[resume - 1].y);
     expect(Math.sin(trace[resume].heading)).toBeCloseTo(1, 9);
   });
+
+  it('プリセットどうしの対戦で、移動の向きが 1 ステップに大きく変わらない', () => {
+    // 回り込みに入るステップでは、2 本の区間で合わせて上限の約 2 倍まで曲がる（docs/decisions/0004）。
+    // 回り込みの途中に道が空いて、行き先へ一度に向き直る（上限の数十倍）ようなことは起きない。
+    const cfg = makeConfig();
+    const maxTurn = cfg.moveTurnSpeed * cfg.dt;
+    let worst = 0;
+    for (const a of PRESETS) {
+      for (const b of PRESETS) {
+        const { frames } = runBattle({ player: mirrorArmy(a.army), enemy: b.army }, cfg, COMMANDERS);
+        for (let i = 1; i < frames.length; i++) {
+          const before = new Map(frames[i - 1].units.map((u) => [u.id, u]));
+          for (const u of frames[i].units) {
+            const prev = before.get(u.id);
+            // 接敵中の旋回は combatTurnSpeed で別に決まる
+            if (!prev || u.engaged || prev.engaged) continue;
+            const turned = u.heading - prev.heading;
+            worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) / maxTurn);
+          }
+        }
+      }
+    }
+    expect(worst).toBeLessThan(2.1);
+  }, 60_000);
 
   it('1 ステップで回り切れるゆるい曲がりでは止まらずに進む', () => {
     const setup: BattleSetup = {
