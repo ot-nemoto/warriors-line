@@ -1094,10 +1094,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     enemyControls.innerHTML = `
       <p class="enemy-preset">敵プリセット <strong>${esc(preset.name)}</strong></p>
       <div class="enemy-commander-all"><label for="enemy-commander-all">全部隊の武将</label>
-        <select id="enemy-commander-all">
-          ${shared === undefined ? '<option value="mixed" selected disabled>部隊ごとに異なる</option>' : ''}
-          ${commanderOptions(shared)}
-        </select></div>
+        <select id="enemy-commander-all">${commanderOptions(shared ?? '')}</select>
+        <button type="button" id="apply-enemy-commander-all">全部隊に付ける</button>
+        ${shared === undefined ? '<span class="small">（今は部隊ごとに異なる）</span>' : ''}</div>
       ${unitGrid(units, 'enemy', (enemy) => enemy === unit)}
       ${unit ? `<div class="unit-properties">
         <div><label for="enemy-commander">武将</label> <select id="enemy-commander">${commanderOptions(unit.commanderId ?? '')}</select></div>
@@ -1238,18 +1237,25 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     commit();
     unitControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
   });
+  const commanderIdOf = (select: HTMLSelectElement) => (select.value === '' ? undefined : select.value);
   enemyControls.addEventListener('change', (ev) => {
     const control = ev.target as HTMLSelectElement;
-    const commanderId = control.value === '' ? undefined : control.value;
-    if (control.id === 'enemy-commander') {
-      const unit = enemySelection(enemyUnits());
-      if (!unit) return;
-      setEnemyCommander(plan, [unit.id], commanderId);
-    } else if (control.id === 'enemy-commander-all') {
-      setEnemyCommander(plan, enemyUnits().map((unit) => unit.id), commanderId);
-    } else return;
+    if (control.id !== 'enemy-commander') return;
+    const unit = enemySelection(enemyUnits());
+    if (!unit) return;
+    setEnemyCommander(plan, [unit.id], commanderIdOf(control));
     commit();
-    enemyControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
+    enemyControls.querySelector<HTMLSelectElement>('#enemy-commander')?.focus({ preventScroll: true });
+  });
+  enemyControls.addEventListener('click', (ev) => {
+    // 全部隊への割り当ては、選択欄を動かしただけでは変えず、ボタンを押したときに変える
+    // （矢印キーで選択欄を動かすと、その場で change が起き、部隊ごとの割り当てが消えてしまうため）
+    if ((ev.target as HTMLElement).closest('#apply-enemy-commander-all')) {
+      const choice = enemyControls.querySelector<HTMLSelectElement>('#enemy-commander-all')!;
+      setEnemyCommander(plan, enemyUnits().map((unit) => unit.id), commanderIdOf(choice));
+      commit();
+      enemyControls.querySelector<HTMLButtonElement>('#apply-enemy-commander-all')?.focus({ preventScroll: true });
+    }
   });
   enemyControls.addEventListener('click', (ev) => {
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
