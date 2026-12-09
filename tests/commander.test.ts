@@ -221,6 +221,49 @@ describe('武将', () => {
     });
   });
 
+  describe('本陣狙い型の個性「読み」', () => {
+    // 左の端（x = 0.5）を進む本陣狙い型と、その通り道の 2 マス先にいる敵
+    const self: UnitView = {
+      id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 0.5, y: 4 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
+    };
+    const enemyAt = (id: string, x: number, y: number, engaged = false): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y }, engaged });
+    const decide = (insight: 'none' | 'watch' | 'foresee', enemies: UnitView[], me: UnitView = self) => COMMANDERS.raider.decide(battlefieldViewFor(me, [me, ...enemies], {
+      time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight }),
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'move', point: { x: 0.5, y: 8.5 } },
+    }));
+    const left = { intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat' };
+    const right = { intent: { kind: 'move', point: { x: 9.5, y: 8.5 } }, path: [{ x: 9.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat' };
+    const hold = { intent: { kind: 'hold' }, path: [], reaction: 'retreat' };
+
+    it('「なし」は、通り道の先に敵がいても、型の決まりどおり通り道を進む', () => {
+      expect(decide('none', [enemyAt('E:b', 0.5, 6)])).toEqual(left);
+    });
+
+    it('「様子を見る」は、通り道の先の近く（2.5 マス以内）に敵がいる間は、その場で待つ', () => {
+      expect(decide('watch', [enemyAt('E:b', 0.5, 6)])).toEqual(hold);
+      // 遠い敵、通り道から外れた敵、後ろの敵では待たない
+      expect(decide('watch', [enemyAt('E:far', 0.5, 6.6)])).toEqual(left);
+      expect(decide('watch', [enemyAt('E:side', 2.2, 5)])).toEqual(left);
+      expect(decide('watch', [enemyAt('E:back', 0.5, 2.5)])).toEqual(left);
+    });
+
+    it('「先を読む」は、ふさぐ敵が交戦しておらず、反対の端のほうが敵が少なければ、反対の端へ移る', () => {
+      expect(decide('foresee', [enemyAt('E:b', 0.5, 6)])).toEqual(right);
+    });
+
+    it('「先を読む」は、ふさぐ敵が交戦中か、反対の端の敵が少なくなければ、その場で待つ', () => {
+      expect(decide('foresee', [enemyAt('E:b', 0.5, 6, true)])).toEqual(hold);
+      expect(decide('foresee', [enemyAt('E:b', 0.5, 6), enemyAt('E:r', 9, 7)])).toEqual(hold);
+    });
+
+    it('本陣の近くで突っ込むときは、「読み」があっても待たない', () => {
+      const near: UnitView = { ...self, pos: { x: 3.5, y: 8.5 } };
+      const order = decide('watch', [enemyAt('E:b', 4.2, 9.2)], near);
+      expect(order?.reaction).toBe('advance');
+      expect(order?.intent.kind).toBe('move');
+    });
+  });
+
   it('守将型は本陣から外れた敵には動かず、本陣に近づいた敵だけを迎え撃つ', () => {
     const run = (path: { x: number; y: number }[]) => runBattle({
       player: soloArmy([{ id: 'g', type: 'spear', pos: { x: 5, y: 1.5 }, commanderId: 'guard' }]),
@@ -299,7 +342,7 @@ describe('武将', () => {
 
   it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
     // 継承したプロパティは、検証（traitErrors）と同じく読まない
-    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal' });
+    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal', insight: 'none' });
     const traits = resolveTraits({ caution: 'low' });
     expect(Object.isFrozen(traits)).toBe(true);
     expect(() => { (traits as { caution: string }).caution = 'high'; }).toThrow(TypeError);
@@ -322,9 +365,9 @@ describe('武将', () => {
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { caution: 'low' } }]),
     };
     runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
-    expect(seen.get('P:careful')).toEqual({ caution: 'high' });
-    expect(seen.get('P:plain')).toEqual({ caution: 'normal' });
-    expect(seen.get('E:e')).toEqual({ caution: 'low' });
+    expect(seen.get('P:careful')).toEqual({ caution: 'high', insight: 'none' });
+    expect(seen.get('P:plain')).toEqual({ caution: 'normal', insight: 'none' });
+    expect(seen.get('E:e')).toEqual({ caution: 'low', insight: 'none' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
