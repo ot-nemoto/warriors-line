@@ -546,9 +546,9 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
   }
 
   const section = document.createElement('section');
-  section.setAttribute('aria-labelledby', 'march-history-title');
+  section.setAttribute('aria-labelledby', 'battle-history-title');
   section.innerHTML = `
-    <h2 id="march-history-title">部隊の行動履歴</h2>
+    <h2 id="battle-history-title">部隊の行動履歴</h2>
     <div class="history-filters">
       <label>軍・部隊 <select id="history-unit">
         <option value="">すべての部隊</option>

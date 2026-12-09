@@ -108,16 +108,6 @@ export interface UnitDrawOpts {
 
 const UNIT_BODY = { halfWidth: 0.78, rear: 0.6, shoulder: 0.42, noseHalfWidth: 0.35, front: 0.94 };
 
-/** 盤面に描かれた部隊本体をタップしたか。座標はマス単位。 */
-export function unitBodyContains(cfg: GameConfig, center: Vec, heading: number, point: Vec): boolean {
-  const size = cfg.allyCollisionDistance / 2;
-  const dx = point.x - center.x, dy = point.y - center.y;
-  const forward = (dx * Math.cos(heading) + dy * Math.sin(heading)) / size;
-  const lateral = Math.abs(dx * Math.sin(heading) - dy * Math.cos(heading)) / size;
-  const halfWidth = forward <= UNIT_BODY.shoulder ? UNIT_BODY.halfWidth : UNIT_BODY.noseHalfWidth;
-  return forward >= -UNIT_BODY.rear && forward <= UNIT_BODY.front && lateral <= halfWidth;
-}
-
 /** 部隊の向き、兵種、残り兵数と戦闘範囲 */
 export function drawUnit(
   ctx: CanvasRenderingContext2D,
