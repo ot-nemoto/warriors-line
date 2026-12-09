@@ -143,13 +143,6 @@ canvas {
   margin: 0 0 8px;
   font-size: 13px;
 }
-.enemy-commander-all {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 8px 0;
-  font-size: 13px;
-}
 .unit-grid .swatch {
   flex: 0 0 7px;
   width: 7px;
@@ -275,11 +268,6 @@ table.score tr.e td:first-child {
   gap: 4px;
 }
 .field-line-controls input { margin: 0; accent-color: #286c69; }
-.unit-properties .commander-description {
-  flex-basis: 100%;
-  margin: 0;
-}
-
 .unit-grid-mark {
   margin-left: auto;
   font-size: 0.75em;

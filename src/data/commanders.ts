@@ -2,27 +2,24 @@ import { nearestUnit, type BattlefieldView, type Commander, type UnitView } from
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
-import type { TraitId } from '../core/traits';
+import type { TraitId, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
-import { AIM_SCORE, chooseAim, MATCHUP_REACH, PROTECT_RANGE, SUPPORT_MATCHUP_WEIGHT, SUPPORT_REACH, type AimCandidate, type AimId } from './aims';
+import { AIM_SCORE, AIM_PRIORITY, chooseAim, MATCHUP_REACH, PROTECT_RANGE, SUPPORT_MATCHUP_WEIGHT, SUPPORT_REACH, type AimCandidate } from './aims';
 
-/** 狙い「近くの敵を討つ」：一番近い敵へまっすぐ向かう。敵がいなければ選べない */
-function strikeNearest(view: BattlefieldView): AimCandidate | undefined {
-  const enemy = nearestUnit(view.self.pos, view.enemies);
-  if (!enemy) return undefined;
-  return { aim: 'strike', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: enemy.id }, path: [enemy.pos], reaction: 'advance' } };
-}
+/*
+ * 武将は 1 人だけ（#100）。全部隊が同じ判断を使い、部隊の違いは個性だけで出す。
+ * 基本の狙いは「敵の本陣を目指す」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
+ */
 
 /**
- * 狙い「相性の良い敵を攻める」（個性「相性」）：距離から「ずらす幅 × 相性」を引いた見かけの距離が一番近い敵へまっすぐ向かう
- * （有利な敵は近く、不利な敵は遠くに見る。同じなら先に並んでいる敵）。
- * 選んだ敵が一番近い敵で、しかも有利でなければ、「近くの敵を討つ」と同じなので選べない。相性を見ない段階と、敵がいないときも選べない
+ * 狙い「相性の良い敵を攻める」（個性「相性」）：距離から「ずらす幅 × 相性」を引いた見かけの距離が一番近い敵が、
+ * 兵種の相性で有利な敵なら、その敵へまっすぐ向かう（有利な敵は近く、不利な敵は遠くに見る。同じなら先に並んでいる敵）。
+ * 一番近く見える敵が有利でなければ選べず、本陣へ向かう（途中で出会った敵とは戦う）。相性を見ない段階と、敵がいないときも選べない
  */
 function strikeFavoured(view: BattlefieldView): AimCandidate | undefined {
   const reach = MATCHUP_REACH[view.traits.matchup];
-  const nearest = nearestUnit(view.self.pos, view.enemies);
-  if (reach <= 0 || !nearest) return undefined;
-  let best = nearest;
+  if (reach <= 0) return undefined;
+  let best: UnitView | undefined;
   let bestDistance = Infinity;
   for (const enemy of view.enemies) {
     const distance = dist(view.self.pos, enemy.pos) - reach * matchup(view.self.type, enemy.type);
@@ -31,7 +28,7 @@ function strikeFavoured(view: BattlefieldView): AimCandidate | undefined {
       bestDistance = distance;
     }
   }
-  if (best === nearest && matchup(view.self.type, best.type) <= 0) return undefined;
+  if (!best || matchup(view.self.type, best.type) <= 0) return undefined;
   return { aim: 'matchup', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: best.id }, path: [best.pos], reaction: 'advance' } };
 }
 
@@ -80,7 +77,7 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
  * （同じなら自分に近い敵、それも同じなら先に並んでいる敵）を、自分のほうが本陣に近い（間に入れる）なら止めに行く。
  * 点数は、敵が本陣に近いほど高い（範囲の端で base、本陣の中心で decisive）ので、ほかの狙いより先に選ぶ。
  * 戻らない段階のとき、自分が交戦中のとき（戦いを離れられないため）、範囲に敵がいないときは選べない。
- * 本陣に一番近い敵より自分が本陣から遠いときも選ばず、型の決まりに任せる（進む速さはどの部隊も同じなので、追っても間に入れない。
+ * 本陣に一番近い敵より自分が本陣から遠いときも選ばず、ほかの狙いに任せる（進む速さはどの部隊も同じなので、追っても間に入れない。
  * その外側の敵を止めに行くと、本陣の目の前の敵を放っておくことになるため。#99 のレビュー）
  */
 function protectGoal(view: BattlefieldView): AimCandidate | undefined {
@@ -100,77 +97,45 @@ function protectGoal(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'defend', score, order: { intent: { kind: 'attack', target: best.enemy.id }, path: [best.enemy.pos], reaction: 'advance' } };
 }
 
-/** 狙い「敵の本陣を目指す」：敵の本陣へまっすぐ向かう */
-function rushGoal(view: BattlefieldView): AimCandidate {
-  return { aim: 'raid', score: AIM_SCORE.base, order: { intent: { kind: 'goal' }, path: [view.enemyGoal], reaction: 'advance' } };
+/** 個性「戦い方」が「押し通す」部隊の、狙い「敵の本陣を目指す」での向かい方：敵の本陣へまっすぐ向かい、索敵範囲に入った敵とは戦う */
+function rushGoal(view: BattlefieldView): AimCandidate['order'] {
+  return { intent: { kind: 'goal' }, path: [view.enemyGoal], reaction: 'advance' };
 }
 
-/**
- * 突撃型の狙いの候補と優先順：一番近い敵を討ち、敵がいなければ本陣を目指す。
- * 個性「援護」「相性」があれば、劣勢な味方の援護と、相性の良い敵を先に考える（どれも同じ点数なので、優先順で選ぶ）。
- * 援護を相性より先にするのは、劣勢な味方を放っておくと、全滅（負け条件）に近づくため。
- * 個性「守り」の「自軍の本陣を守る」は、点数がほかより高いので先に選ぶ（範囲のちょうど端で同じ点数のときのため、優先順でも先頭）
- */
-const CHARGER_AIMS: readonly AimId[] = ['defend', 'support', 'matchup', 'strike', 'raid'];
-/** 突撃型の狙いの候補（守りを除く。待機型では「時機を待つ」をこの前に入れるので、守りは型ごとに先頭に足す） */
-const chargerCandidates = (view: BattlefieldView) => [supportAlly(view), strikeFavoured(view), strikeNearest(view), rushGoal(view)];
-
-/** 突撃型：開戦から一番近い敵へ向かう */
-const charger: Commander = {
-  id: 'charger',
-  name: '突撃型',
-  description: '開戦からすぐに一番近い敵へ向かい、敵がいなければ敵の本陣を目指す。個性「相性」があると、兵種の相性が有利な敵を選んで向かう。個性「援護」があると、劣勢な味方を先に助けに行く。',
-  traits: ['matchup', 'support', 'protect'],
-  aims: CHARGER_AIMS,
-  decide: (view) => chooseAim([protectGoal(view), ...chargerCandidates(view)], CHARGER_AIMS),
-};
-
-/** 待機型が動き出す、敵との中心間の距離 */
-const WAITER_ALERT_DISTANCE = 3;
-/** 待機型が、きっかけがなくても動き出す開戦からの秒数（待機型どうしでも戦いが始まるように） */
-export const WAITER_PATIENCE = 30;
+/** 個性「待ち」の部隊が動き出す、敵との中心間の距離 */
+const WAIT_ALERT_DISTANCE = 3;
+/** 個性「待ち」の部隊が、きっかけがなくても動き出す開戦からの秒数（待つ部隊どうしでも戦いが始まるように） */
+export const WAIT_PATIENCE = 30;
 
 /**
- * 狙い「時機を待つ」：味方の接敵か、敵の接近か、一定の時間がたつまでその場で待つ。
- * きっかけが起きたら選べない。一度動き出したら、きっかけ（接敵した味方や近づいた敵）が消えても待機に戻らない
+ * 狙い「時機を待つ」（個性「待ち」）：味方の接敵か、敵の接近か、一定の時間がたつまでその場で待つ。
+ * きっかけが起きたら選べない。一度ほかの狙いで動き出したら、きっかけ（接敵した味方や近づいた敵）が消えても待ちに戻らない
  */
 function waitForCue(view: BattlefieldView): AimCandidate | undefined {
-  if (view.currentIntent && view.currentIntent.kind !== 'hold') return undefined;
+  if (view.traits.waiting !== 'cue') return undefined;
+  if (view.currentAim !== undefined && view.currentAim !== 'wait') return undefined;
   const allyContacted = view.self.contacted || view.allies.some((ally) => ally.contacted);
-  const enemyNear = view.enemies.some((enemy) => dist(view.self.pos, enemy.pos) <= WAITER_ALERT_DISTANCE);
-  const waitedEnough = view.time >= WAITER_PATIENCE;
+  const enemyNear = view.enemies.some((enemy) => dist(view.self.pos, enemy.pos) <= WAIT_ALERT_DISTANCE);
+  const waitedEnough = view.time >= WAIT_PATIENCE;
   if (allyContacted || enemyNear || waitedEnough) return undefined;
   return { aim: 'wait', score: AIM_SCORE.base, order: { intent: { kind: 'hold' }, path: [], reaction: 'hold' } };
 }
 
-/** 待機型の狙いの候補と優先順：きっかけまで待ち、そのあとは突撃型と同じ */
-const WAITER_AIMS: readonly AimId[] = ['defend', 'wait', ...CHARGER_AIMS.filter((aim) => aim !== 'defend')];
+/** 避ける部隊（個性「戦い方」）が進む、戦場の端からの距離 */
+const AVOID_LANE_MARGIN = 0.5;
+/** 避ける部隊（個性「戦い方」）が回り込み先を選ぶとき、敵を数える進路からの距離 */
+const AVOID_THREAT_DISTANCE = 3;
+/** 避ける部隊（個性「戦い方」）が回り込み先を変えるのに必要な、敵の数の差 */
+const AVOID_SWITCH_MARGIN = 2;
+/** 避ける部隊（個性「戦い方」）が曲がり角に着いたとみなす、曲がり角の高さとの差 */
+const AVOID_TURN_TOLERANCE = 0.05;
+/** 避ける部隊（個性「戦い方」）が「引く」をやめて突っ込む、敵の本陣の中心からの距離 */
+const AVOID_PUSH_DISTANCE = 2.5;
 
-/** 待機型：味方の接敵か、敵の接近まで動かない。それもないまま一定の時間がたったら動き出す */
-const waiter: Commander = {
-  id: 'waiter',
-  name: '待機型',
-  description: `味方のだれかが接敵するか、敵が${WAITER_ALERT_DISTANCE}マスまで近づくまでその場で待ち、そのあとは突撃型と同じに動く。どちらも起きなくても、開戦から${WAITER_PATIENCE}秒たったら動き出す。`,
-  traits: ['matchup', 'support', 'protect'],
-  aims: WAITER_AIMS,
-  decide: (view) => chooseAim([protectGoal(view), waitForCue(view), ...chargerCandidates(view)], WAITER_AIMS),
-};
-
-/** 本陣狙い型が進む、戦場の端からの距離 */
-const RAIDER_LANE_MARGIN = 0.5;
-/** 本陣狙い型が回り込み先を選ぶとき、敵を数える進路からの距離 */
-const RAIDER_THREAT_DISTANCE = 3;
-/** 本陣狙い型が回り込み先を変えるのに必要な、敵の数の差 */
-const RAIDER_SWITCH_MARGIN = 2;
-/** 本陣狙い型が曲がり角に着いたとみなす、曲がり角の高さとの差 */
-const RAIDER_TURN_TOLERANCE = 0.05;
-/** 本陣狙い型が「引く」をやめて突っ込む、敵の本陣の中心からの距離 */
-const RAIDER_PUSH_DISTANCE = 2.5;
-
-/** 読みのある本陣狙い型が、反対の端へ移るときに横切る高さを探す刻み */
-const RAIDER_CROSS_STEP = 0.5;
-/** 読みのある本陣狙い型が、移る先の端に着いたとみなす、端の x との差 */
-const RAIDER_CROSS_REACHED = 0.1;
+/** 読みのある、避ける部隊が、反対の端へ移るときに横切る高さを探す刻み */
+const AVOID_CROSS_STEP = 0.5;
+/** 読みのある、避ける部隊が、移る先の端に着いたとみなす、端の x との差 */
+const AVOID_CROSS_REACHED = 0.1;
 
 /** 点 p から線分 a–b までの距離と、線分の上での位置（0 が a、1 が b） */
 function segmentDistance(p: Vec, a: Vec, b: Vec): { distance: number; t: number } {
@@ -207,7 +172,7 @@ function routeBlocked(view: BattlefieldView, route: readonly Vec[]): boolean {
  * 詰まりそうでない高さを探す（下がるほど遠回りになるので、一番高いところを選ぶ）。見つからなければ undefined
  */
 function crossingRoute(view: BattlefieldView, lanePoint: Vec): Vec[] | undefined {
-  for (let y = Math.min(view.self.pos.y, lanePoint.y); y >= RAIDER_CROSS_STEP - EPS; y -= RAIDER_CROSS_STEP) {
+  for (let y = Math.min(view.self.pos.y, lanePoint.y); y >= AVOID_CROSS_STEP - EPS; y -= AVOID_CROSS_STEP) {
     const route = [{ x: lanePoint.x, y }, lanePoint];
     if (!routeBlocked(view, route)) return route;
   }
@@ -215,7 +180,7 @@ function crossingRoute(view: BattlefieldView, lanePoint: Vec): Vec[] | undefined
 }
 
 /**
- * 本陣狙い型の、狙い「敵の本陣を目指す」での向かい方：戦場の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む。
+ * 個性「戦い方」が「避ける」部隊の、狙い「敵の本陣を目指す」での向かい方：戦場の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む。
  * 個性「読み」があれば、通り道の先をふさぐ敵を見て、待ったり反対の端へ移ったりする
  */
 function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
@@ -225,31 +190,32 @@ function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
   const turnY = enemyGoal.y - forward * 1.5;
   // 追い越した敵は数えない（前方の敵だけが進路をふさぐ）
   const ahead = view.enemies.filter((enemy) => (enemy.pos.y - self.pos.y) * forward > 0);
-  const lanes = [RAIDER_LANE_MARGIN, fieldSize - RAIDER_LANE_MARGIN].map((x) => ({
+  const lanes = [AVOID_LANE_MARGIN, fieldSize - AVOID_LANE_MARGIN].map((x) => ({
     point: { x, y: turnY },
-    threat: ahead.filter((enemy) => Math.abs(enemy.pos.x - x) <= RAIDER_THREAT_DISTANCE).length,
+    threat: ahead.filter((enemy) => Math.abs(enemy.pos.x - x) <= AVOID_THREAT_DISTANCE).length,
   }));
   const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
   // 待っている間（個性「読み」で hold を出したあと）は、いる位置に近い端を、進んでいた端とみなす
   // （hold の指示には端が入っていないので、端を選び直すと、待つつもりが端を変えてしまうため。#82）
+  // 個性「待ち」の hold（狙いが「時機を待つ」）は、まだ端を選んでいないので、ここには含めない（#102 のレビュー）
   // 向かっている地点（読みで反対の端へ移る途中に待つときは、hold にも移る先の地点が入っている）
   const intent = view.currentIntent;
   const target = intent?.kind === 'move' || intent?.kind === 'hold' ? intent.point : undefined;
   const current = target
     ? lanes.find((lane) => lane.point.x === target.x)
-    : intent?.kind === 'hold' ? nearer : undefined;
+    : intent?.kind === 'hold' && view.currentAim === 'raid' ? nearer : undefined;
   const other = (lane: (typeof lanes)[number]) => (lane === lanes[0] ? lanes[1] : lanes[0]);
   // 一度選んだ側は、反対側の敵が目立って少なくならない限り変えない（行ったり来たりしないため）
   let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
   // 曲がり角の高さまで来たら、本陣へ向かう最後の区間なので端を選び直さない
-  const pastTurn = (self.pos.y - turnY) * forward >= -RAIDER_TURN_TOLERANCE;
+  const pastTurn = (self.pos.y - turnY) * forward >= -AVOID_TURN_TOLERANCE;
   // 読みで反対の端へ移っている途中（向かう地点が、端の上の、曲がり角でない地点で、まだ端に着いていない）か。
   // 着いたかは端の x で見る（判断の合間に横切る地点を通り過ぎても、着いたとみなせるように）
   const crossing = view.insightRange > 0 && current !== undefined && target !== undefined &&
-    target.y !== current.point.y && Math.abs(self.pos.x - target.x) > RAIDER_CROSS_REACHED;
+    target.y !== current.point.y && Math.abs(self.pos.x - target.x) > AVOID_CROSS_REACHED;
   // 移っている途中は、敵の数で端を変えない（横切り終える前に端が変わると、その場で止まるため）
-  if (!(current && pastTurn) && !crossing && lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
-  const pushing = dist(self.pos, enemyGoal) <= RAIDER_PUSH_DISTANCE;
+  if (!(current && pastTurn) && !crossing && lane.threat >= other(lane).threat + AVOID_SWITCH_MARGIN) lane = other(lane);
+  const pushing = dist(self.pos, enemyGoal) <= AVOID_PUSH_DISTANCE;
   // 個性「読み」: 読みの範囲に見えている敵で、今の端への道と、反対の端へ移る道を比べる（#87）。
   // 本陣の近くで突っ込むときと、曲がり角を過ぎて本陣へ向かう最後の区間（ほかに道がない）では使わない
   if (view.insightRange > 0 && !pushing && !pastTurn) {
@@ -271,37 +237,24 @@ function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
   return { intent: { kind: 'move', point: lane.point }, path: [lane.point, enemyGoal], reaction: pushing ? 'advance' : 'retreat' };
 }
 
-/** 本陣狙い型の狙いの候補：敵の本陣を目指す。個性「守り」があれば、自軍の本陣に迫る敵を先に止めに戻る */
-const RAIDER_AIMS: readonly AimId[] = ['defend', 'raid'];
+/** 持ち場が「本陣の前」の部隊（個性「持ち場」）が迎え撃つ、自軍の本陣の中心からの距離 */
+const POST_RADIUS = 3;
+/** 持ち場が「本陣の前」の部隊が待つ、自軍の本陣の中心からの距離 */
+const POST_DISTANCE = 2;
+/** 持ち場の戻り先を丸める単位（同じ指示が小さな誤差で揺れないようにする） */
+const POST_ROUNDING = 0.01;
 
-/** 本陣狙い型：戦場の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む */
-const raider: Commander = {
-  id: 'raider',
-  name: '本陣狙い型',
-  description: '戦場の左右の端のうち敵の少ない側を進み、横から敵の本陣を目指す。本陣の近くまでは、敵を見つけると引いて戦いを避ける。個性「読み」があると、通り道の先をふさぐ敵を見て、待ったり反対の端へ移ったりする。',
-  traits: ['caution', 'insight', 'protect'],
-  aims: RAIDER_AIMS,
-  decide: (view) => chooseAim([protectGoal(view), { aim: 'raid', score: AIM_SCORE.base, order: raidAlongEdge(view) }], RAIDER_AIMS),
-};
-
-/** 守将型が迎え撃つ、自軍の本陣の中心からの距離 */
-const GUARD_RADIUS = 3;
-/** 守将型が待つ、自軍の本陣の中心からの距離 */
-const GUARD_POST_DISTANCE = 2;
-/** 守将型の戻り先を丸める単位（同じ指示が小さな誤差で揺れないようにする） */
-const GUARD_POST_ROUNDING = 0.01;
-
-/** 守将型の、狙い「自軍の本陣を守る」での向かい方：本陣の近くにとどまり、本陣に近づいた敵だけを迎え撃つ */
-function guardPost(view: BattlefieldView): AimCandidate['order'] {
+/** 狙い「持ち場を守る」（個性「持ち場」が「本陣の前」）での向かい方：本陣の近くにとどまり、本陣に近づいた敵だけを迎え撃つ */
+function holdPost(view: BattlefieldView): AimCandidate['order'] {
   const { self, ownGoal } = view;
-  const intruder = nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, ownGoal) <= GUARD_RADIUS));
+  const intruder = nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, ownGoal) <= POST_RADIUS));
   if (intruder) return { intent: { kind: 'attack', target: intruder.id }, path: [intruder.pos], reaction: 'advance' };
   const distance = dist(self.pos, ownGoal);
   // 戻り先は丸めてあるので、丸めの誤差の分だけ遠くても着いたとみなす
-  if (distance <= GUARD_POST_DISTANCE + GUARD_POST_ROUNDING) return { intent: { kind: 'hold' }, path: [], reaction: 'hold' };
-  // 本陣へ向かう線の上で、本陣から GUARD_POST_DISTANCE の地点まで戻る
-  const round = (value: number) => Math.round(value / GUARD_POST_ROUNDING) * GUARD_POST_ROUNDING;
-  const ratio = GUARD_POST_DISTANCE / distance;
+  if (distance <= POST_DISTANCE + POST_ROUNDING) return { intent: { kind: 'hold' }, path: [], reaction: 'hold' };
+  // 本陣へ向かう線の上で、本陣から POST_DISTANCE の地点まで戻る
+  const round = (value: number) => Math.round(value / POST_ROUNDING) * POST_ROUNDING;
+  const ratio = POST_DISTANCE / distance;
   const post = {
     x: round(ownGoal.x + (self.pos.x - ownGoal.x) * ratio),
     y: round(ownGoal.y + (self.pos.y - ownGoal.y) * ratio),
@@ -310,29 +263,49 @@ function guardPost(view: BattlefieldView): AimCandidate['order'] {
 }
 
 /**
- * 守将型の狙いの候補：自軍の本陣を守るだけ。個性「守り」があれば、型の迎え撃つ範囲の外から迫る敵も、間に入れるなら止めに行く
- * （守りで足す候補は点数が高いので先に選ぶ。同じ狙いで点数も同じなら、候補の並びで先の守りの候補を選ぶ）
+ * 部隊の基本の狙い。個性「持ち場」が「本陣の前」なら「持ち場を守る」、それ以外は「敵の本陣を目指す」
+ * （個性「戦い方」が「避ける」なら端から回り込み、「押し通す」ならまっすぐ向かう）
  */
-const GUARD_AIMS: readonly AimId[] = ['defend'];
+function baseAim(view: BattlefieldView): AimCandidate {
+  if (view.traits.post === 'base') return { aim: 'post', score: AIM_SCORE.base, order: holdPost(view) };
+  return { aim: 'raid', score: AIM_SCORE.base, order: view.traits.stance === 'avoid' ? raidAlongEdge(view) : rushGoal(view) };
+}
 
-/** 守将型：自軍の本陣の近くにとどまり、本陣に近づいた敵だけを迎え撃つ */
-const guard: Commander = {
-  id: 'guard',
-  name: '守将型',
-  description: `自軍の本陣から${GUARD_POST_DISTANCE}マスの範囲にとどまり、本陣から${GUARD_RADIUS}マス以内に入った敵だけを迎え撃つ。`,
-  traits: ['protect'],
-  aims: GUARD_AIMS,
-  decide: (view) => chooseAim([protectGoal(view), { aim: 'defend', score: AIM_SCORE.base, order: guardPost(view) }], GUARD_AIMS),
+/**
+ * 武将：全部隊が同じ判断を使う。狙いの候補（個性で足すものを含む）に点数を付け、一番高い狙いを選ぶ。
+ * 同じ点数なら AIM_PRIORITY の順（守り → 待ち → 援護 → 相性 → 基本の狙い）
+ */
+const general: Commander = {
+  id: 'general',
+  name: '武将',
+  description: '敵の本陣を目指す。部隊の動き方は、部隊の個性で決まる。',
+  aims: AIM_PRIORITY,
+  decide: (view) => chooseAim([protectGoal(view), waitForCue(view), supportAlly(view), strikeFavoured(view), baseAim(view)], AIM_PRIORITY),
 };
 
+/** 全部隊に付ける武将の id */
+export const GENERAL_ID = general.id;
+
 export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
-  [charger.id]: charger,
-  [waiter.id]: waiter,
-  [raider.id]: raider,
-  [guard.id]: guard,
+  [general.id]: general,
 });
 
-/** 個性 id が動きに効く武将の名前（武将の一覧の順） */
-export function commanderNamesUsingTrait(id: TraitId): string[] {
-  return Object.values(COMMANDERS).filter((commander) => commander.traits?.includes(id)).map((commander) => commander.name);
+/**
+ * 個性 id が、この個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
+ * - 持ち場が「本陣の前」の部隊は、戦い方を使わない（本陣の前にとどまる）
+ * - 読み・慎重さは、今は戦い方が「避ける」部隊だけで効く
+ */
+export function traitInEffect(traits: Traits, id: TraitId): boolean {
+  const holdsPost = traits.post === 'base';
+  if (id === 'stance') return !holdsPost;
+  if (id === 'insight' || id === 'caution') return !holdsPost && traits.stance === 'avoid';
+  return true;
+}
+
+/** 盤面の駒に付ける印。動き方の目立つ個性（持ち場・待ち・戦い方）を 1 文字で示す。どれもなければ undefined */
+export function traitMark(traits: Traits): string | undefined {
+  if (traits.post === 'base') return '陣';
+  if (traits.waiting === 'cue') return '待';
+  if (traits.stance === 'avoid') return '避';
+  return undefined;
 }

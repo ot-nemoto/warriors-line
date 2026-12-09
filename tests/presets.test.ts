@@ -21,16 +21,18 @@ describe('敵プリセット', () => {
       expect(unit.marchStart, unit.id).toBeUndefined();
     }
   });
-  it('各プリセットの武将の割り当ては、説明どおり', () => {
-    const assigned = (id: string) => Object.fromEntries(PRESETS.find((p) => p.id === id)!.army.units.map((u) => [u.id, u.commanderId]));
+  it('各プリセットの個性の割り当ては、説明どおり', () => {
+    const assigned = (id: string) => Object.fromEntries(PRESETS.find((p) => p.id === id)!.army.units.map((u) => [u.id, u.traits]));
+    const POST = { post: 'base' };
+    const AVOID = { stance: 'avoid' };
     expect(assigned('standard')).toEqual({
-      s1: 'charger', s2: 'charger', s3: 'charger', s4: 'charger', c1: 'charger', a1: 'charger', c2: 'charger',
-      c3: 'guard', a2: 'guard', a3: 'guard',
+      s1: undefined, s2: undefined, s3: undefined, s4: undefined, c1: undefined, a1: undefined, c2: undefined,
+      c3: POST, a2: POST, a3: POST,
     });
-    expect(Object.values(assigned('dango')).every((c) => c === 'charger')).toBe(true);
+    expect(Object.values(assigned('dango')).every((traits) => traits === undefined)).toBe(true);
     expect(assigned('spread')).toEqual({
-      l1: 'raider', l2: 'raider', l3: 'raider', r1: 'raider', r2: 'raider', r3: 'raider',
-      m1: 'charger', m2: 'charger', m3: 'charger', m4: 'charger',
+      l1: AVOID, l2: AVOID, l3: AVOID, r1: AVOID, r2: AVOID, r3: AVOID,
+      m1: undefined, m2: undefined, m3: undefined, m4: undefined,
     });
   });
 });

@@ -3,10 +3,10 @@ import type { TraitLevel } from '../core/traits';
 
 /**
  * 武将の狙い（何を目指すか）。武将は判断のたびに、狙いの候補に点数を付け、一番高い狙いを選ぶ。
- * どう向かうか（道の選び方・敵を見つけたときの反応）は、選んだ狙いの中で、型と個性（読み・慎重さ）が決める。
- * 点数の基準は docs/decisions/0007-commander-aims.md。
+ * どう向かうか（道の選び方・敵を見つけたときの反応）は、選んだ狙いの中で、個性（戦い方・読み・慎重さ）が決める。
+ * 点数の基準は docs/decisions/0007-commander-aims.md、型をなくしたあとの狙いの候補は docs/decisions/0008-no-commander-types.md。
  */
-export type AimId = 'support' | 'matchup' | 'strike' | 'raid' | 'wait' | 'defend';
+export type AimId = 'defend' | 'wait' | 'support' | 'matchup' | 'post' | 'raid';
 
 export interface AimDefinition {
   id: AimId;
@@ -15,13 +15,20 @@ export interface AimDefinition {
 }
 
 export const AIMS: Readonly<Record<AimId, AimDefinition>> = Object.freeze({
+  defend: { id: 'defend', label: '自軍の本陣を守る' },
+  wait: { id: 'wait', label: '時機を待つ' },
   support: { id: 'support', label: '劣勢な味方を援護する' },
   matchup: { id: 'matchup', label: '相性の良い敵を攻める' },
-  strike: { id: 'strike', label: '近くの敵を討つ' },
+  post: { id: 'post', label: '持ち場を守る' },
   raid: { id: 'raid', label: '敵の本陣を目指す' },
-  wait: { id: 'wait', label: '時機を待つ' },
-  defend: { id: 'defend', label: '自軍の本陣を守る' },
 });
+
+/**
+ * 同じ点数のときの狙いの優先順（前ほど優先）。個性で足す狙いを先に、部隊の基本の狙い（持ち場を守る・敵の本陣を目指す）を最後に置く。
+ * 「自軍の本陣を守る」（守り）は点数がほかより高いが、守る範囲のちょうど端で同じ点数になるときのために先頭に置く。
+ * 援護を相性より先にするのは、劣勢な味方を放っておくと、全滅（負け条件）に近づくため
+ */
+export const AIM_PRIORITY: readonly AimId[] = Object.freeze(['defend', 'wait', 'support', 'matchup', 'post', 'raid']);
 
 /**
  * 個性「相性」の段階ごとの、相性で見かけの距離をずらす幅（マス）。
@@ -48,12 +55,12 @@ export function aimLabel(id: string | undefined): string | undefined {
 
 /**
  * 狙いの点数の目安。勝ち条件・負け条件にどれだけ直結するかで付ける。
- * 型の基本の狙いは base。個性で足す狙いは、状況に応じて base の上下に付ける（勝敗に直結するときは decisive）
+ * 部隊の基本の狙い（持ち場を守る・敵の本陣を目指す）は base。個性で足す狙いは、状況に応じて base の上下に付ける（勝敗に直結するときは decisive）
  */
 export const AIM_SCORE = Object.freeze({
   /** 勝ち・負けに直結する（敵の本陣に無傷で着ける、自軍の本陣が今にも落ちる） */
   decisive: 100,
-  /** 型の基本の狙い */
+  /** 部隊の基本の狙い（持ち場を守る・敵の本陣を目指す） */
   base: 50,
 });
 

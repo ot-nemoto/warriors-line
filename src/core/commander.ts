@@ -1,5 +1,5 @@
 import { dist } from './geometry';
-import type { TraitId, Traits } from './traits';
+import type { Traits } from './traits';
 import type { Reaction, Side, UnitType, Vec } from './types';
 
 /** 武将が見る部隊の様子（読み取り専用） */
@@ -39,6 +39,8 @@ export interface BattlefieldView {
   enemyGoal: Vec;
   /** 自分の部隊にいま出ている指示の狙い（開戦時の判断ではまだない） */
   currentIntent?: OrderIntent;
+  /** 自分の部隊にいま出ている指示の、武将が選んだ狙いの id（開戦時の判断や、狙いのない指示ではない） */
+  currentAim?: string;
   /** 自分の部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
   /** 個性「読み」の段階に応じた読みの範囲（マス）。0 なら読まない */
@@ -72,11 +74,6 @@ export interface Commander {
   id: string;
   name: string;
   description: string;
-  /**
-   * この武将の動きに効く個性（画面で、効く・効かないを示すため）。
-   * 慎重さは「引く」の反応を出す武将で、読みはそれを使う武将で効く。宣言しない個性は、付けても動きが変わらない
-   */
-  traits?: readonly TraitId[];
   /** 狙いの候補の id と、同じ点数のときの優先順（前ほど優先）。狙いの一覧は src/data/aims.ts */
   aims?: readonly string[];
   decide(view: BattlefieldView): UnitOrder | undefined;
@@ -85,7 +82,7 @@ export interface Commander {
 export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
-  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent' | 'traits' | 'insightRange'> & { goals: Record<Side, Vec> },
+  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'insightRange'> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -100,6 +97,7 @@ export function battlefieldViewFor(
     traits: context.traits,
     insightRange: context.insightRange,
     ...(context.currentIntent && { currentIntent: context.currentIntent }),
+    ...(context.currentAim !== undefined && { currentAim: context.currentAim }),
   };
 }
 

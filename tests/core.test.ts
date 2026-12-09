@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type UnitSetup, type UnitType } from '../src/core';
+import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -1182,34 +1182,40 @@ describe('上下を反転した対戦の対称性', () => {
     expect(mismatch).toBeUndefined();
   });
 
-  const MIXED: Record<string, string> = { c1: 'raider', c2: 'raider', c3: 'guard', a2: 'guard', a3: 'guard', a1: 'waiter' };
-  // null はプリセットの武将のまま動かす
-  const assignments: [string, ((id: string) => string) | null][] = [
+  const AVOID: TraitSetup = { stance: 'avoid' };
+  const POST: TraitSetup = { post: 'base' };
+  const WAIT: TraitSetup = { waiting: 'cue' };
+  const MIXED: Record<string, TraitSetup> = { c1: AVOID, c2: AVOID, c3: POST, a2: POST, a3: POST, a1: WAIT };
+  // null はプリセットの個性のまま動かす
+  const assignments: [string, ((id: string) => TraitSetup) | null][] = [
     ['プリセットどおり', null],
-    ...Object.keys(COMMANDERS).map((id) => [`全員 ${id}`, () => id] as [string, (id: string) => string]),
-    ['混成', (id) => MIXED[id] ?? 'charger'],
+    ['全員 個性なし', () => ({})],
+    ['全員 避ける', () => AVOID],
+    ['全員 待ち', () => WAIT],
+    ['全員 本陣の前', () => POST],
+    ['混成', (id) => MIXED[id] ?? {}],
   ];
   const cases = ['standard', 'dango', 'spread'].flatMap((preset) =>
     assignments.map(([name, assign]) => [`${preset}・${name}`, preset, assign] as const));
   it.each(cases)('%s のミラー対戦は、両軍が丸めまで含めて上下対称に動き、引き分けになる', (_, preset, assign) => {
     const army = getPreset(preset).army;
-    const enemy = assign ? { units: army.units.map((u) => ({ ...u, commanderId: assign(u.id) })) } : army;
+    const enemy = assign ? { units: army.units.map((u) => ({ ...u, traits: assign(u.id) })) } : army;
     const { sim, mismatch } = runMirrored(enemy);
     expect(mismatch).toBeUndefined();
     expect(sim.result!.winner).toBe('draw');
   });
 
   it.each(traitLevels('insight').flatMap((insight) => (['low', 'normal'] as const).map((caution) => [insight, caution] as const)))(
-    '全部隊が本陣狙い型（読み：%s、慎重さ：%s）のミラー対戦も、両軍が丸めまで含めて上下対称に動く',
+    '全部隊が避ける部隊（読み：%s、慎重さ：%s）のミラー対戦も、両軍が丸めまで含めて上下対称に動く',
     (insight, caution) => {
       const preset = getPreset('standard').army;
-      const army: ArmySetup = { units: preset.units.map((unit) => ({ ...unit, commanderId: 'raider', traits: { insight, caution } })) };
+      const army: ArmySetup = { units: preset.units.map((unit) => ({ ...unit, traits: { stance: 'avoid', insight, caution } })) };
       const { mismatch } = runMirrored(army);
       expect(mismatch).toBeUndefined();
     },
   );
 
-  it('ランダムな配置・兵種・経路・反応・武将のミラー対戦も、両軍が丸めまで含めて上下対称に動く', () => {
+  it('ランダムな配置・兵種・経路・反応・武将・個性のミラー対戦も、両軍が丸めまで含めて上下対称に動く', () => {
     const random = seededRandom(62);
     for (let i = 0; i < 12; i++) {
       const { sim, mismatch } = runMirrored(randomArmy(random), makeConfig({ damageMode: i % 2 ? 'single' : 'all' }));

@@ -7,12 +7,12 @@ import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } fro
 import { deployRange, validateArmyForMatch } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
 import { aimLabel } from '../data/aims';
-import { commanderNamesUsingTrait, COMMANDERS } from '../data/commanders';
+import { COMMANDERS, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawBattleAlert, drawBattleRipple, drawInsightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
 import { showRules, traitLevelNote } from './rules';
 import {
-  configFor, defaultPlan, enemyArmyFor, FIELD_LINE_KEYS, loadFieldLines, loadPlan, saveFieldLines, savePlan, setEnemyCommander,
+  configFor, defaultPlan, enemyArmyFor, FIELD_LINE_KEYS, loadFieldLines, loadPlan, saveFieldLines, savePlan,
   type FieldLineVisibility, type PlayerPlan,
 } from './state';
 
@@ -55,15 +55,15 @@ function bindFieldLineControls(redraw: () => void): void {
 
 const REACTION_LABEL: Record<Reaction, string> = { advance: '進む', hold: '止まる', retreat: '引く' };
 const unitLabel = (unit: UnitSetup, index: number) => `${index + 1} ${TYPE_NAME[unit.type]}`;
-/** 部隊に割り当てた武将 */
-const commanderOf = (unit: UnitSetup) => (unit.commanderId === undefined ? undefined : COMMANDERS[unit.commanderId]);
 /**
- * 部隊の読みの範囲（マス）。武将に「読み」が効かない部隊や、読みが「なし」の部隊は 0
+ * 部隊の読みの範囲（マス）。「読み」が効かない部隊（traitInEffect）や、読みが「なし」の部隊は 0
  */
-const insightRangeOf = (unit: UnitSetup, cfg: { insightRange: Readonly<Record<string, number>> }) =>
-  commanderOf(unit)?.traits?.includes('insight') ? cfg.insightRange[resolveTraits(unit.traits).insight] : 0;
-/** 盤面の駒に付ける武将の印（武将名の頭文字） */
-const commanderMark = (unit: UnitSetup) => commanderOf(unit)?.name.charAt(0);
+const insightRangeOf = (unit: UnitSetup, cfg: { insightRange: Readonly<Record<string, number>> }) => {
+  const traits = resolveTraits(unit.traits);
+  return traitInEffect(traits, 'insight') ? cfg.insightRange[traits.insight] : 0;
+};
+/** 盤面の駒に付ける印（動き方の目立つ個性。traitMark） */
+const commanderMark = (unit: UnitSetup) => traitMark(resolveTraits(unit.traits));
 /** 開戦前の向き：敵陣の側 */
 const startHeading = (unit: UnitSetup, side: Side) => initialHeading(unit.pos, [], side);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -100,7 +100,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       <div class="panel" id="panel">
         <section class="unit-panel">
           <h2>部隊ごとの指示</h2>
-          <p class="small">決めるのは、部隊の兵種・配置と武将・個性だけです。戦闘が始まると、各部隊は武将の判断で動きます。</p>
+          <p class="small">決めるのは、部隊の兵種・配置・個性だけです。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
           <div class="setup-tabs" role="tablist" aria-label="対戦準備">
             ${tabKeys.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
@@ -213,7 +213,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
       ctx.setLineDash([]);
     }
-    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると武将と個性を確認できます。';
+    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると兵種と個性を確認できます。';
   }
 
   /** 選択中の部隊をまとめて delta だけ動かす（配置範囲内に収め、重なるなら動かさない） */
@@ -321,8 +321,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   function renderUnitControls(): void {
     const units = selectedUnits();
-    const commanderId = units.length ? sharedValue(units, (unit) => unit.commanderId) : undefined;
-    const commander = commanderId === undefined ? undefined : COMMANDERS[commanderId];
     const target = units.length === 1 ? unitLabel(units[0], plan.army.units.indexOf(units[0])) : `${units.length} 部隊`;
     unitControls.innerHTML = `
       ${unitGrid(plan.army.units, 'player', (friendly) => selected.has(friendly.id))}
@@ -331,34 +329,34 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         <div><label for="unit-type">兵種</label> <select id="unit-type">
           ${options((Object.keys(TYPE_NAME) as UnitType[]).map((type) => [type, TYPE_NAME[type]]), sharedValue(units, (unit) => unit.type))}
         </select></div>
-        <div><label for="unit-commander">武将</label> <select id="unit-commander">
-          ${options(Object.values(COMMANDERS).map((option) => [option.id, option.name]), commanderId)}
-        </select></div>
-        ${commander ? `<p class="small commander-description">${esc(commander.description)}</p>` : ''}
         ${traitControls(units)}
-      </div>` : '<p class="small">部隊を選ぶと、兵種・武将・個性を変えられます。</p>'}`;
+      </div>` : '<p class="small">部隊を選ぶと、兵種・個性を変えられます。</p>'}`;
   }
 
   /** 部隊の個性の段階（指定がなければ既定の段階） */
   const traitLevelOf = <T extends TraitId>(unit: UnitSetup, id: T): TraitLevel<T> => resolveTraits(unit.traits)[id];
 
-  /** 部隊の武将に、個性 id が効くか */
-  const traitApplies = (unit: UnitSetup, id: TraitId) => commanderOf(unit)?.traits?.includes(id) ?? false;
+  /** 部隊の個性の組み合わせで、個性 id が効くか（traitInEffect） */
+  const traitApplies = (unit: UnitSetup, id: TraitId) => traitInEffect(resolveTraits(unit.traits), id);
 
-  /** 選んだ部隊の武将に、個性が効くかどうかの注記。効かない部隊だけなら、選択欄を薄くする */
+  /** 効く条件のある個性の、条件の説明 */
+  const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
+    stance: '持ち場が「前へ出る」部隊',
+    insight: '戦い方が「避ける」で、持ち場が「前へ出る」部隊',
+    caution: '戦い方が「避ける」で、持ち場が「前へ出る」部隊',
+  };
+
+  /** 選んだ部隊に、個性が効くかどうかの注記。効かない部隊だけなら、選択欄を薄くする */
   function traitApplicability(units: UnitSetup[], id: TraitId): { inactive: boolean; note: string } {
-    const names = commanderNamesUsingTrait(id);
-    if (!names.length) return { inactive: true, note: '今はどの武将にも効きません。' };
-    const users = `効く武将：${names.join('・')}`;
-    const applying = units.filter((unit) => traitApplies(unit, id));
-    if (applying.length === units.length) return { inactive: false, note: `${users}。` };
-    if (applying.length === 0) return { inactive: true, note: `${units.length > 1 ? '選んだ部隊の武将' : 'この武将'}には効きません（${users}）。` };
-    // 選んだ部隊のうち、効く武将の名前だけを並べる
-    const selectedNames = [...new Set(applying.map((unit) => commanderOf(unit)!.name))];
-    return { inactive: false, note: `選んだ部隊のうち、${selectedNames.join('・')}の部隊にだけ効きます。` };
+    const condition = TRAIT_CONDITION[id];
+    if (condition === undefined) return { inactive: false, note: '' };
+    const applying = units.filter((unit) => traitApplies(unit, id)).length;
+    if (applying === units.length) return { inactive: false, note: `効くのは${condition}。` };
+    if (applying === 0) return { inactive: true, note: `${units.length > 1 ? '選んだ部隊' : 'この部隊'}には効きません（効くのは${condition}）。` };
+    return { inactive: false, note: `選んだ部隊のうち、${applying} 部隊にだけ効きます（効くのは${condition}）。` };
   }
 
-  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効く武将を添える */
+  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効くかどうかの注記を添える */
   function traitControls(units: UnitSetup[]): string {
     return `<fieldset class="trait-controls">
       <legend>個性</legend>
@@ -371,7 +369,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
           <select id="unit-trait-${id}" data-trait="${id}">
             ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}`]), current)}
           </select>
-          <p class="small trait-applies">${esc(note)}</p>
+          ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
           <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
         </div>`;
       }).join('')}
@@ -383,7 +381,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return `<dl class="enemy-traits"><dt>個性</dt>${TRAIT_IDS.map((id) => {
       const level = traitLevelInfo(id, traitLevelOf(unit, id));
       const applies = traitApplies(unit, id);
-      return `<dd title="${esc(level.description)}"${applies ? '' : ' class="is-inactive"'}>${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong>${applies ? '' : '（この武将には効きません）'}</dd>`;
+      return `<dd title="${esc(level.description)}"${applies ? '' : ' class="is-inactive"'}>${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong>${applies ? '' : '（この部隊には効きません）'}</dd>`;
     }).join('')}</dl>`;
   }
 
@@ -391,33 +389,14 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const preset = enemyPreset();
     const units = enemyUnits();
     const unit = enemySelection(units);
-    const commander = unit && commanderOf(unit);
-    // 選択欄の値は、プリセットの武将に代えて付けた武将。代えていなければ ''（プリセットどおり）
-    const assigned = plan.enemyCommanders?.[plan.presetId] ?? {};
-    const choiceOf = (enemy: UnitSetup) => assigned[enemy.id] ?? '';
-    const shared = units.every((enemy) => choiceOf(enemy) === choiceOf(units[0])) ? choiceOf(units[0]) : undefined;
-    const presetCommanderName = (enemy: UnitSetup | undefined) => {
-      const id = enemy && preset.army.units.find((original) => original.id === enemy.id)?.commanderId;
-      return id === undefined ? undefined : COMMANDERS[id]?.name;
-    };
-    const commanderOptions = (current: string | undefined, presetName?: string) => `
-      <option value="" ${current === '' ? 'selected' : ''}>プリセットどおり${presetName ? `（${esc(presetName)}）` : ''}</option>
-      ${Object.values(COMMANDERS).map((option) => `<option value="${esc(option.id)}"
-        ${current === option.id ? 'selected' : ''}>${esc(option.name)}</option>`).join('')}`;
     enemyControls.innerHTML = `
       <p class="enemy-preset">敵プリセット <strong>${esc(preset.name)}</strong></p>
       <p class="small">${esc(preset.description)}</p>
-      <div class="enemy-commander-all"><label for="enemy-commander-all">全部隊の武将</label>
-        <select id="enemy-commander-all">${commanderOptions(shared ?? '')}</select>
-        <button type="button" id="apply-enemy-commander-all">全部隊に付ける</button>
-        ${shared === undefined ? '<span class="small">（今は部隊ごとに異なる）</span>' : ''}</div>
       ${unitGrid(units, 'enemy', (enemy) => enemy === unit)}
       ${unit ? `<div class="unit-properties">
-        <div><label for="enemy-commander">武将</label> <select id="enemy-commander">${commanderOptions(choiceOf(unit), presetCommanderName(unit))}</select></div>
         <div>兵種 <strong>${TYPE_NAME[unit.type]}</strong></div>
         ${enemyTraits(unit)}
-      </div>
-      ${commander ? `<p class="small commander-description">${esc(commander.description)}</p>` : ''}` : ''}`;
+      </div>` : ''}`;
   }
 
   function renderPanel(): void {
@@ -483,7 +462,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const units = selectedUnits();
     if (!(control instanceof HTMLSelectElement) || !units.length || !control.value) return;
     if (control.id === 'unit-type') for (const unit of units) unit.type = control.value as UnitType;
-    else if (control.id === 'unit-commander') for (const unit of units) unit.commanderId = control.value;
     else if (control.dataset.trait !== undefined && Object.hasOwn(TRAITS, control.dataset.trait)) {
       const id = control.dataset.trait as TraitId;
       if (!Object.hasOwn(TRAITS[id].levels, control.value)) return;
@@ -491,26 +469,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     } else return;
     commit();
     unitControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
-  });
-  const commanderIdOf = (select: HTMLSelectElement) => (select.value === '' ? undefined : select.value);
-  enemyControls.addEventListener('change', (ev) => {
-    const control = ev.target as HTMLSelectElement;
-    if (control.id !== 'enemy-commander') return;
-    const unit = enemySelection(enemyUnits());
-    if (!unit) return;
-    setEnemyCommander(plan, [unit.id], commanderIdOf(control));
-    commit();
-    enemyControls.querySelector<HTMLSelectElement>('#enemy-commander')?.focus({ preventScroll: true });
-  });
-  enemyControls.addEventListener('click', (ev) => {
-    // 全部隊への割り当ては、選択欄を動かしただけでは変えず、ボタンを押したときに変える
-    // （矢印キーで選択欄を動かすと、その場で change が起き、部隊ごとの割り当てが消えてしまうため）
-    if ((ev.target as HTMLElement).closest('#apply-enemy-commander-all')) {
-      const choice = enemyControls.querySelector<HTMLSelectElement>('#enemy-commander-all')!;
-      setEnemyCommander(plan, enemyUnits().map((unit) => unit.id), commanderIdOf(choice));
-      commit();
-      enemyControls.querySelector<HTMLButtonElement>('#apply-enemy-commander-all')?.focus({ preventScroll: true });
-    }
   });
   enemyControls.addEventListener('click', (ev) => {
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
@@ -557,7 +515,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     showBattle();
   });
   panel.querySelector('#reset')!.addEventListener('click', () => {
-    if (!confirm('部隊の配置と武将、対戦設定を初期状態に戻しますか？')) return;
+    if (!confirm('部隊の配置と個性、対戦設定を初期状態に戻しますか？')) return;
     plan = defaultPlan();
     selectedEnemyId = undefined;
     selectUnit(plan.army.units[0]);
@@ -591,10 +549,6 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
     ...setup.player.units.map((unit, index) => [`P:${unit.id}`, unitLabel(unit, index)] as const),
     ...setup.enemy.units.map((unit, index) => [`E:${unit.id}`, `敵 ${unitLabel(unit, index)}`] as const),
   ]);
-  const battleUnits = new Map<string, UnitSetup>([
-    ...setup.player.units.map((unit) => [`P:${unit.id}`, unit] as const),
-    ...setup.enemy.units.map((unit) => [`E:${unit.id}`, unit] as const),
-  ]);
 
   function intentLabel(intent: OrderIntent): string {
     switch (intent.kind) {
@@ -606,10 +560,8 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
   }
 
   function historyLabel(event: HistoryEvent): string {
-    const unit = battleUnits.get(event.unit);
-    const commander = unit && commanderOf(unit);
     const aim = aimLabel(event.aim);
-    return `武将「${commander?.name ?? '不明'}」の${aim ? `狙い：${aim}・` : ''}指示：${intentLabel(event.intent)}・索敵時は「${REACTION_LABEL[event.reaction]}」`;
+    return `${aim ? `狙い：${aim}・` : ''}指示：${intentLabel(event.intent)}・索敵時は「${REACTION_LABEL[event.reaction]}」`;
   }
 
   const section = document.createElement('section');

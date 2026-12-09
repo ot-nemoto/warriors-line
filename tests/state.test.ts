@@ -1,48 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPreset } from '../src/data/presets';
-import { DEFAULT_COMMANDER_ID, defaultPlan, enemyArmyFor, loadPlan, normalizePlan, normalizeTraits, setEnemyCommander } from '../src/ui/state';
+import { GENERAL_ID } from '../src/data/commanders';
+import { defaultPlan, enemyArmyFor, loadPlan, normalizePlan, normalizeTraits } from '../src/ui/state';
 
-describe('敵の部隊に付ける武将', () => {
-  it('武将を付けていなければ、敵はプリセットのまま（プリセットの武将で動く）', () => {
+describe('敵の部隊', () => {
+  it('敵はプリセットのまま（プリセットの個性で動く）。プリセット自体は変わらない', () => {
     const plan = defaultPlan();
-    expect(enemyArmyFor(plan)).toEqual(getPreset(plan.presetId).army);
-  });
-
-  it('付けた武将は、そのプリセットの敵の部隊にだけ加わり、プリセット自体は変わらない', () => {
-    const plan = { ...defaultPlan(), presetId: 'standard' };
-    setEnemyCommander(plan, ['s1'], 'waiter');
     const army = enemyArmyFor(plan);
-    const original = getPreset('standard').army;
-    expect(army.units.find((unit) => unit.id === 's1')?.commanderId).toBe('waiter');
-    expect(army.units.filter((unit) => unit.id !== 's1')).toEqual(original.units.filter((unit) => unit.id !== 's1'));
-    expect(original.units.find((unit) => unit.id === 's1')?.commanderId).toBe('charger');
-
-    plan.presetId = 'dango';
-    expect(enemyArmyFor(plan)).toEqual(getPreset('dango').army);
-    plan.presetId = 'standard';
-    expect(enemyArmyFor(plan).units.find((unit) => unit.id === 's1')?.commanderId).toBe('waiter');
+    expect(army).toEqual(getPreset(plan.presetId).army);
+    army.units[0].traits = { waiting: 'cue' };
+    expect(getPreset(plan.presetId).army.units[0].traits).toBeUndefined();
   });
 
-  it('全部隊にまとめて付け、まとめて外してプリセットの武将に戻せる', () => {
-    const plan = { ...defaultPlan(), presetId: 'spread' };
-    const ids = getPreset('spread').army.units.map((unit) => unit.id);
-    setEnemyCommander(plan, ids, 'guard');
-    expect(enemyArmyFor(plan).units.every((unit) => unit.commanderId === 'guard')).toBe(true);
-    setEnemyCommander(plan, ids, undefined);
-    expect(enemyArmyFor(plan)).toEqual(getPreset('spread').army);
-    expect(plan.enemyCommanders).toEqual({});
-  });
-
-  it('読み込むときに、今はいない武将と、プリセットにない部隊への割り当てを外す', () => {
-    const plan = {
-      ...defaultPlan(),
-      enemyCommanders: {
-        standard: { s1: 'charger', s2: 'nobody', zz: 'waiter' },
-        dango: { x: 'nobody' },
-        unknownPreset: { s1: 'charger' },
-      },
-    };
-    expect(normalizePlan(plan).enemyCommanders).toEqual({ standard: { s1: 'charger' } });
+  it('前の版で敵の部隊に付けた武将（enemyCommanders）は、読み込むときに捨てる', () => {
+    const plan = { ...defaultPlan(), enemyCommanders: { standard: { s1: 'waiter' } } };
+    expect(normalizePlan(plan)).not.toHaveProperty('enemyCommanders');
   });
 });
 
@@ -51,11 +23,11 @@ describe('保存した作戦の読み込み', () => {
     vi.stubGlobal('localStorage', { getItem: (key: string) => items[key] ?? null, setItem: () => undefined });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('初期状態の部隊は、すべて突撃型の武将が付いている', () => {
-    expect(defaultPlan().army.units.every((unit) => unit.commanderId === DEFAULT_COMMANDER_ID)).toBe(true);
+  it('初期状態の部隊は、すべて武将が付き、個性を持たない（敵の本陣へ押し通す）', () => {
+    expect(defaultPlan().army.units.every((unit) => unit.commanderId === GENERAL_ID && unit.traits === undefined)).toBe(true);
   });
 
-  it('前の版の作戦（経路・進軍の合図あり、武将なし・今はいない武将）は、経路と合図を外し、突撃型を付けて読み込む', () => {
+  it('前の版の作戦（経路・進軍の合図あり、武将なし・今はいない武将）は、経路と合図を外し、武将を付けて読み込む', () => {
     const saved = defaultPlan();
     saved.army.units[0] = { ...saved.army.units[0], path: [{ x: 3, y: 9 }], commanderId: undefined };
     delete saved.army.units[0].commanderId;
@@ -64,12 +36,51 @@ describe('保存した作戦の読み込み', () => {
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units.every((unit) => unit.path.length === 0 && unit.marchStart === undefined)).toBe(true);
-    expect(units[0].commanderId).toBe(DEFAULT_COMMANDER_ID);
-    expect(units[1].commanderId).toBe(DEFAULT_COMMANDER_ID);
-    expect(units[2].commanderId).toBe('waiter');
+    expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
+    expect(units[0].traits).toBeUndefined();
+    expect(units[1].traits).toBeUndefined();
+    expect(units[2].traits).toEqual({ waiting: 'cue' });
   });
 
-  it('最初の版（v1）の作戦は、配置と兵種を引き継ぎ、突撃型を付けて読み込む', () => {
+  it('前の版の武将の型は、同じ動きになる個性に読み替える。保存した個性は残し、型の読み替えより優先する', () => {
+    const saved = defaultPlan();
+    const ids = ['charger', 'waiter', 'raider', 'guard'];
+    ids.forEach((commanderId, i) => { saved.army.units[i] = { ...saved.army.units[i], commanderId }; });
+    saved.army.units[2].traits = { insight: 'r5' };
+    saved.army.units[4] = { ...saved.army.units[4], commanderId: 'raider', traits: { stance: 'push' } };
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units.slice(0, 5).map((unit) => unit.traits)).toEqual([
+      undefined,
+      { waiting: 'cue' },
+      { stance: 'avoid', insight: 'r5' },
+      { post: 'base' },
+      { stance: 'push' },
+    ]);
+    expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
+  });
+
+  it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の相性・援護）は捨てる。ほかの個性は残す', () => {
+    const plan = defaultPlan();
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'p2', insight: 'r2' } };
+    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: { matchup: 'm1', support: 's1' } };
+    plan.army.units[2] = { ...plan.army.units[2], commanderId: 'charger', traits: { matchup: 'm2', support: 's2' } };
+    const units = normalizePlan(plan).army.units;
+    expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'p2', insight: 'r2' });
+    expect(units[1].traits).toEqual({ post: 'base' });
+    expect(units[2].traits).toEqual({ matchup: 'm2', support: 's2' });
+  });
+
+  it('形の崩れた保存した個性があっても、型の読み替えは消えない', () => {
+    const plan = defaultPlan();
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'waiter', traits: { waiting: 'bogus' } as never };
+    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'raider', traits: 'broken' as never };
+    const units = normalizePlan(plan).army.units;
+    expect(units[0].traits).toEqual({ waiting: 'cue' });
+    expect(units[1].traits).toEqual({ stance: 'avoid' });
+  });
+
+  it('最初の版（v1）の作戦は、配置と兵種を引き継ぎ、武将を付けて読み込む', () => {
     const legacy = {
       army: {
         units: [{ id: 'u1', type: 'spear', pos: { x: 2, y: 1 } }],
@@ -80,7 +91,7 @@ describe('保存した作戦の読み込み', () => {
     };
     stubStorage({ 'battle-formation:plan:v1': JSON.stringify(legacy) });
     expect(loadPlan().army.units).toEqual([
-      { id: 'u1', type: 'spear', pos: { x: 2, y: 1 }, path: [], reaction: 'advance', commanderId: DEFAULT_COMMANDER_ID },
+      { id: 'u1', type: 'spear', pos: { x: 2, y: 1 }, path: [], reaction: 'advance', commanderId: GENERAL_ID },
     ]);
   });
 
