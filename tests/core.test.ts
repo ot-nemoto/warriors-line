@@ -594,6 +594,35 @@ describe('進軍のタイミング', () => {
     for (let i = outside + 1; i <= step; i++) expect(result.frames[i].units[0].y).toBeLessThan(result.frames[i - 1].units[0].y);
   });
 
+  it('引く部隊は、索敵範囲の外の敵から引き続けて、索敵範囲の中の別の敵へ近づかない', () => {
+    // 南の敵 A から引くと北の敵 B に近づく。A が索敵範囲の外へ出たら、範囲の中の B から引く（#77 のレビューの指摘）
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 1, deployDepth: 6, timeLimit: 4 });
+    const result = runBattle({
+      player: soloArmy([{ id: 'march', type: 'spear', pos: { x: 3, y: 5.5 }, reaction: 'retreat' }]),
+      enemy: soloArmy([
+        { id: 'A', type: 'spear', pos: { x: 3, y: 4.3 }, reaction: 'hold' },
+        { id: 'B', type: 'spear', pos: { x: 3, y: 7.2 }, reaction: 'hold' },
+      ]),
+    }, cfg);
+    expect(result.events.some((event) => event.kind === 'contact')).toBe(false);
+    expect(result.events.some((event) => event.kind === 'reactStart' && event.unit === 'P:march' && event.target === 'E:B')).toBe(true);
+  });
+
+  it('引く部隊は、下がれなくなったら索敵範囲の外の敵を狙い続けず、経路へ戻る', () => {
+    // 戦場の南端に沿って東へ進む部隊。北の敵から引こうとしても南端より先へは下がれない（#77 のレビューの指摘）
+    const cfg = makeConfig({ speed: 1, sightRadius: 1.5, retreatReleaseMargin: 1, deployDepth: 6, timeLimit: 30 });
+    const result = runBattle({
+      player: soloArmy([{
+        id: 'R', type: 'spear', pos: { x: 2, y: 0.9 }, reaction: 'retreat',
+        path: [{ x: 2, y: 0.4 }, { x: 9, y: 0.4 }], marchStart: { kind: 'time', seconds: 1.5 },
+      }]),
+      enemy: soloArmy([{ id: 'E', type: 'spear', pos: { x: 2, y: 4.5 }, path: [{ x: 2, y: 1.6 }], reaction: 'hold' }]),
+    }, cfg);
+    const last = result.frames.at(-1)!.units.find((u) => u.id === 'P:R')!;
+    expect(last.x).toBeCloseTo(9, 6);
+    expect(last.y).toBeCloseTo(0.4, 6);
+  });
+
   it('指定した味方の最初の接敵で出発し、合図が来なければ待つ', () => {
     const setup: BattleSetup = {
       player: soloArmy([
