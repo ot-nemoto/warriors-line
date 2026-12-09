@@ -686,6 +686,13 @@ describe('個性「援護」', () => {
     expect(choice('s3', [near, ...worse, ...losing])).toEqual(['support', 'E:x']);
   });
 
+  it('劣勢の度合いが同じなら、近い味方を助ける（並び順によらない）', () => {
+    const far = [ally('P:far', 1, 5, 300), enemy('E:f', 1, 6, 1000)];
+    const close = [ally('P:close', 7, 3, 300), enemy('E:c', 7, 4, 1000)];
+    expect(choice('s3', [near, ...far, ...close])).toEqual(['support', 'E:c']);
+    expect(choice('s3', [near, ...close, ...far])).toEqual(['support', 'E:c']);
+  });
+
   it('劣勢かどうかは、周りの味方の数と、兵種の相性も含めて見積もる', () => {
     // 残兵 300 の味方だけなら劣勢だが、すぐ隣に残兵 800 の味方がいれば、合わせて 1100 で劣勢でない
     expect(choice('s3', [near, ally('P:weak', 2, 4, 300), ally('P:help', 1, 4, 800, 'spear', false), enemy('E:w', 2, 5, 1000)])).toEqual(['strike', 'E:near']);
