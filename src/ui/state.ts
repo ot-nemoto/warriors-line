@@ -9,11 +9,11 @@ export interface PlayerPlan {
   presetId: string;
   damageMode: DamageMode;
   battleRippleRadius?: number;
-  /** 敵の部隊に付けた武将。プリセットごとに、部隊 ID から武将 ID への対応で持つ */
+  /** 敵の部隊に、プリセットの武将に代えて付けた武将。プリセットごとに、部隊 ID から武将 ID への対応で持つ */
   enemyCommanders?: Record<string, Record<string, string>>;
 }
 
-/** 敵の部隊：選んだプリセットに、そのプリセットで敵の部隊に付けた武将を加える */
+/** 敵の部隊：選んだプリセットの武将を、そのプリセットで敵の部隊に付けた武将で置き換える */
 export function enemyArmyFor(plan: PlayerPlan): ArmySetup {
   const assigned = plan.enemyCommanders?.[plan.presetId] ?? {};
   const army = structuredClone(getPreset(plan.presetId).army);
@@ -24,7 +24,7 @@ export function enemyArmyFor(plan: PlayerPlan): ArmySetup {
   return army;
 }
 
-/** 選んだプリセットの敵の部隊に武将を付ける。commanderId がなければ外す（プリセットの経路で動く） */
+/** 選んだプリセットの敵の部隊に武将を付ける。commanderId がなければ外し、プリセットの武将に戻す */
 export function setEnemyCommander(plan: PlayerPlan, unitIds: readonly string[], commanderId: string | undefined): void {
   const all = plan.enemyCommanders ??= {};
   const assigned = { ...all[plan.presetId] };
