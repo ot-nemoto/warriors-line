@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeConfig, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type UnitSetup, type UnitType } from '../src/core';
+import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -1217,4 +1217,25 @@ describe('上下を反転した対戦の対称性', () => {
       expect(sim.result!.winner, `${i} 件目`).toBe('draw');
     }
   }, 20_000);
+});
+
+describe('兵種の相性', () => {
+  const types: UnitType[] = ['spear', 'cavalry', 'archer'];
+
+  it('三すくみ：槍は騎馬に、騎馬は弓に、弓は槍に有利で、逆は不利、同じ兵種はどちらでもない', () => {
+    expect(BEATS).toEqual({ spear: 'cavalry', cavalry: 'archer', archer: 'spear' });
+    for (const a of types) {
+      for (const b of types) {
+        expect(matchup(a, b)).toBe(a === b ? 0 : BEATS[a] === b ? 1 : -1);
+        expect(matchup(b, a)).toBe(-matchup(a, b) || 0);
+      }
+    }
+  });
+
+  it('戦闘の減りの倍率は、相性が有利なら倍率、不利ならその逆数、どちらでもなければ 1', () => {
+    const cfg = makeConfig();
+    expect(matchupMultiplier('spear', 'cavalry', cfg)).toBe(cfg.advantageMultiplier);
+    expect(matchupMultiplier('cavalry', 'spear', cfg)).toBe(1 / cfg.advantageMultiplier);
+    expect(matchupMultiplier('archer', 'archer', cfg)).toBe(1);
+  });
 });

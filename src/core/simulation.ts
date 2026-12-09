@@ -18,20 +18,13 @@ import type {
   Vec,
   Winner,
 } from './types';
+import { matchup } from './matchup';
 import { validateArmy } from './validate';
-
-/** 三すくみ：キーの兵種が値の兵種に有利 */
-const BEATS: Record<UnitType, UnitType> = {
-  spear: 'cavalry',
-  cavalry: 'archer',
-  archer: 'spear',
-};
 
 /** attacker が defender に与える減りの倍率 */
 export function matchupMultiplier(attacker: UnitType, defender: UnitType, cfg: GameConfig): number {
-  if (BEATS[attacker] === defender) return cfg.advantageMultiplier;
-  if (BEATS[defender] === attacker) return 1 / cfg.advantageMultiplier;
-  return 1;
+  const result = matchup(attacker, defender);
+  return result > 0 ? cfg.advantageMultiplier : result < 0 ? 1 / cfg.advantageMultiplier : 1;
 }
 
 export type BattleEvent =
