@@ -7,10 +7,19 @@ export const scale = (a: Vec, k: number): Vec => ({ x: a.x * k, y: a.y * k });
 export const len = (a: Vec): number => Math.hypot(a.x, a.y);
 export const dist = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
 
+/**
+ * 向き d の角度。真横（d.y が 0）に向かうとき、atan2 は +0 と -0 で π と -π を返し分けるので、
+ * 敵側は上下を反転した盤面で角度を求めてから符号を戻す。こうすると、上下反転した部隊の角度が正確に符号違いになる。
+ */
+export function headingOf(d: Vec, side: Side): number {
+  const y = d.y === 0 ? 0 : d.y;
+  return side === 'player' ? Math.atan2(y, d.x) : -Math.atan2(y === 0 ? 0 : -y, d.x);
+}
+
 /** 最初の経由点を向く。経路がなければ敵陣側を向く。 */
 export function initialHeading(pos: Vec, path: Vec[], side: Side): number {
   const point = path.find((p) => dist(pos, p) > EPS);
-  return point ? Math.atan2(point.y - pos.y, point.x - pos.x) : side === 'player' ? Math.PI / 2 : -Math.PI / 2;
+  return point ? headingOf(sub(point, pos), side) : side === 'player' ? Math.PI / 2 : -Math.PI / 2;
 }
 
 /** a から b へ最大 maxStep だけ進んだ点 */

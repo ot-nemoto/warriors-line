@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeConfig, runBattle, Simulation, type BattleSetup, type UnitType } from '../src/core';
+import { makeConfig, runBattle, Simulation, type ArmySetup, type BattleSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -918,6 +918,69 @@ function tenVsTen(): BattleSetup {
   return { player: mk('p'), enemy: mk('e') };
 }
 
+/**
+ * 上下反転した対戦で、両軍の状態が丸めまで含めて正確に対称かを毎ステップ確かめ、最後まで進める。
+ * シミュレーション内の座標は盤面の中心が原点なので、上下反転は y と向きの符号の反転になる。
+ */
+function runMirrored(enemy: ArmySetup, cfg = makeConfig()) {
+  const sim = new Simulation({ player: mirrorArmy(enemy, cfg.fieldSize), enemy }, cfg, COMMANDERS);
+  const pairs = sim.units
+    .filter((u) => u.side === 'player')
+    .map((p) => [p, sim.units.find((u) => u.side === 'enemy' && u.id.slice(2) === p.id.slice(2))!] as const);
+  let mismatch: string | undefined;
+  while (!sim.finished && !mismatch) {
+    sim.step();
+    for (const [p, e] of pairs) {
+      const same = p.pos.x === e.pos.x && p.pos.y === -e.pos.y && p.heading === -e.heading &&
+        p.strength === e.strength && p.alive === e.alive;
+      if (!same) {
+        mismatch = `${p.id.slice(2)} が ${sim.time.toFixed(2)} 秒で対称でない`;
+        break;
+      }
+    }
+  }
+  return { sim, mismatch };
+}
+
+/** 決まった種から作る乱数（0 以上 1 未満） */
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
+}
+
+/**
+ * ランダムな 10 部隊（敵側）。座標は 1/64 刻みにする。
+ * 1/64 刻みの値は、上下反転した値（10 - y）も浮動小数点で正確に表せるので、入力が正確な鏡像になる。
+ */
+function randomArmy(random: () => number): ArmySetup {
+  const types = ['spear', 'cavalry', 'archer'] as const;
+  const reactions = ['advance', 'hold', 'retreat'] as const;
+  const commanders = [undefined, ...Object.keys(COMMANDERS)];
+  const pick = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+  const cells = new Set<number>();
+  const units: UnitSetup[] = [];
+  while (units.length < 10) {
+    const column = Math.floor(random() * 9);
+    const row = Math.floor(random() * 3);
+    if (cells.has(column * 3 + row)) continue;
+    cells.add(column * 3 + row);
+    const path = Array.from({ length: Math.floor(random() * 3) }, () => ({
+      x: Math.round(random() * 640) / 64,
+      y: Math.round(random() * 640) / 64,
+    }));
+    const commanderId = pick(commanders);
+    units.push({
+      id: `u${units.length}`,
+      type: pick(types),
+      pos: { x: (38 + column * 70 + Math.round(random() * 6)) / 64, y: 7 + (4 + row * 68) / 64 },
+      path: [...path, { x: 5, y: 0 }],
+      reaction: pick(reactions),
+      ...(commanderId && { commanderId }),
+    });
+  }
+  return { units };
+}
+
 describe('上下を反転した対戦の対称性', () => {
   it.each([3, 2.92])('正面から近づく 2 部隊は、どちらが先に動くステップでも同じ距離ずつ進んで接敵する（プレイヤーの y=%s）', (y) => {
     const sim = new Simulation({
@@ -925,9 +988,9 @@ describe('上下を反転した対戦の対称性', () => {
       enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5, y: 7 }, path: [{ x: 5, y: 0 }] }]),
     });
     while (!sim.events.some((ev) => ev.kind === 'contact')) sim.step();
-    const [a, b] = sim.units;
-    expect(a.pos.y - y).toBeCloseTo(7 - b.pos.y, 9);
-    expect(b.pos.y - a.pos.y).toBeCloseTo(1, 9);
+    const [a, b] = sim.frames.at(-1)!.units;
+    expect(a.y - y).toBeCloseTo(7 - b.y, 9);
+    expect(b.y - a.y).toBeCloseTo(1, 9);
   });
 
   it('壁際まで下がって止まった敵にも、追う部隊が詰め切って接敵する', () => {
@@ -938,23 +1001,35 @@ describe('上下を反転した対戦の対称性', () => {
     expect(r.events.find((ev) => ev.kind === 'contact')?.time).toBeCloseTo(7.5, 6);
   });
 
-  const charger = getPreset('standard').army.units.map((u) => ({ ...u, path: [], commanderId: 'charger' }));
-  const armies = [
-    ...['standard', 'dango', 'spread'].map((id) => [id, getPreset(id).army] as const),
-    ['全員突撃', { units: charger }] as const,
+  it('真横に進む部隊の向きも、上下反転した部隊と正確に符号違いになる', () => {
+    // 西へ進むと y の差が 0 になり、atan2 の結果が π と -π のどちらにもなりうる
+    const { mismatch } = runMirrored(soloArmy([{ id: 'a', type: 'spear', pos: { x: 6, y: 8 }, path: [{ x: 2, y: 8 }, { x: 5, y: 0 }] }]));
+    expect(mismatch).toBeUndefined();
+  });
+
+  const MIXED: Record<string, string> = { c1: 'raider', c2: 'raider', c3: 'guard', a2: 'guard', a3: 'guard', a1: 'waiter' };
+  // null は武将を付けず、プリセットの経路で動かす
+  const assignments: [string, ((id: string) => string) | null][] = [
+    ['武将なし', null],
+    ...Object.keys(COMMANDERS).map((id) => [`全員 ${id}`, () => id] as [string, (id: string) => string]),
+    ['混成', (id) => MIXED[id] ?? 'charger'],
   ];
-  it.each(armies)('%s どうしのミラー対戦は、両軍が上下対称に動いて引き分けになる', (_, army) => {
-    const cfg = makeConfig();
-    const sim = new Simulation({ player: mirrorArmy(army, cfg.fieldSize), enemy: army }, cfg, COMMANDERS);
-    while (!sim.finished) {
-      sim.step();
-      for (const p of sim.units.filter((u) => u.side === 'player')) {
-        const e = sim.units.find((u) => u.side === 'enemy' && u.id.slice(2) === p.id.slice(2))!;
-        expect(Math.abs(p.pos.x - e.pos.x)).toBeLessThan(1e-6);
-        expect(Math.abs(p.pos.y - (cfg.fieldSize - e.pos.y))).toBeLessThan(1e-6);
-        expect(Math.abs(p.strength - e.strength)).toBeLessThan(1e-6);
-      }
-    }
+  const cases = ['standard', 'dango', 'spread'].flatMap((preset) =>
+    assignments.map(([name, assign]) => [`${preset}・${name}`, preset, assign] as const));
+  it.each(cases)('%s のミラー対戦は、両軍が丸めまで含めて上下対称に動き、引き分けになる', (_, preset, assign) => {
+    const army = getPreset(preset).army;
+    const enemy = assign ? { units: army.units.map((u) => ({ ...u, path: [], commanderId: assign(u.id) })) } : army;
+    const { sim, mismatch } = runMirrored(enemy);
+    expect(mismatch).toBeUndefined();
     expect(sim.result!.winner).toBe('draw');
   });
+
+  it('ランダムな配置・兵種・経路・反応・武将のミラー対戦も、両軍が丸めまで含めて上下対称に動く', () => {
+    const random = seededRandom(62);
+    for (let i = 0; i < 12; i++) {
+      const { sim, mismatch } = runMirrored(randomArmy(random), makeConfig({ damageMode: i % 2 ? 'single' : 'all' }));
+      expect(mismatch, `${i} 件目`).toBeUndefined();
+      expect(sim.result!.winner, `${i} 件目`).toBe('draw');
+    }
+  }, 20_000);
 });

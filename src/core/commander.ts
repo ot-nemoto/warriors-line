@@ -18,6 +18,9 @@ export interface UnitView {
 
 /**
  * 武将が判断に使う戦場の様子。
+ * 座標と向きは、どちらの軍の武将にも「自軍の本陣が下（y = 0）、敵の本陣が上（y = fieldSize）」になるように見せる。
+ * 敵側の武将には盤面を上下反転して見せ、返した経路も反転して戻す。上下反転した部隊には同じ数値が渡るので、
+ * 武将はどちらの軍に付いても同じように書けて、上下反転した対戦で両軍の判断が正確に一致する。
  * 柵などの地形は、ここに項目を足して武将に渡す（武将の作りを変えずに済むようにする）。
  */
 export interface BattlefieldView {
@@ -37,7 +40,7 @@ export interface BattlefieldView {
   currentIntent?: OrderIntent;
 }
 
-/** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う */
+/** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う（戦闘イベントの move の地点は盤面の座標に直して残す） */
 export type OrderIntent =
   | { kind: 'hold' }
   | { kind: 'goal' }
