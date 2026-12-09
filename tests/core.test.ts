@@ -1199,6 +1199,16 @@ describe('上下を反転した対戦の対称性', () => {
     expect(sim.result!.winner).toBe('draw');
   });
 
+  it.each(traitLevels('insight').flatMap((insight) => (['low', 'normal'] as const).map((caution) => [insight, caution] as const)))(
+    '全部隊が本陣狙い型（読み：%s、慎重さ：%s）のミラー対戦も、両軍が丸めまで含めて上下対称に動く',
+    (insight, caution) => {
+      const preset = getPreset('standard').army;
+      const army: ArmySetup = { units: preset.units.map((unit) => ({ ...unit, commanderId: 'raider', traits: { insight, caution } })) };
+      const { mismatch } = runMirrored(army);
+      expect(mismatch).toBeUndefined();
+    },
+  );
+
   it('ランダムな配置・兵種・経路・反応・武将のミラー対戦も、両軍が丸めまで含めて上下対称に動く', () => {
     const random = seededRandom(62);
     for (let i = 0; i < 12; i++) {
