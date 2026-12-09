@@ -10,7 +10,7 @@ import { getPreset, PRESETS } from '../data/presets';
 import { drawArrow, drawBattleAlert, drawBattleRipple, drawUnitRanges, drawField, drawUnit, MARCH_ROUTE_COLOR, ORDER_COLORS, fieldLegend, setupCanvas, TYPE_NAME, unitBodyContains, VIEW, View } from './render';
 import { showRules } from './rules';
 import {
-  configFor, defaultPlan, FIELD_LINE_KEYS, loadFieldLines, loadPlan, saveFieldLines, savePlan,
+  configFor, defaultPlan, enemyArmyFor, FIELD_LINE_KEYS, loadFieldLines, loadPlan, saveFieldLines, savePlan, setEnemyCommander,
   type FieldLineVisibility, type PlayerPlan,
 } from './state';
 
@@ -188,11 +188,12 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   bindFieldLineControls(draw);
 
   const enemyPreset = () => getPreset(plan.presetId);
+  const enemyUnits = () => enemyArmyFor(plan).units;
   const enemySelection = (units: UnitSetup[]) => units.find((unit) => unit.id === selectedEnemyId) ?? units[0];
   const hitUnit = (p: Vec, units: UnitSetup[]) =>
     [...units].reverse().find((unit) => dist(unit.pos, p) <= cfg.unitDiameter / 2);
   const unitAt = (p: Vec) => hitUnit(p, plan.army.units);
-  const enemyAt = (p: Vec) => hitUnit(p, enemyPreset().army.units);
+  const enemyAt = (p: Vec) => hitUnit(p, enemyUnits());
 
   const editingUnit = () => {
     if (mode.kind !== 'draw') return undefined;
@@ -598,8 +599,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   function draw(): void {
     drawField(ctx, view, ['player', 'enemy']);
-    const enemyUnits = enemyPreset().army.units;
-    const inspectedEnemy = activeTab === 'enemy' ? enemySelection(enemyUnits) : undefined;
+    const enemies = enemyUnits();
+    const inspectedEnemy = activeTab === 'enemy' ? enemySelection(enemies) : undefined;
     const editing = editingUnit();
     const waypoint = drag?.kind === 'waypoint' ? drag : undefined;
     const segment = drag?.kind === 'segment' ? drag : undefined;
@@ -610,10 +611,10 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (editingPath && segment?.point) editingPath.splice(segment.hit.index, 0, segment.point);
     const pathFor = (u: UnitSetup) => u === editing && editingPath ? editingPath : u.path;
     const draft = drag?.kind === 'draw' ? drag : undefined;
-    for (const u of enemyUnits) drawUnitRanges(ctx, view, u.pos, fieldLines);
+    for (const u of enemies) drawUnitRanges(ctx, view, u.pos, fieldLines);
     for (const u of plan.army.units) drawUnitRanges(ctx, view, u.pos, fieldLines);
     if (fieldLines.enemyRoute) {
-      for (const u of enemyUnits) {
+      for (const u of enemies) {
         if (u !== inspectedEnemy) drawArrow(ctx, view, u.pos, plannedPath(u), MARCH_ROUTE_COLOR.enemy, 1.45);
       }
       if (inspectedEnemy) drawArrow(ctx, view, inspectedEnemy.pos, plannedPath(inspectedEnemy), INSPECTED_ENEMY_ROUTE_COLOR, 1.45);
@@ -627,7 +628,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.strokeStyle = INSPECTED_ENEMY_ROUTE_COLOR;
       ctx.lineWidth = 2;
       ctx.font = 'bold 11px sans-serif';
-      for (const [index, point] of inspectedEnemy.path.entries()) {
+      for (const [index, point] of plannedPath(inspectedEnemy).entries()) {
         const { x, y } = view.toScreen(point);
         const name = waypointLabel(point, index);
         const onRight = x + 8 + ctx.measureText(name).width <= view.size;
@@ -677,9 +678,10 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.stroke();
       ctx.restore();
     }
-    for (const u of enemyUnits) {
+    for (const u of enemies) {
       drawUnit(ctx, view, u.pos, initialHeading(u.pos, plannedPath(u), 'enemy'), 'enemy', u.type, cfg.unitStrength, {
         selected: u === inspectedEnemy,
+        commanderMark: commanderMark(u),
       });
     }
     for (const u of plan.army.units) {
@@ -847,7 +849,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   const enemyRouteUnitAt = (p: Vec, distance?: number) =>
-    fieldLines.enemyRoute ? routeAt(enemyPreset().army.units.filter((enemy) => !commanderOf(enemy)), p, distance)?.unit : undefined;
+    fieldLines.enemyRoute ? routeAt(enemyUnits().filter((enemy) => !commanderOf(enemy)), p, distance)?.unit : undefined;
 
   function* waypointHits(unit: UnitSetup, p: Vec) {
     const { path } = unit;
@@ -1075,8 +1077,14 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   function renderEnemyControls(): void {
     const preset = enemyPreset();
-    const units = preset.army.units;
+    const units = enemyUnits();
     const unit = enemySelection(units);
+    const commander = unit && commanderOf(unit);
+    const shared = units.every((enemy) => enemy.commanderId === units[0].commanderId) ? units[0].commanderId ?? '' : undefined;
+    const commanderOptions = (current: string | undefined) => `
+      <option value="" ${current === '' ? 'selected' : ''}>なし（プリセットの経路）</option>
+      ${Object.values(COMMANDERS).map((option) => `<option value="${esc(option.id)}"
+        ${current === option.id ? 'selected' : ''}>${esc(option.name)}</option>`).join('')}`;
     const route = unit?.path.map((_, index) => {
       const start = unit.path[index - 1];
       const details = marchDetails(units, index === 0 ? unit.marchStart : start?.next, start?.wait);
@@ -1085,13 +1093,21 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     }).join('');
     enemyControls.innerHTML = `
       <p class="enemy-preset">敵プリセット <strong>${esc(preset.name)}</strong></p>
+      <div class="enemy-commander-all"><label for="enemy-commander-all">全部隊の武将</label>
+        <select id="enemy-commander-all">${commanderOptions(shared ?? '')}</select>
+        <button type="button" id="apply-enemy-commander-all">全部隊に付ける</button>
+        ${shared === undefined ? '<span class="small">（今は部隊ごとに異なる）</span>' : ''}</div>
       ${unitGrid(units, 'enemy', (enemy) => enemy === unit)}
-      ${unit ? `<dl class="enemy-facts">
+      ${unit ? `<div class="unit-properties">
+        <div><label for="enemy-commander">武将</label> <select id="enemy-commander">${commanderOptions(unit.commanderId ?? '')}</select></div>
+      </div>
+      <dl class="enemy-facts">
         <div><dt>兵種</dt><dd>${TYPE_NAME[unit.type]}</dd></div>
-        <div><dt>索敵時の反応</dt><dd>${REACTION_LABEL[unit.reaction]}</dd></div>
-        <div><dt>進軍経路</dt><dd>${unit.path.length ? `${unit.path.length} 区間` : 'なし'}</dd></div>
-      </dl>` : ''}
-      ${route ? `<ul class="enemy-route" aria-label="敵の進軍経路">${route}</ul>` : ''}`;
+        ${commander ? '' : `<div><dt>索敵時の反応</dt><dd>${REACTION_LABEL[unit.reaction]}</dd></div>
+        <div><dt>進軍経路</dt><dd>${unit.path.length ? `${unit.path.length} 区間` : 'なし'}</dd></div>`}
+      </dl>
+      ${commander ? `<p class="small commander-description">${esc(commander.description)}</p>` : ''}` : ''}
+      ${route && !commander ? `<ul class="enemy-route" aria-label="敵の進軍経路">${route}</ul>` : ''}`;
   }
 
   /**
@@ -1221,10 +1237,30 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     commit();
     unitControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
   });
+  const commanderIdOf = (select: HTMLSelectElement) => (select.value === '' ? undefined : select.value);
+  enemyControls.addEventListener('change', (ev) => {
+    const control = ev.target as HTMLSelectElement;
+    if (control.id !== 'enemy-commander') return;
+    const unit = enemySelection(enemyUnits());
+    if (!unit) return;
+    setEnemyCommander(plan, [unit.id], commanderIdOf(control));
+    commit();
+    enemyControls.querySelector<HTMLSelectElement>('#enemy-commander')?.focus({ preventScroll: true });
+  });
+  enemyControls.addEventListener('click', (ev) => {
+    // 全部隊への割り当ては、選択欄を動かしただけでは変えず、ボタンを押したときに変える
+    // （矢印キーで選択欄を動かすと、その場で change が起き、部隊ごとの割り当てが消えてしまうため）
+    if ((ev.target as HTMLElement).closest('#apply-enemy-commander-all')) {
+      const choice = enemyControls.querySelector<HTMLSelectElement>('#enemy-commander-all')!;
+      setEnemyCommander(plan, enemyUnits().map((unit) => unit.id), commanderIdOf(choice));
+      commit();
+      enemyControls.querySelector<HTMLButtonElement>('#apply-enemy-commander-all')?.focus({ preventScroll: true });
+    }
+  });
   enemyControls.addEventListener('click', (ev) => {
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
     if (!button) return;
-    selectEnemy(enemyPreset().army.units[Number(button.dataset.selectUnit)]);
+    selectEnemy(enemyUnits()[Number(button.dataset.selectUnit)]);
     renderPanel();
     draw();
     enemyControls.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -1446,7 +1482,7 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
 function createReplay() {
   const cfg = configFor(plan);
   const enemy = getPreset(plan.presetId);
-  const setup = { player: structuredClone(plan.army), enemy: structuredClone(enemy.army) };
+  const setup = { player: structuredClone(plan.army), enemy: enemyArmyFor(plan) };
   const result = runBattle(setup, cfg, COMMANDERS);
   const history = createBattleHistory(setup, historyEvents(result), cfg.dt);
   return { cfg, setup, enemyName: enemy.name, result, history };

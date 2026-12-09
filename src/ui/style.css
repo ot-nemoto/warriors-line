@@ -222,6 +222,14 @@ canvas {
   margin: 0 0 8px;
   font-size: 13px;
 }
+.enemy-commander-all {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
 .enemy-facts {
   display: flex;
   flex-wrap: wrap;
