@@ -612,11 +612,11 @@ export class Simulation {
       if (this.engagedEnemies(unit).length > 0) continue;
       const delta = this.movement(unit, step, this.time);
       if (!delta) continue;
-      // 回り込みの途中で、まだ同じ味方にふさがれている部隊は、行き先へ向き直らずに回り込みを続ける
-      // （向き直ると、回り込む向きとの間を行き来して進めなくなる）
-      const detouring = unit.detour !== null && unit.detour.blocker.alive && this.blockedByAlly(unit, delta, unit.detour.blocker);
+      // 直進が接している味方にふさがれている部隊は、行き先へ向き直らずに、回り込みの処理（detourAroundAlly）に任せる。
+      // 行き先へ回り終えてから回り込む向きへ回り直すと、その場の旋回を繰り返して進めなくなる（#75）。
+      const blockedAhead = this.blockedByAnyAlly(unit, delta);
       // 向きを大きく変える部隊は、その場で回り終えてから進む（回っている間は、動く予定のない部隊として扱う）
-      if (detouring || !this.turnBeforeMove(unit, delta)) moves.push({ unit, delta, remaining: step });
+      if (blockedAhead || !this.turnBeforeMove(unit, delta)) moves.push({ unit, delta, remaining: step });
     }
     this.stepPlan.clear();
     this.stepHeading.clear();
@@ -740,9 +740,14 @@ export class Simulation {
     if (radius <= EPS || radius < clearance - EPS) return;
     const cross = radial.x * towardDestination.y - radial.y * towardDestination.x;
     // いったん選んだ側を覚え、壁際などで次のステップに逆戻りしないようにする。
+    // 新しく回り込むときは、今の向きから回る角度が小さい側へ回る（大きく回るほど、その場で止まる時間が延びるため。#75）。
+    // 同じ角度なら、行き先に近い側へ回る。
+    const turnFor = (direction: 1 | -1) =>
+      Math.abs(this.turnAngle(unit, headingOf({ x: -radial.y * direction, y: radial.x * direction }, unit.side)));
+    const byTurn = turnFor(1) + EPS < turnFor(-1) ? 1 : turnFor(-1) + EPS < turnFor(1) ? -1 : 0;
     const preferred = unit.detour?.blocker === blocker
       ? unit.detour.direction
-      : Math.abs(cross) <= EPS ? this.headOnDetourDirection(unit, radial) : cross < 0 ? -1 : 1;
+      : byTurn !== 0 ? byTurn : Math.abs(cross) <= EPS ? this.headOnDetourDirection(unit, radial) : cross < 0 ? -1 : 1;
     const opposite = preferred === 1 ? -1 : 1;
 
     // 円の上を直線で結ぶと内側を横切るので、両端の接線を使って円の外側を回る。
@@ -768,6 +773,11 @@ export class Simulation {
       this.moveUnit(unit, scale(last, lastFraction));
       return;
     }
+  }
+
+  /** 接しているどれかの味方に、delta の向きへの直進を少しも進めないほどふさがれているか */
+  private blockedByAnyAlly(unit: UnitState, delta: Vec): boolean {
+    return this.units.some((ally) => ally !== unit && ally.alive && ally.side === unit.side && this.blockedByAlly(unit, delta, ally));
   }
 
   /** 味方 ally に接していて、delta の向きへ少しも進めないか */
