@@ -285,3 +285,34 @@ table.score tr.e td:first-child {
   font-size: 0.75em;
   opacity: 0.8;
 }
+
+.trait-controls {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px 8px;
+  border: 1px solid #d4dfe5;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.trait-controls legend { padding: 0 4px; }
+.trait-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.trait-control .trait-description {
+  flex-basis: 100%;
+  margin: 0;
+}
+.enemy-traits {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.enemy-traits dd { margin: 0; }

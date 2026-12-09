@@ -144,3 +144,7 @@
 @media (max-width: 740px) {
   .rules-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.rules-traits { margin: 8px 0 0; }
+.rules-traits dt { font-weight: 650; margin-top: 6px; }
+.rules-traits dd { margin: 2px 0 0; }
+.rules-traits ul { margin: 2px 0 0; padding-left: 1.2em; }

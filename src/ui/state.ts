@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG, makeConfig, type DamageMode, type GameConfig } from '../core/config';
+import { TRAITS, TRAIT_IDS, type TraitSetup } from '../core/traits';
 import type { ArmySetup, Reaction, UnitSetup, UnitType, Vec } from '../core/types';
 import { COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
@@ -100,6 +101,19 @@ export function defaultPlan(): PlayerPlan {
   return { army: { units }, presetId: PRESETS[0].id, damageMode: 'all' };
 }
 
+/**
+ * 保存した個性から、今ある個性と段階の指定だけを残す。残らなければ undefined（すべて既定の段階）。
+ * 今はない個性・段階や、個性のない前の版の保存データは、既定の段階にそろう。
+ */
+export function normalizeTraits(saved: unknown): TraitSetup | undefined {
+  if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return undefined;
+  const entries = TRAIT_IDS
+    .filter((id) => Object.hasOwn(saved, id))
+    .map((id) => [id, (saved as Record<string, unknown>)[id]] as const)
+    .filter(([id, level]) => typeof level === 'string' && Object.hasOwn(TRAITS[id].levels, level));
+  return entries.length ? Object.fromEntries(entries) as TraitSetup : undefined;
+}
+
 /** 最初の版（v1）の保存データ：部隊の配置と兵種だけを引き継ぐ（経路と反応は、武将が決めるので使わない） */
 function migratePlan(plan: LegacyPlan): PlayerPlan {
   const units = plan.army.units.map((unit): UnitSetup => ({ ...unit, path: [], reaction: 'advance' }));
@@ -110,6 +124,7 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
  * 読み込んだ作戦を、今の画面で扱える形にそろえる。
  * - 部隊は武将の判断で動くので、経路と進軍の合図を外し、武将のない部隊（前の版の保存データ）や今はいない武将の部隊には突撃型を付ける
  * - 今はいない武将と、今はいない敵の部隊への割り当てを外す（画面で選び直せない値を残さないため）
+ * - 個性は、今ある個性と段階の指定だけを残す（normalizeTraits）
  */
 export function normalizePlan(plan: PlayerPlan): PlayerPlan {
   const known = (id: unknown) => typeof id === 'string' && Object.hasOwn(COMMANDERS, id);
@@ -117,6 +132,9 @@ export function normalizePlan(plan: PlayerPlan): PlayerPlan {
     if (!known(unit.commanderId)) unit.commanderId = DEFAULT_COMMANDER_ID;
     unit.path = [];
     delete unit.marchStart;
+    const traits = normalizeTraits(unit.traits);
+    if (traits) unit.traits = traits;
+    else delete unit.traits;
   }
   const enemy = plan.enemyCommanders;
   if (enemy !== undefined) {

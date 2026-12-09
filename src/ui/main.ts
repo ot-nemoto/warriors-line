@@ -5,6 +5,7 @@ import { runBattle, type BattleEvent } from '../core/simulation';
 import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange, validateArmyForMatch } from '../core/validate';
+import { resolveTraits, TRAIT_IDS, TRAITS, traitLevels, type TraitId } from '../core/traits';
 import { COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawBattleAlert, drawBattleRipple, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
@@ -92,7 +93,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       <div class="panel" id="panel">
         <section class="unit-panel">
           <h2>部隊ごとの指示</h2>
-          <p class="small">決めるのは、部隊の兵種・配置と武将だけです。戦闘が始まると、各部隊は武将の判断で動きます。</p>
+          <p class="small">決めるのは、部隊の兵種・配置と武将・個性だけです。戦闘が始まると、各部隊は武将の判断で動きます。</p>
           <div class="setup-tabs" role="tablist" aria-label="対戦準備">
             ${tabKeys.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
@@ -201,7 +202,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
       ctx.setLineDash([]);
     }
-    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると武将を確認できます。';
+    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると武将と個性を確認できます。';
   }
 
   /** 選択中の部隊をまとめて delta だけ動かす（配置範囲内に収め、重なるなら動かさない） */
@@ -323,7 +324,39 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
           ${options(Object.values(COMMANDERS).map((option) => [option.id, option.name]), commanderId)}
         </select></div>
         ${commander ? `<p class="small commander-description">${esc(commander.description)}</p>` : ''}
-      </div>` : '<p class="small">部隊を選ぶと、兵種と武将を変えられます。</p>'}`;
+        ${traitControls(units)}
+      </div>` : '<p class="small">部隊を選ぶと、兵種・武将・個性を変えられます。</p>'}`;
+  }
+
+  /** 部隊の個性の段階（指定がなければ既定の段階） */
+  const traitLevelOf = (unit: UnitSetup, id: TraitId): string => resolveTraits(unit.traits)[id];
+
+  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明を添える */
+  function traitControls(units: UnitSetup[]): string {
+    return `<fieldset class="trait-controls">
+      <legend>個性</legend>
+      ${TRAIT_IDS.map((id) => {
+        const trait = TRAITS[id];
+        const levels = trait.levels as Readonly<Record<string, { name: string; description: string }>>;
+        const current = sharedValue(units, (unit) => traitLevelOf(unit, id));
+        return `<div class="trait-control">
+          <label for="unit-trait-${id}" title="${esc(trait.description)}">${esc(trait.name)}</label>
+          <select id="unit-trait-${id}" data-trait="${id}">
+            ${options(traitLevels(id).map((level) => [level, `${levels[level].name}${level === trait.defaultLevel ? '（既定）' : ''}`]), current)}
+          </select>
+          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(levels[current].name)}</strong>：${esc(levels[current].description)}`}</p>
+        </div>`;
+      }).join('')}
+    </fieldset>`;
+  }
+
+  /** 敵の部隊の個性（確認だけ。変えられない） */
+  function enemyTraits(unit: UnitSetup): string {
+    return `<dl class="enemy-traits"><dt>個性</dt>${TRAIT_IDS.map((id) => {
+      const level = traitLevelOf(unit, id);
+      const levels = TRAITS[id].levels as Readonly<Record<string, { name: string; description: string }>>;
+      return `<dd title="${esc(levels[level].description)}">${esc(TRAITS[id].name)}：<strong>${esc(levels[level].name)}</strong></dd>`;
+    }).join('')}</dl>`;
   }
 
   function renderEnemyControls(): void {
@@ -354,6 +387,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ${unit ? `<div class="unit-properties">
         <div><label for="enemy-commander">武将</label> <select id="enemy-commander">${commanderOptions(choiceOf(unit), presetCommanderName(unit))}</select></div>
         <div>兵種 <strong>${TYPE_NAME[unit.type]}</strong></div>
+        ${enemyTraits(unit)}
       </div>
       ${commander ? `<p class="small commander-description">${esc(commander.description)}</p>` : ''}` : ''}`;
   }
@@ -422,7 +456,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (!(control instanceof HTMLSelectElement) || !units.length || !control.value) return;
     if (control.id === 'unit-type') for (const unit of units) unit.type = control.value as UnitType;
     else if (control.id === 'unit-commander') for (const unit of units) unit.commanderId = control.value;
-    else return;
+    else if (control.dataset.trait !== undefined && Object.hasOwn(TRAITS, control.dataset.trait)) {
+      const id = control.dataset.trait as TraitId;
+      if (!Object.hasOwn(TRAITS[id].levels, control.value)) return;
+      for (const unit of units) unit.traits = { ...unit.traits, [id]: control.value };
+    } else return;
     commit();
     unitControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
   });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPreset } from '../src/data/presets';
-import { DEFAULT_COMMANDER_ID, defaultPlan, enemyArmyFor, loadPlan, normalizePlan, setEnemyCommander } from '../src/ui/state';
+import { DEFAULT_COMMANDER_ID, defaultPlan, enemyArmyFor, loadPlan, normalizePlan, normalizeTraits, setEnemyCommander } from '../src/ui/state';
 
 describe('敵の部隊に付ける武将', () => {
   it('武将を付けていなければ、敵はプリセットのまま（プリセットの武将で動く）', () => {
@@ -82,5 +82,35 @@ describe('保存した作戦の読み込み', () => {
     expect(loadPlan().army.units).toEqual([
       { id: 'u1', type: 'spear', pos: { x: 2, y: 1 }, path: [], reaction: 'advance', commanderId: DEFAULT_COMMANDER_ID },
     ]);
+  });
+
+  it('部隊の個性を保存して読み込める。個性のない部隊は個性を持たない（すべて既定の段階）', () => {
+    const saved = defaultPlan();
+    saved.army.units[0].traits = { caution: 'high', insight: 'foresee' };
+    saved.army.units[1].traits = { insight: 'watch' };
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units[0].traits).toEqual({ caution: 'high', insight: 'foresee' });
+    expect(units[1].traits).toEqual({ insight: 'watch' });
+    expect(units.slice(2).every((unit) => !('traits' in unit))).toBe(true);
+  });
+
+  it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {
+    const saved = defaultPlan();
+    saved.army.units[0].traits = { caution: 'extreme', insight: 'watch', bravery: 'high' } as never;
+    saved.army.units[1].traits = { caution: 3 } as never;
+    saved.army.units[2].traits = 'high' as never;
+    saved.army.units[3].traits = ['high'] as never;
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units[0].traits).toEqual({ insight: 'watch' });
+    expect(units.slice(1, 4).every((unit) => !('traits' in unit))).toBe(true);
+  });
+
+  it('個性のそろえ方は、継承したプロパティを見ない', () => {
+    const inherited = Object.create({ caution: 'high' }) as object;
+    expect(normalizeTraits(inherited)).toBeUndefined();
+    expect(normalizeTraits({ toString: 'high' })).toBeUndefined();
+    expect(normalizeTraits(null)).toBeUndefined();
   });
 });
