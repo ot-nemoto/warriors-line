@@ -303,6 +303,17 @@ table.score tr.e td:first-child {
   align-items: center;
   gap: 4px 6px;
 }
+.trait-control .trait-applies {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 600;
+}
+.trait-control.is-inactive label,
+.trait-control.is-inactive select,
+.trait-control.is-inactive .trait-description,
+.enemy-traits .is-inactive {
+  opacity: 0.55;
+}
 .trait-control .trait-description {
   flex-basis: 100%;
   margin: 0;

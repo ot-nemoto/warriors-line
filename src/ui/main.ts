@@ -331,18 +331,36 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 部隊の個性の段階（指定がなければ既定の段階） */
   const traitLevelOf = <T extends TraitId>(unit: UnitSetup, id: T): TraitLevel<T> => resolveTraits(unit.traits)[id];
 
-  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明を添える */
+  /** 個性 id が効く武将の名前 */
+  const traitUserNames = (id: TraitId) => Object.values(COMMANDERS).filter((commander) => commander.traits?.includes(id)).map((commander) => commander.name);
+  /** 部隊の武将に、個性 id が効くか */
+  const traitApplies = (unit: UnitSetup, id: TraitId) => commanderOf(unit)?.traits?.includes(id) ?? false;
+
+  /** 選んだ部隊の武将に、個性が効くかどうかの注記。効かない部隊だけなら、選択欄を薄くする */
+  function traitApplicability(units: UnitSetup[], id: TraitId): { inactive: boolean; note: string } {
+    const names = traitUserNames(id);
+    if (!names.length) return { inactive: true, note: '今はどの武将にも効きません。' };
+    const users = `効く武将：${names.join('・')}`;
+    const applying = units.filter((unit) => traitApplies(unit, id)).length;
+    if (applying === units.length) return { inactive: false, note: `${users}。` };
+    if (applying === 0) return { inactive: true, note: `${units.length > 1 ? '選んだ部隊の武将' : 'この武将'}には効きません（${users}）。` };
+    return { inactive: false, note: `選んだ部隊のうち、${names.join('・')}の部隊にだけ効きます。` };
+  }
+
+  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効く武将を添える */
   function traitControls(units: UnitSetup[]): string {
     return `<fieldset class="trait-controls">
       <legend>個性</legend>
       ${TRAIT_IDS.map((id) => {
         const trait = TRAITS[id];
         const current = sharedValue(units, (unit) => traitLevelOf(unit, id));
-        return `<div class="trait-control">
+        const { inactive, note } = traitApplicability(units, id);
+        return `<div class="trait-control${inactive ? ' is-inactive' : ''}">
           <label for="unit-trait-${id}">${esc(trait.name)}</label>
           <select id="unit-trait-${id}" data-trait="${id}">
             ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}`]), current)}
           </select>
+          <p class="small trait-applies">${esc(note)}</p>
           <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
         </div>`;
       }).join('')}
@@ -353,7 +371,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   function enemyTraits(unit: UnitSetup): string {
     return `<dl class="enemy-traits"><dt>個性</dt>${TRAIT_IDS.map((id) => {
       const level = traitLevelInfo(id, traitLevelOf(unit, id));
-      return `<dd title="${esc(level.description)}">${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong></dd>`;
+      const applies = traitApplies(unit, id);
+      return `<dd title="${esc(level.description)}"${applies ? '' : ' class="is-inactive"'}>${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong>${applies ? '' : '（この武将には効かない）'}</dd>`;
     }).join('')}</dl>`;
   }
 

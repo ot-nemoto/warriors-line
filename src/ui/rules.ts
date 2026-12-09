@@ -1,5 +1,6 @@
 import { makeConfig, type GameConfig } from '../core/config';
 import { TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels } from '../core/traits';
+import { COMMANDERS } from '../data/commanders';
 import './rules.css';
 
 const NUMBER = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 2 });
@@ -7,7 +8,8 @@ const fmt = (value: number) => NUMBER.format(value);
 const CAUTION_LEVELS = traitLevels('caution');
 const TRAIT_ROWS = `<dl class="rules-traits">${TRAIT_IDS.map((id) => {
   const trait = TRAITS[id];
-  return `<dt>${trait.name}</dt><dd>${trait.description}<ul>${traitLevels(id).map((level) =>
+  const users = Object.values(COMMANDERS).filter((commander) => commander.traits?.includes(id)).map((commander) => commander.name);
+  return `<dt>${trait.name}</dt><dd>${trait.description}効く武将：${users.length ? users.join('・') : 'なし'}。<ul>${traitLevels(id).map((level) =>
     `<li><strong>${traitLevelInfo(id, level).name}</strong>${level === trait.defaultLevel ? '（既定）' : ''}：${traitLevelInfo(id, level).description}</li>`).join('')}</ul></dd>`;
 }).join('')}</dl>`;
 

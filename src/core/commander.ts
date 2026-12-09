@@ -1,5 +1,5 @@
 import { dist } from './geometry';
-import type { Traits } from './traits';
+import type { TraitId, Traits } from './traits';
 import type { Reaction, Side, UnitType, Vec } from './types';
 
 /** 武将が見る部隊の様子（読み取り専用） */
@@ -67,6 +67,11 @@ export interface Commander {
   id: string;
   name: string;
   description: string;
+  /**
+   * この武将の動きに効く個性（画面で、効く・効かないを示すため）。
+   * 慎重さは「引く」の反応を出す武将で、読みはそれを使う武将で効く。宣言しない個性は、付けても動きが変わらない
+   */
+  traits?: readonly TraitId[];
   decide(view: BattlefieldView): UnitOrder | undefined;
 }
 

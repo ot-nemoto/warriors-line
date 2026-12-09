@@ -6,6 +6,8 @@ import {
   resolveTraits,
   runBattle,
   Simulation,
+  TRAIT_IDS,
+  traitLevels,
   validateArmy,
   type BattleSetup,
   type Commander,
@@ -13,7 +15,8 @@ import {
   type UnitView,
 } from '../src/core';
 import { COMMANDERS, WAITER_PATIENCE } from '../src/data/commanders';
-import { getPreset, mirrorArmy } from '../src/data/presets';
+import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
+import { defaultPlan } from '../src/ui/state';
 import { soloArmy } from './helpers';
 
 const unitOf = (sim: Simulation, id: string) => sim.frames.at(-1)!.units.find((u) => u.id === id);
@@ -437,4 +440,21 @@ describe('武将', () => {
       expect(a.events.some((ev) => ev.kind === 'order')).toBe(true);
     }
   });
+});
+
+describe('武将が宣言する、効く個性', () => {
+  // 初期配置の全部隊をその武将にし、個性の段階だけを変えて、敵プリセットごとに戦わせる
+  const outcomes = (commanderId: string, traitId: (typeof TRAIT_IDS)[number]) =>
+    traitLevels(traitId).map((level) => JSON.stringify(PRESETS.map((preset) => {
+      const units = defaultPlan().army.units.map((unit) => ({ ...unit, commanderId, traits: { [traitId]: level } }));
+      return runBattle({ player: { units }, enemy: preset.army }, makeConfig(), COMMANDERS).events;
+    })));
+
+  it.each(Object.keys(COMMANDERS).flatMap((commanderId) => TRAIT_IDS.map((traitId) => [commanderId, traitId] as const)))(
+    '%s に %s を付けたとき、宣言どおりに動きが変わる（宣言しない個性では変わらない）',
+    (commanderId, traitId) => {
+      const declared = COMMANDERS[commanderId].traits?.includes(traitId) ?? false;
+      expect(new Set(outcomes(commanderId, traitId)).size > 1).toBe(declared);
+    },
+  );
 });

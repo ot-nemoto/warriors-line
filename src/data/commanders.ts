@@ -78,6 +78,7 @@ const raider: Commander = {
   id: 'raider',
   name: '本陣狙い型',
   description: '戦場の左右の端のうち敵の少ない側を進み、横から敵の本陣を目指す。本陣の近くまでは、敵を見つけると引いて戦いを避ける。個性「読み」があると、通り道の先をふさぐ敵を見て、待ったり反対の端へ移ったりする。',
+  traits: ['caution', 'insight'],
   decide(view) {
     const { self, enemyGoal, fieldSize } = view;
     // 本陣の手前（自軍の側）で、端から本陣へ曲がる地点
