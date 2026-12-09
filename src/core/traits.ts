@@ -33,6 +33,16 @@ export const TRAITS = Object.freeze({
     },
     defaultLevel: 'normal',
   }),
+  insight: defineTrait({
+    name: '読み',
+    description: '通り道の先をふさぐ敵を見て、動き方を変えるか（今は本陣狙い型で使う）。',
+    levels: {
+      none: { name: 'なし', description: '型の決まりどおりに進む。前の敵を見つけたら引き、見失ったらまた通り道へ戻る。' },
+      watch: { name: '様子を見る', description: '通り道の先の近くに敵がいる間は、その場で待つ。' },
+      foresee: { name: '先を読む', description: '通り道の先をふさぐ敵が交戦しておらず、反対の端のほうが敵が少なければ、反対の端へ移る。そうでなければ、その場で待つ。' },
+    },
+    defaultLevel: 'none',
+  }),
 });
 
 export type TraitId = keyof typeof TRAITS;

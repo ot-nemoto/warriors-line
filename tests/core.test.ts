@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeConfig, runBattle, Simulation, type ArmySetup, type BattleSetup, type UnitSetup, type UnitType } from '../src/core';
+import { makeConfig, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -1137,6 +1137,11 @@ function randomArmy(random: () => number): ArmySetup {
       y: Math.round(random() * 640) / 64,
     }));
     const commanderId = pick(commanders);
+    // 個性も選ぶ（指定しない場合を含む）。個性があっても両軍が対称に動くことを確かめるため
+    const traits = Object.fromEntries(TRAIT_IDS.flatMap((id) => {
+      const level = pick([undefined, ...traitLevels(id)]);
+      return level === undefined ? [] : [[id, level]];
+    }));
     units.push({
       id: `u${units.length}`,
       type: pick(types),
@@ -1144,6 +1149,7 @@ function randomArmy(random: () => number): ArmySetup {
       path: [...path, { x: 5, y: 0 }],
       reaction: pick(reactions),
       ...(commanderId && { commanderId }),
+      ...(Object.keys(traits).length > 0 && { traits }),
     });
   }
   return { units };
