@@ -1,5 +1,6 @@
 /** 段階2：団子検証。団子型と標準型・分散型を攻守（プレイヤー側／敵側）両方で、両ダメージ方式で戦わせる */
 import { makeConfig, runBattle, type DamageMode } from '../src/core';
+import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 
 const reasonJa = { goal: '本陣到達', annihilation: '全滅', timeout: '時間切れ' } as const;
@@ -7,7 +8,7 @@ const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 function match(pid: string, eid: string, mode: DamageMode) {
   const cfg = makeConfig({ damageMode: mode });
-  const r = runBattle({ player: mirrorArmy(getPreset(pid).army), enemy: getPreset(eid).army }, cfg);
+  const r = runBattle({ player: mirrorArmy(getPreset(pid).army), enemy: getPreset(eid).army }, cfg, COMMANDERS);
   const pn = getPreset(pid).name, en = getPreset(eid).name;
   const w = r.winner === 'draw' ? '引き分け' : r.winner === 'player' ? pn : en;
   return { pn, en, w, reason: reasonJa[r.reason], time: r.time.toFixed(2), rp: fmt(r.remaining.player), re: fmt(r.remaining.enemy), sp: r.survivors.player, se: r.survivors.enemy };
@@ -28,15 +29,11 @@ for (const mode of ['all', 'single'] as DamageMode[]) {
   }
 }
 
-// ---- 補助実験：団子型の配置を左右にずらす（矢印の終点は本陣中心のまま）----
+// ---- 補助実験：団子型の配置を左右にずらす（武将はプリセットのまま）----
 // 交戦位置の違いが複数接敵やダメージ方式にどう影響するかを比べる。
 import type { ArmySetup } from '../src/core';
 const shift = (a: ArmySetup, dx: number): ArmySetup => ({
-  units: a.units.map((u) => ({
-    ...u,
-    pos: { x: u.pos.x + dx, y: u.pos.y },
-    path: u.path.map((point, i) => i === u.path.length - 1 ? point : { x: point.x + dx, y: point.y }),
-  })),
+  units: a.units.map((u) => ({ ...u, pos: { x: u.pos.x + dx, y: u.pos.y } })),
 });
 const multiContactSteps = (r: ReturnType<typeof runBattle>) =>
   r.frames.filter((f) => f.units.some((u) => f.units.filter((o) => o.side !== u.side && Math.hypot(o.x - u.x, o.y - u.y) <= 1 + 1e-6).length > 1)).length;
@@ -53,7 +50,7 @@ for (const other of ['standard', 'spread']) {
         const d = shift(getPreset('dango').army, dx);
         const o = getPreset(other).army;
         const setup = dangoSide === 'player' ? { player: mirrorArmy(d), enemy: o } : { player: mirrorArmy(o), enemy: d };
-        const r = runBattle(setup, makeConfig({ damageMode: mode }));
+        const r = runBattle(setup, makeConfig({ damageMode: mode }), COMMANDERS);
         const dw = r.winner === 'draw' ? '引き分け' : r.winner === dangoSide ? '団子型' : getPreset(other).name;
         const ds = dangoSide, os = dangoSide === 'player' ? 'enemy' : 'player';
         cells.push(`**${dw}** (${reasonJa[r.reason]}, ${r.time.toFixed(2)}, ${fmt(r.remaining[ds])}/${fmt(r.remaining[os])})`);

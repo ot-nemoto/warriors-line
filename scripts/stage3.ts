@@ -1,7 +1,7 @@
 /**
  * 段階3：武将の組み合わせで勝敗が変わるかを調べる。
  * 配置と兵種はすべて標準型にそろえ、各部隊に割り当てる武将だけを変える。
- * 1. 武将の割り当てごとに、敵プリセット（経路で動く）と戦わせる
+ * 1. 武将の割り当てごとに、敵プリセット（プリセットの武将で動く）と戦わせる
  * 2. 武将の割り当てどうしを総当たりで戦わせる（両軍とも標準型の配置）
  */
 import { makeConfig, runBattle, type ArmySetup, type BattleSetup, type UnitSetup } from '../src/core';
@@ -33,7 +33,7 @@ const PLANS: Plan[] = [
 /** 標準型の配置に武将を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する） */
 function army(plan: Plan, side: 'player' | 'enemy'): ArmySetup {
   const base = getPreset('standard').army;
-  const units = base.units.map((u) => ({ ...u, path: [], commanderId: plan.assign(u) }));
+  const units = base.units.map((u) => ({ ...u, commanderId: plan.assign(u) }));
   return side === 'enemy' ? { units } : mirrorArmy({ units });
 }
 
@@ -42,7 +42,7 @@ function run(setup: BattleSetup) {
 }
 
 console.log('### 1. 武将の割り当て（プレイヤー側）と敵プリセットの対戦\n');
-console.log('配置・兵種はプレイヤー側も標準型。敵プリセットは経路で動く（武将なし）。\n');
+console.log('配置・兵種はプレイヤー側も標準型。敵プリセットは、プリセットに決めた武将で動く（標準型は「突撃＋本陣前は守将」と同じ割り当て）。\n');
 console.log('| 武将の割り当て | 敵プリセット | 勝者 | 終了理由 | 時間(秒) | 残兵 P | 残兵 E | 残部隊 P/E |');
 console.log('|---|---|---|---|---|---|---|---|');
 for (const plan of PLANS) {
