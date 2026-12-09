@@ -35,71 +35,6 @@ canvas {
   display: block;
   max-width: 100%;
 }
-.route-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  min-height: 36px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border: 1px solid #d4dfe5;
-  border-radius: 6px;
-  background: #fff;
-  font-size: 13px;
-}
-.route-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.route-actions[hidden] {
-  display: none;
-}
-.route-timing {
-  flex: 1 0 100%;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-.route-timing label {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-.route-segment {
-  flex: 1 0 100%;
-  color: #303844;
-  overflow-wrap: anywhere;
-}
-.route-timing input {
-  width: 5em;
-}
-.route-timing input[type="text"] {
-  width: 10em;
-}
-.route-timing select {
-  max-width: 100%;
-}
-.march-plan {
-  padding: 6px 0;
-  font-size: 13px;
-}
-.march-plan ul {
-  margin: 8px 0 0;
-  padding-left: 18px;
-}
-.march-plan li + li {
-  margin-top: 5px;
-}
-.march-waits {
-  margin: 4px 0;
-  padding-left: 20px;
-  font-size: 13px;
-}
 .history-filters {
   display: flex;
   gap: 8px 12px;
@@ -142,20 +77,6 @@ canvas {
 .history-detail {
   display: block;
   margin-top: 2px;
-}
-.route-actions button {
-  min-height: 36px;
-  border: 1px solid #ccd6dd;
-  border-radius: 4px;
-  background: #f7f9fa;
-}
-.route-actions button.primary {
-  background: #2f6fd6;
-  border-color: #2f6fd6;
-}
-.route-actions button.route-delete {
-  color: #972e3d;
-  background: #fff;
 }
 .panel {
   width: 420px;
@@ -228,43 +149,6 @@ canvas {
   gap: 5px;
   margin: 8px 0;
   font-size: 13px;
-}
-
-.enemy-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 12px 0 0;
-  font-size: 13px;
-}
-.enemy-facts div {
-  display: flex;
-  gap: 5px;
-}
-.enemy-facts dt {
-  color: #555;
-}
-.enemy-facts dd {
-  margin: 0;
-  font-weight: bold;
-}
-.enemy-route {
-  display: grid;
-  gap: 6px;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.enemy-route li {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 12px;
-  padding: 5px 8px;
-  border-left: 3px solid #942b53;
-  background: #fbf1f5;
-}
-.enemy-route span {
-  font-size: 12px;
 }
 .unit-grid .swatch {
   flex: 0 0 7px;
@@ -395,10 +279,9 @@ table.score tr.e td:first-child {
   flex-basis: 100%;
   margin: 0;
 }
-.commander-note {
-  margin: 0;
-}
-.notices {
-  color: #5a4a00;
-  font-size: 13px;
+
+.unit-grid-mark {
+  margin-left: auto;
+  font-size: 0.75em;
+  opacity: 0.8;
 }

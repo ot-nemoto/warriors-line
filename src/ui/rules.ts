@@ -81,8 +81,8 @@ export function showRules(root: HTMLElement, cfg: GameConfig, playbackRate: numb
         <tbody>
           <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。移動の向きを変えるときは90度に${fmt((Math.PI / 2) / cfg.moveTurnSpeed)}秒で、その場で回り終えてから進む（1ステップで回り切れるゆるい曲がりは止まらない）。</td></tr>
           <tr><th scope="row">索敵と接敵</th><td>敵を中心間${cfg.sightRadius}マスで索敵。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
-          <tr><th scope="row">進軍の時機</th><td>開戦からの時刻、味方の最初の接敵、味方の指定頂点への到着を、出発や次の区間の合図にできる。先に起きた接敵や到着も有効。途中の頂点では到着後の待機時間も設定でき、合図と待機時間の両方を満たしてから進む。合図の代替時刻は開戦から数える。待機中の敵感知には部隊ごとの指示に従う。</td></tr>
-          <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は対戦設定で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。進む部隊は敵を追って援護し、止まる部隊はその場を守り、引く部隊は敵から離れる。進軍可能な未完了の矢印は、狼煙より優先する。</td></tr>
+          <tr><th scope="row">武将</th><td>部隊は、付けた武将の判断で自動で動く（経路や反応は指示しない）。武将は${fmt(cfg.commanderDecisionInterval)}秒ごとと、接敵・撃破が起きたときに、進む先と敵への反応を決める。どう判断するかは武将の型で決まっている。</td></tr>
+          <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は対戦設定で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。感知した敵へどう動くか（追って援護する・その場を守る・離れる）は、武将が決める。</td></tr>
           <tr><th scope="row">味方の間隔</th><td>戦闘中は中心間${cfg.allyCollisionDistance}マス。味方2部隊の間を直進するには、その中心間が${fmt(cfg.allyCollisionDistance * 2)}マス以上必要。</td></tr>
           <tr><th scope="row">ダメージ</th><td>接敵した相手1部隊につき毎秒${cfg.baseDamagePerSec}が基準。兵種で有利なら${cfg.advantageMultiplier}倍、不利ならその逆数。旋回完了後、「接敵中の全員へ」では接敵中の各相手にダメージを与える。「1部隊だけへ」では旋回先の相手に与える。角度の倍率は現在100%。</td></tr>
           <tr><th scope="row">等倍再生</th><td>実時間1秒あたり、戦闘時間${fmt(playbackRate)}秒。</td></tr>
