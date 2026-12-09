@@ -14,7 +14,7 @@ import { AIM_SCORE, AIM_PRIORITY, chooseAim, MATCHUP_REACH, PROTECT_RANGE, SUPPO
 /**
  * 狙い「相性の良い敵を攻める」（個性「相性」）：距離から「ずらす幅 × 相性」を引いた見かけの距離が一番近い敵が、
  * 兵種の相性で有利な敵なら、その敵へまっすぐ向かう（有利な敵は近く、不利な敵は遠くに見る。同じなら先に並んでいる敵）。
- * 一番近く見える敵が有利でなければ選べず、本陣へ向かう（途中で出会った敵とは戦う）。相性を見ない段階と、敵がいないときも選べない
+ * 一番近く見える敵が有利でなければ選べず、本陣へ向かう（途中で道をふさぐ敵とは戦う）。相性を見ない段階と、敵がいないときも選べない
  */
 function strikeFavoured(view: BattlefieldView): AimCandidate | undefined {
   const reach = MATCHUP_REACH[view.traits.matchup];
@@ -111,38 +111,44 @@ const PUSH_DETOUR_REACHED = 0.05;
  * 個性「戦い方」が「押し通す」部隊の、狙い「敵の本陣を目指す」での向かい方：敵の本陣へ向かい、道をふさぐ敵とだけ戦う（反応「通り抜ける」）。
  * 横や後ろの敵には向かわない（本陣へ向かうほうが早いのに、寄り道しないため。#101）。
  * 個性「読み」があれば、読みの範囲の敵で本陣へのまっすぐの道がふさがれていないかを見る（避ける部隊と同じ routeBlocked）。
- * ふさがれていれば、一番手前のふさぐ敵の高さで横にずらした経由点を通る道のうち、ふさがれていない一番短い道を選ぶ
- * （まっすぐの道より PUSH_DETOUR_MAX_EXTRA を超えて長い道は選ばない）。
- * 一度選んだ経由点は、ふさがれない限り、通り過ぎるまで変えない。空いた道がなければ、まっすぐ押し通す
+ * - 敵の本陣の周り（中心から索敵範囲以内）の敵は、どこから入っても避けられないので、道をふさぐ敵に数えない
+ * - まっすぐの道が空いていれば、まっすぐ向かう（選んでいた経由点があっても）
+ * - ふさがれていれば、選んでいた経由点が、まだ先にあり、ふさがれていなければ、そのまま進む
+ * - そうでなければ、手前のふさぐ敵から順に、その高さで横にずらした経由点を通る道のうち、ふさがれていない一番短い道を探す
+ *   （まっすぐの道より PUSH_DETOUR_MAX_EXTRA を超えて長い道は選ばない）。どの敵の高さでも見つからなければ、まっすぐ押し通す
  */
 function rushGoal(view: BattlefieldView): AimCandidate['order'] {
   const { self, enemyGoal } = view;
   const direct: AimCandidate['order'] = { intent: { kind: 'goal' }, path: [enemyGoal], reaction: 'pass' };
-  if (view.insightRange <= 0 || !routeBlocked(view, [enemyGoal])) return direct;
+  if (view.insightRange <= 0) return direct;
+  const avoidable: BattlefieldView = { ...view, enemies: view.enemies.filter((enemy) => dist(enemy.pos, enemyGoal) > view.sightRadius) };
+  if (!routeBlocked(avoidable, [enemyGoal])) return direct;
   const forward = Math.sign(enemyGoal.y - self.pos.y) || 1;
+  const ahead = (point: Vec) => (point.y - self.pos.y) * forward > PUSH_DETOUR_REACHED;
   const detour = (point: Vec): AimCandidate['order'] => ({ intent: { kind: 'move', point }, path: [point, enemyGoal], reaction: 'pass' });
-  // 選んでいた経由点が、まだ先にあり、ふさがれていなければ、そのまま進む
   const current = view.currentIntent;
-  if (current?.kind === 'move' && view.currentAim === 'raid' && (current.point.y - self.pos.y) * forward > PUSH_DETOUR_REACHED &&
-    !routeBlocked(view, [current.point, enemyGoal])) return detour(current.point);
-  // 一番手前のふさぐ敵の高さで、横にずらした経由点を探す
-  const seen = view.enemies.filter((enemy) => dist(self.pos, enemy.pos) <= view.insightRange);
-  let nearest: UnitView | undefined;
-  for (const enemy of seen) {
-    const { distance, t } = segmentDistance(enemy.pos, self.pos, enemyGoal);
-    if (distance > view.sightRadius || t <= 0) continue;
-    if (!nearest || dist(self.pos, enemy.pos) < dist(self.pos, nearest.pos)) nearest = enemy;
+  if (current?.kind === 'move' && view.currentAim === 'raid' && ahead(current.point) && !routeBlocked(avoidable, [current.point, enemyGoal])) {
+    return detour(current.point);
   }
-  if (!nearest || (nearest.pos.y - self.pos.y) * forward <= PUSH_DETOUR_REACHED) return direct;
-  let best: { point: Vec; length: number } | undefined;
-  for (const x of PUSH_DETOUR_XS) {
-    const point = { x, y: nearest.pos.y };
-    if (routeBlocked(view, [point, enemyGoal])) continue;
-    const length = dist(self.pos, point) + dist(point, enemyGoal);
-    if (length > dist(self.pos, enemyGoal) + PUSH_DETOUR_MAX_EXTRA) continue;
-    if (!best || length < best.length - EPS) best = { point, length };
+  const blockers = avoidable.enemies
+    .filter((enemy) => {
+      if (dist(self.pos, enemy.pos) > view.insightRange || !ahead(enemy.pos)) return false;
+      const { distance, t } = segmentDistance(enemy.pos, self.pos, enemyGoal);
+      return distance <= view.sightRadius && t > 0;
+    })
+    .sort((a, b) => dist(self.pos, a.pos) - dist(self.pos, b.pos));
+  const limit = dist(self.pos, enemyGoal) + PUSH_DETOUR_MAX_EXTRA;
+  for (const blocker of blockers) {
+    let best: { point: Vec; length: number } | undefined;
+    for (const x of PUSH_DETOUR_XS) {
+      const point = { x, y: blocker.pos.y };
+      const length = dist(self.pos, point) + dist(point, enemyGoal);
+      if (length > limit || routeBlocked(avoidable, [point, enemyGoal])) continue;
+      if (!best || length < best.length - EPS) best = { point, length };
+    }
+    if (best) return detour(best.point);
   }
-  return best ? detour(best.point) : direct;
+  return direct;
 }
 
 /** 個性「待ち」の部隊が動き出す、敵との中心間の距離 */

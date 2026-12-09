@@ -31,7 +31,7 @@ const AVOID: TraitSetup = { stance: 'avoid' };
 const POST: TraitSetup = { post: 'base' };
 
 describe('武将', () => {
-  it('個性のない部隊は、敵がいても、敵の本陣へまっすぐ向かう（道をふさがない敵には向かわない）', () => {
+  it('個性のない部隊は、敵がいても、敵の本陣へまっすぐ向かい、反応は「通り抜ける」（振る舞いは core.test の「反応「通り抜ける」」で確かめる）', () => {
     const setup: BattleSetup = {
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 2, y: 2 }, commanderId: G }]),
       enemy: soloArmy([
@@ -273,12 +273,33 @@ describe('武将', () => {
       expect(decide('r5', [enemyAt('E:b', 5, 6)])).toEqual(direct);
     });
 
-    it('選んだ経由点は、ふさがれない限り、通り過ぎるまで変えない。通り過ぎたら、本陣へまっすぐ向かう', () => {
+    it('選んだ経由点は、ふさがれない限り、通り過ぎるまで変えない。通り過ぎたら、経由点へ戻らない', () => {
+      // 今選び直すなら (4.5, 6.5) が一番短いが、前に選んだ (3.5, 6.5) がふさがれていないので、そのまま進む
+      const before = { intent: via(3.5, 6.5).intent as OrderIntent, aim: 'raid' };
+      expect(decide('r5', [blocker])).toEqual(via(4.5, 6.5));
+      expect(decide('r5', [blocker], self, before)).toEqual(via(3.5, 6.5));
+      // 経由点 (4.5, 6.5) の高さを過ぎた位置で、まっすぐの道はまだ左前の敵にふさがれている。
+      // 経由点を通る道はふさがれていないが、通り過ぎたので戻らない（ここでは、ほかに空いた道がないので、まっすぐ押し通す）
+      const passed: UnitView = { ...self, pos: { x: 3, y: 7 } };
       const current = { intent: via(4.5, 6.5).intent as OrderIntent, aim: 'raid' };
-      // 敵が少し動いて、今なら別の経由点のほうが短くても、選んだ経由点を進む
-      expect(decide('r5', [enemyAt('E:b', 6.4, 6.5)], self, current)).toEqual(via(4.5, 6.5));
-      // 経由点の高さを過ぎたら、まっすぐ向かう
-      expect(decide('r5', [blocker], { ...self, pos: { x: 4.5, y: 6.6 } }, current)).toEqual(direct);
+      expect(decide('r5', [enemyAt('E:l', 2.6, 8.6)], passed, current)).toEqual(direct);
+    });
+
+    it('まっすぐの道が空いたら、選んでいた経由点があっても、まっすぐ向かう', () => {
+      const current = { intent: via(4.5, 6.5).intent as OrderIntent, aim: 'raid' };
+      expect(decide('r5', [], self, current)).toEqual(direct);
+    });
+
+    it('敵の本陣の周りの敵（どこから入っても避けられない敵）は、道をふさぐ敵に数えない', () => {
+      for (const guard of [enemyAt('E:g', 5, 9), enemyAt('E:g', 4, 9.5)]) {
+        expect(decide('r5', [guard])).toEqual(direct);
+        expect(decide('r5', [blocker, guard])).toEqual(via(4.5, 6.5));
+      }
+    });
+
+    it('一番手前のふさぐ敵の高さで回り道が見つからなければ、その先のふさぐ敵の高さで探す', () => {
+      // すぐ横（道から 1.4 マス）の敵の高さでは、横へずれると大きく遠回りになる
+      expect(decide('r3', [blocker, enemyAt('E:s', 6.4, 2.04)])).toEqual(via(4.5, 6.5));
     });
   });
 
