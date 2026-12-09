@@ -480,6 +480,10 @@ export class Simulation {
       }
     }
 
+    // 引く部隊は、索敵で見つけた敵が索敵範囲の外へ出ても、索敵範囲の中にほかの敵がおらず、まだ下がれるなら、
+    // 索敵範囲＋余裕の距離までは引き続ける（境目で見つける・見失うを繰り返し、そのたびに反転しないため。#77）
+    if (!target && previous && this.keepsRetreating(u, previous, sight)) target = previous;
+
     let fromRipple = false;
     if (checkRipples && !target && u.warnings.size > 0 && !this.nextPathPoint(u, t)) {
       if (u.targetFromRipple && previous?.alive && (u.warnings.get(previous) ?? 0) > t + EPS) {
@@ -518,6 +522,16 @@ export class Simulation {
         });
       }
     }
+  }
+
+  /** 引く部隊が、索敵範囲の外へ出た敵 target から、まだ引き続けるか */
+  private keepsRetreating(u: UnitState, target: UnitState, sight: number): boolean {
+    if (u.reaction !== 'retreat' || u.targetFromRipple || !target.alive) return false;
+    if (dist(u.pos, target.pos) > sight + this.cfg.retreatReleaseMargin) return false;
+    // 下がれないなら、とどまらずに見失う（範囲の外の敵を狙ったまま動けなくならないため）
+    const away = sub(u.pos, target.pos);
+    const distance = len(away);
+    return distance > EPS && this.allowedFraction(u, scale(away, this.cfg.speed * this.cfg.dt / distance)) > EPS;
   }
 
   private movement(u: UnitState, step: number, time: number): Vec | null {
