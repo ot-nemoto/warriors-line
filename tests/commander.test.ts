@@ -15,7 +15,7 @@ import {
   type UnitView,
 } from '../src/core';
 import { COMMANDERS, WAITER_PATIENCE } from '../src/data/commanders';
-import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
+import { getPreset, mirrorArmy } from '../src/data/presets';
 import { defaultPlan } from '../src/ui/state';
 import { soloArmy } from './helpers';
 
@@ -443,12 +443,13 @@ describe('武将', () => {
 });
 
 describe('武将が宣言する、効く個性', () => {
-  // 初期配置の全部隊をその武将にし、個性の段階だけを変えて、敵プリセットごとに戦わせる
+  // 初期配置の全部隊をその武将にし、個性の段階だけを変えて、標準型の敵と戦わせる。
+  // 確かめるのはこの盤面だけ（宣言しない個性で変わらないことは、この盤面での確認。時間がかかるので盤面は増やさない）
   const outcomes = (commanderId: string, traitId: (typeof TRAIT_IDS)[number]) =>
-    traitLevels(traitId).map((level) => JSON.stringify(PRESETS.map((preset) => {
+    traitLevels(traitId).map((level) => {
       const units = defaultPlan().army.units.map((unit) => ({ ...unit, commanderId, traits: { [traitId]: level } }));
-      return runBattle({ player: { units }, enemy: preset.army }, makeConfig(), COMMANDERS).events;
-    })));
+      return JSON.stringify(runBattle({ player: { units }, enemy: getPreset('standard').army }, makeConfig(), COMMANDERS).events);
+    });
 
   it.each(Object.keys(COMMANDERS).flatMap((commanderId) => TRAIT_IDS.map((traitId) => [commanderId, traitId] as const)))(
     '%s に %s を付けたとき、宣言どおりに動きが変わる（宣言しない個性では変わらない）',

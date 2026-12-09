@@ -6,7 +6,7 @@ import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange, validateArmyForMatch } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
-import { COMMANDERS } from '../data/commanders';
+import { commanderNamesUsingTrait, COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawBattleAlert, drawBattleRipple, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
 import { showRules } from './rules';
@@ -331,20 +331,20 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 部隊の個性の段階（指定がなければ既定の段階） */
   const traitLevelOf = <T extends TraitId>(unit: UnitSetup, id: T): TraitLevel<T> => resolveTraits(unit.traits)[id];
 
-  /** 個性 id が効く武将の名前 */
-  const traitUserNames = (id: TraitId) => Object.values(COMMANDERS).filter((commander) => commander.traits?.includes(id)).map((commander) => commander.name);
   /** 部隊の武将に、個性 id が効くか */
   const traitApplies = (unit: UnitSetup, id: TraitId) => commanderOf(unit)?.traits?.includes(id) ?? false;
 
   /** 選んだ部隊の武将に、個性が効くかどうかの注記。効かない部隊だけなら、選択欄を薄くする */
   function traitApplicability(units: UnitSetup[], id: TraitId): { inactive: boolean; note: string } {
-    const names = traitUserNames(id);
+    const names = commanderNamesUsingTrait(id);
     if (!names.length) return { inactive: true, note: '今はどの武将にも効きません。' };
     const users = `効く武将：${names.join('・')}`;
-    const applying = units.filter((unit) => traitApplies(unit, id)).length;
-    if (applying === units.length) return { inactive: false, note: `${users}。` };
-    if (applying === 0) return { inactive: true, note: `${units.length > 1 ? '選んだ部隊の武将' : 'この武将'}には効きません（${users}）。` };
-    return { inactive: false, note: `選んだ部隊のうち、${names.join('・')}の部隊にだけ効きます。` };
+    const applying = units.filter((unit) => traitApplies(unit, id));
+    if (applying.length === units.length) return { inactive: false, note: `${users}。` };
+    if (applying.length === 0) return { inactive: true, note: `${units.length > 1 ? '選んだ部隊の武将' : 'この武将'}には効きません（${users}）。` };
+    // 選んだ部隊のうち、効く武将の名前だけを並べる
+    const selectedNames = [...new Set(applying.map((unit) => commanderOf(unit)!.name))];
+    return { inactive: false, note: `選んだ部隊のうち、${selectedNames.join('・')}の部隊にだけ効きます。` };
   }
 
   /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効く武将を添える */
@@ -372,7 +372,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return `<dl class="enemy-traits"><dt>個性</dt>${TRAIT_IDS.map((id) => {
       const level = traitLevelInfo(id, traitLevelOf(unit, id));
       const applies = traitApplies(unit, id);
-      return `<dd title="${esc(level.description)}"${applies ? '' : ' class="is-inactive"'}>${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong>${applies ? '' : '（この武将には効かない）'}</dd>`;
+      return `<dd title="${esc(level.description)}"${applies ? '' : ' class="is-inactive"'}>${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong>${applies ? '' : '（この武将には効きません）'}</dd>`;
     }).join('')}</dl>`;
   }
 

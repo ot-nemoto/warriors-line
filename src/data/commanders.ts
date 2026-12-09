@@ -1,5 +1,6 @@
 import { nearestUnit, type BattlefieldView, type Commander, type UnitOrder, type UnitView } from '../core/commander';
 import { dist } from '../core/geometry';
+import type { TraitId } from '../core/traits';
 import type { Vec } from '../core/types';
 
 /** 一番近い敵へ、いなければ敵の本陣へまっすぐ向かう */
@@ -156,3 +157,8 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
   [raider.id]: raider,
   [guard.id]: guard,
 });
+
+/** 個性 id が動きに効く武将の名前（武将の一覧の順） */
+export function commanderNamesUsingTrait(id: TraitId): string[] {
+  return Object.values(COMMANDERS).filter((commander) => commander.traits?.includes(id)).map((commander) => commander.name);
+}
