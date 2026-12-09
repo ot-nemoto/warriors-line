@@ -76,11 +76,12 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
 }
 
 /**
- * 個性「守り」で足す、狙い「自軍の本陣を守る」：自軍の本陣から守る範囲以内にいて、自分のほうが本陣に近い（間に入れる）敵のうち、
- * 本陣に一番近い敵へ向かう（同じなら自分に近い敵、それも同じなら先に並んでいる敵）。
+ * 個性「守り」で足す、狙い「自軍の本陣を守る」：自軍の本陣から守る範囲以内にいる敵のうち、本陣に一番近い敵
+ * （同じなら自分に近い敵、それも同じなら先に並んでいる敵）を、自分のほうが本陣に近い（間に入れる）なら止めに行く。
  * 点数は、敵が本陣に近いほど高い（範囲の端で base、本陣の中心で decisive）ので、ほかの狙いより先に選ぶ。
- * 戻らない段階のとき、自分が交戦中のとき（戦いを離れられないため）、当てはまる敵がいないときは選べない。
- * 進む速さはどの部隊も同じなので、本陣から見て敵より後ろにいる部隊は、追っても間に合わないとみなす
+ * 戻らない段階のとき、自分が交戦中のとき（戦いを離れられないため）、範囲に敵がいないときは選べない。
+ * 本陣に一番近い敵より自分が本陣から遠いときも選ばず、型の決まりに任せる（進む速さはどの部隊も同じなので、追っても間に入れない。
+ * その外側の敵を止めに行くと、本陣の目の前の敵を放っておくことになるため。#99 のレビュー）
  */
 function protectGoal(view: BattlefieldView): AimCandidate | undefined {
   const { self, ownGoal } = view;
@@ -90,11 +91,11 @@ function protectGoal(view: BattlefieldView): AimCandidate | undefined {
   let best: { enemy: UnitView; toGoal: number; toSelf: number } | undefined;
   for (const enemy of view.enemies) {
     const toGoal = dist(enemy.pos, ownGoal);
-    if (toGoal > range || mine >= toGoal) continue;
+    if (toGoal > range) continue;
     const toSelf = dist(self.pos, enemy.pos);
     if (!best || toGoal < best.toGoal || (toGoal === best.toGoal && toSelf < best.toSelf)) best = { enemy, toGoal, toSelf };
   }
-  if (!best) return undefined;
+  if (!best || mine >= best.toGoal) return undefined;
   const score = AIM_SCORE.base + (AIM_SCORE.decisive - AIM_SCORE.base) * (1 - best.toGoal / range);
   return { aim: 'defend', score, order: { intent: { kind: 'attack', target: best.enemy.id }, path: [best.enemy.pos], reaction: 'advance' } };
 }

@@ -765,6 +765,16 @@ describe('個性「守り」', () => {
     expect(choice('charger', 'p3', [enemy('E:front', 5, 8), flank], behind)).toEqual(['strike', 'E:front']);
   });
 
+  it('本陣に一番近い敵より自分が本陣から遠ければ、その外側の敵も止めに行かず、型の決まりに任せる（本陣の目の前の敵を放っておかない）', () => {
+    // 本陣から 1.8 マスまで入った敵（自分より内側）と、本陣から 4.24 マスの回り込む敵
+    const inside = enemy('E:inside', 4, 1.5);
+    expect(choice('charger', 'p3', [front, flank, inside])).toEqual(['strike', 'E:front']);
+    // 守将型は、型の決まりどおり、内側の敵を迎え撃つ
+    const post: UnitView = { ...self, pos: { x: 5, y: 2 } };
+    expect(choice('guard', 'p3', [front, flank, inside], post)).toEqual(['defend', 'E:inside']);
+    expect(choice('guard', 'none', [front, flank, inside], post)).toEqual(['defend', 'E:inside']);
+  });
+
   it('当てはまる敵が複数なら、本陣に一番近い敵を止めに行く（並び順によらない）', () => {
     // 本陣から 4.17 マス（回り込む敵の 4.24 マスより近く、自分の 4 マスより遠い）
     const closer = enemy('E:closer', 8, 2.9);
