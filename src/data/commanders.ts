@@ -19,18 +19,21 @@ const charger: Commander = {
 
 /** 待機型が動き出す、敵との中心間の距離 */
 const WAITER_ALERT_DISTANCE = 3;
+/** 待機型が、きっかけがなくても動き出す開戦からの秒数（待機型どうしでも戦いが始まるように） */
+export const WAITER_PATIENCE = 30;
 
-/** 待機型：味方の接敵か、敵の接近まで動かない */
+/** 待機型：味方の接敵か、敵の接近まで動かない。それもないまま一定の時間がたったら動き出す */
 const waiter: Commander = {
   id: 'waiter',
   name: '待機型',
-  description: `味方のだれかが接敵するか、敵が${WAITER_ALERT_DISTANCE}マスまで近づくまでその場で待ち、そのあとは突撃型と同じに動く。`,
+  description: `味方のだれかが接敵するか、敵が${WAITER_ALERT_DISTANCE}マスまで近づくまでその場で待ち、そのあとは突撃型と同じに動く。どちらも起きなくても、開戦から${WAITER_PATIENCE}秒たったら動き出す。`,
   decide(view) {
     // 一度動き出したら、きっかけ（接敵した味方や近づいた敵）が消えても待機に戻らない。
     if (view.currentIntent && view.currentIntent.kind !== 'hold') return charge(view);
     const allyContacted = view.self.contacted || view.allies.some((ally) => ally.contacted);
     const enemyNear = view.enemies.some((enemy) => dist(view.self.pos, enemy.pos) <= WAITER_ALERT_DISTANCE);
-    if (allyContacted || enemyNear) return charge(view);
+    const waitedEnough = view.time >= WAITER_PATIENCE;
+    if (allyContacted || enemyNear || waitedEnough) return charge(view);
     return { intent: { kind: 'hold' }, path: [], reaction: 'hold' };
   },
 };
