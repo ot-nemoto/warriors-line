@@ -1,5 +1,6 @@
 import { nearestUnit, type BattlefieldView, type Commander, type UnitOrder, type UnitView } from '../core/commander';
 import { dist } from '../core/geometry';
+import type { TraitId } from '../core/traits';
 import type { Vec } from '../core/types';
 
 /** 一番近い敵へ、いなければ敵の本陣へまっすぐ向かう */
@@ -78,6 +79,7 @@ const raider: Commander = {
   id: 'raider',
   name: '本陣狙い型',
   description: '戦場の左右の端のうち敵の少ない側を進み、横から敵の本陣を目指す。本陣の近くまでは、敵を見つけると引いて戦いを避ける。個性「読み」があると、通り道の先をふさぐ敵を見て、待ったり反対の端へ移ったりする。',
+  traits: ['caution', 'insight'],
   decide(view) {
     const { self, enemyGoal, fieldSize } = view;
     // 本陣の手前（自軍の側）で、端から本陣へ曲がる地点
@@ -155,3 +157,8 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
   [raider.id]: raider,
   [guard.id]: guard,
 });
+
+/** 個性 id が動きに効く武将の名前（武将の一覧の順） */
+export function commanderNamesUsingTrait(id: TraitId): string[] {
+  return Object.values(COMMANDERS).filter((commander) => commander.traits?.includes(id)).map((commander) => commander.name);
+}
