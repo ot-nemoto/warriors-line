@@ -16,9 +16,7 @@ const ALERT_COLOR = '#a64b1c';
 const COMMANDER_MARK_COLOR = '#3b3f4a';
 const SIGHT_RANGE_COLOR = '#7177a8';
 const MOVEMENT_RANGE_COLOR = '#286c69';
-const SIDE_COLOR: Record<Side, string> = { player: '#2f6fd6', enemy: '#d0413b' };
-export const MARCH_ROUTE_COLOR: Record<Side, string> = { player: SIDE_COLOR.player, enemy: '#d64b79' };
-export const ORDER_COLORS = ['#ff8c1a', '#17b6c4', '#e0479e', '#7cc242', '#8a6cff', '#f25c54', '#3aa0ff', '#c9a227', '#4fd1a5', '#b07cf0'];
+export const SIDE_COLOR: Record<Side, string> = { player: '#2f6fd6', enemy: '#d0413b' };
 
 /** 戦場座標 ⇔ 画面座標。プレイヤー（y 小）が画面下になるよう上下を反転する */
 export class View {
@@ -104,22 +102,11 @@ export function drawField(ctx: CanvasRenderingContext2D, view: View, showDeploy:
 export interface UnitDrawOpts {
   selected?: boolean;
   invalid?: boolean;
-  orderColor?: string;
   /** 割り当てた武将の印（武将名の頭文字） */
   commanderMark?: string;
 }
 
 const UNIT_BODY = { halfWidth: 0.78, rear: 0.6, shoulder: 0.42, noseHalfWidth: 0.35, front: 0.94 };
-
-/** 盤面に描かれた部隊本体をタップしたか。座標はマス単位。 */
-export function unitBodyContains(cfg: GameConfig, center: Vec, heading: number, point: Vec): boolean {
-  const size = cfg.allyCollisionDistance / 2;
-  const dx = point.x - center.x, dy = point.y - center.y;
-  const forward = (dx * Math.cos(heading) + dy * Math.sin(heading)) / size;
-  const lateral = Math.abs(dx * Math.sin(heading) - dy * Math.cos(heading)) / size;
-  const halfWidth = forward <= UNIT_BODY.shoulder ? UNIT_BODY.halfWidth : UNIT_BODY.noseHalfWidth;
-  return forward >= -UNIT_BODY.rear && forward <= UNIT_BODY.front && lateral <= halfWidth;
-}
 
 /** 部隊の向き、兵種、残り兵数と戦闘範囲 */
 export function drawUnit(
@@ -154,17 +141,6 @@ export function drawUnit(
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.restore();
-  if (opts.orderColor) {
-    // ルートの色：右上の小さな丸
-    ctx.beginPath();
-    ctx.arc(c.x + r * 0.75, c.y - r * 0.75, 6, 0, Math.PI * 2);
-    ctx.fillStyle = opts.orderColor;
-    ctx.fill();
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.lineWidth = 1;
-  }
   if (opts.commanderMark) {
     // 武将の印：左上の小さな丸に頭文字
     const x = c.x - r * 0.75;
@@ -264,60 +240,6 @@ export function drawUnitRanges(
     if (engaged) circle(view.cfg.unitDiameter / 2, '#333', [3, 3], 2);
     else circle(view.cfg.unitDiameter / 2, 'rgba(40, 50, 64, 0.26)');
   }
-  ctx.restore();
-}
-
-/** 部隊の配置位置から各経由点をたどる矢印。 */
-export function drawArrow(ctx: CanvasRenderingContext2D, view: View, start: Vec, path: Vec[], color: string, widthScale = 1): void {
-  if (path.length === 0) return;
-  const origin = view.toScreen(start);
-  const points = [origin];
-  for (const point of path) {
-    const next = view.toScreen(point);
-    const previous = points[points.length - 1];
-    const distance = Math.hypot(next.x - previous.x, next.y - previous.y);
-    if (distance >= 0.01) points.push(next);
-  }
-  if (points.length < 2) return;
-
-  const end = points[points.length - 1];
-  const previous = points[points.length - 2];
-  const dx = end.x - previous.x, dy = end.y - previous.y;
-  const length = Math.hypot(dx, dy);
-  const headDepth = Math.min(1, length / 24);
-  const stem = new Path2D();
-  stem.moveTo(origin.x, origin.y);
-  for (const point of points.slice(1, -1)) stem.lineTo(point.x, point.y);
-  // 矢じりの内側まで軸を伸ばし、両者の塗りをつなげる。
-  stem.lineTo(end.x - dx * (16 * headDepth / length), end.y - dy * (16 * headDepth / length));
-
-  const rgb = Number.parseInt(color.slice(1), 16);
-  const tint = [16, 8, 0].map((shift) => Math.round(255 * 0.83 + ((rgb >> shift) & 255) * 0.17));
-  const paint = (paintColor: string, width: number, tip: number, base: number, halfHeight: number) => {
-    ctx.strokeStyle = ctx.fillStyle = paintColor;
-    ctx.lineWidth = width * widthScale;
-    ctx.stroke(stem);
-    ctx.beginPath();
-    ctx.arc(origin.x, origin.y, ctx.lineWidth / 2, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.save();
-    ctx.translate(end.x, end.y);
-    ctx.rotate(Math.atan2(dy, dx));
-    ctx.scale(headDepth, widthScale);
-    ctx.beginPath();
-    ctx.moveTo(tip, 0);
-    ctx.lineTo(base, -halfHeight);
-    ctx.lineTo(base, halfHeight);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  };
-
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'butt';
-  paint(color, 11, 0, -20, 11);
-  paint(`rgb(${tint.join(', ')})`, 7, -4, -18, 7.6);
   ctx.restore();
 }
 

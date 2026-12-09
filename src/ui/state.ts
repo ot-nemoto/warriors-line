@@ -3,7 +3,7 @@ import type { ArmySetup, Reaction, UnitSetup, UnitType, Vec } from '../core/type
 import { COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 
-/** プレイヤーの編制・配置・指示と、対戦設定 */
+/** プレイヤーの編制・配置・武将と、対戦設定 */
 export interface PlayerPlan {
   army: ArmySetup;
   presetId: string;
@@ -49,19 +49,18 @@ const STORAGE_KEY = 'battle-formation:plan:v2';
 const LEGACY_STORAGE_KEY = 'battle-formation:plan:v1';
 
 const FIELD_LINE_STORAGE_KEY = 'battle-formation:field-lines';
-export const FIELD_LINE_KEYS = ['sight', 'movement', 'combat', 'route', 'enemyRoute', 'ripple'] as const;
+export const FIELD_LINE_KEYS = ['sight', 'movement', 'combat', 'ripple'] as const;
 export type FieldLineVisibility = Record<(typeof FIELD_LINE_KEYS)[number], boolean>;
 
 export function loadFieldLines(): FieldLineVisibility {
-  const visibility: FieldLineVisibility = { sight: true, movement: true, combat: true, route: true, enemyRoute: true, ripple: true };
+  const visibility: FieldLineVisibility = { sight: true, movement: true, combat: true, ripple: true };
   try {
+    // 前の版の矢印の表示設定（route・enemyRoute）は読まない
     const saved = JSON.parse(localStorage.getItem(FIELD_LINE_STORAGE_KEY) ?? 'null') as Partial<FieldLineVisibility> | null;
     for (const key of FIELD_LINE_KEYS) {
       const value = saved?.[key];
       if (typeof value === 'boolean') visibility[key] = value;
     }
-    // 敵の設定が増える前のデータでは、従来の矢印の表示設定を引き継ぐ。
-    if (typeof saved?.enemyRoute !== 'boolean') visibility.enemyRoute = visibility.route;
   } catch {
     /* 保存値を読めない場合は全線を表示する */
   }
@@ -84,7 +83,10 @@ export function configFor(plan: PlayerPlan): GameConfig {
   return makeConfig({ damageMode: plan.damageMode, battleRippleRadius });
 }
 
-/** 初期状態：槍4・騎馬3・弓3 を2列に並べる（矢印なし・反応「進む」） */
+/** 武将の決まっていない部隊に付ける武将 */
+export const DEFAULT_COMMANDER_ID = 'charger';
+
+/** 初期状態：槍4・騎馬3・弓3 を2列に並べ、全部隊を突撃型にする */
 export function defaultPlan(): PlayerPlan {
   const types: UnitType[] = ['spear', 'spear', 'spear', 'spear', 'cavalry', 'cavalry', 'cavalry', 'archer', 'archer', 'archer'];
   const units: UnitSetup[] = types.map((type, i) => ({
@@ -93,42 +95,28 @@ export function defaultPlan(): PlayerPlan {
     pos: i < 5 ? { x: 1 + i * 2, y: 2.5 } : { x: 1 + (i - 5) * 2, y: 1 },
     path: [],
     reaction: 'advance',
+    commanderId: DEFAULT_COMMANDER_ID,
   }));
   return { army: { units }, presetId: PRESETS[0].id, damageMode: 'all' };
 }
 
+/** 最初の版（v1）の保存データ：部隊の配置と兵種だけを引き継ぐ（経路と反応は、武将が決めるので使わない） */
 function migratePlan(plan: LegacyPlan): PlayerPlan {
-  const orders = new Map<string, Pick<UnitSetup, 'path' | 'reaction'>>();
-  const clamp = (value: number) => Math.min(Math.max(value, 0), DEFAULT_CONFIG.fieldSize);
-  for (const group of plan.army.groups) {
-    const members = plan.army.units.filter((unit) => group.unitIds.includes(unit.id));
-    if (members.length === 0) continue;
-    const center = members.reduce(
-      (sum, unit) => ({ x: sum.x + unit.pos.x / members.length, y: sum.y + unit.pos.y / members.length }),
-      { x: 0, y: 0 },
-    );
-    for (const unit of members) {
-      orders.set(unit.id, {
-        reaction: group.reaction,
-        path: group.path.map((point) => ({
-          x: clamp(point.x + (unit.pos.x - center.x)),
-          y: clamp(point.y + (unit.pos.y - center.y)),
-        })),
-      });
-    }
-  }
-  const units = plan.army.units.map((unit): UnitSetup => ({
-    ...unit,
-    ...(orders.get(unit.id) ?? { path: [], reaction: 'advance' }),
-  }));
-  return { ...plan, army: { units } };
+  const units = plan.army.units.map((unit): UnitSetup => ({ ...unit, path: [], reaction: 'advance' }));
+  return normalizePlan({ ...plan, army: { units } });
 }
 
-/** 今はいない武将の割り当てと、今はいない敵の部隊への割り当てを外す（画面で選び直せない値を残さないため） */
-export function dropUnknownCommanders(plan: PlayerPlan): PlayerPlan {
+/**
+ * 読み込んだ作戦を、今の画面で扱える形にそろえる。
+ * - 部隊は武将の判断で動くので、経路と進軍の合図を外し、武将のない部隊（前の版の保存データ）や今はいない武将の部隊には突撃型を付ける
+ * - 今はいない武将と、今はいない敵の部隊への割り当てを外す（画面で選び直せない値を残さないため）
+ */
+export function normalizePlan(plan: PlayerPlan): PlayerPlan {
   const known = (id: unknown) => typeof id === 'string' && Object.hasOwn(COMMANDERS, id);
   for (const unit of plan.army.units) {
-    if (unit.commanderId !== undefined && !known(unit.commanderId)) delete unit.commanderId;
+    if (!known(unit.commanderId)) unit.commanderId = DEFAULT_COMMANDER_ID;
+    unit.path = [];
+    delete unit.marchStart;
   }
   const enemy = plan.enemyCommanders;
   if (enemy !== undefined) {
@@ -151,7 +139,7 @@ export function loadPlan(): PlayerPlan {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const plan = JSON.parse(raw) as PlayerPlan;
-      if (plan.army?.units?.length && plan.army.units.every((unit) => Array.isArray(unit.path))) return dropUnknownCommanders(plan);
+      if (plan.army?.units?.length && plan.army.units.every((unit) => Array.isArray(unit.path))) return normalizePlan(plan);
     }
   } catch {
     /* 旧版の保存データがあれば読み込む */

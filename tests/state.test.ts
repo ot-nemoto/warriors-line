@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPreset } from '../src/data/presets';
-import { defaultPlan, dropUnknownCommanders, enemyArmyFor, setEnemyCommander } from '../src/ui/state';
+import { DEFAULT_COMMANDER_ID, defaultPlan, enemyArmyFor, loadPlan, normalizePlan, setEnemyCommander } from '../src/ui/state';
 
 describe('敵の部隊に付ける武将', () => {
   it('武将を付けていなければ、敵はプリセットのまま（プリセットの武将で動く）', () => {
@@ -42,6 +42,45 @@ describe('敵の部隊に付ける武将', () => {
         unknownPreset: { s1: 'charger' },
       },
     };
-    expect(dropUnknownCommanders(plan).enemyCommanders).toEqual({ standard: { s1: 'charger' } });
+    expect(normalizePlan(plan).enemyCommanders).toEqual({ standard: { s1: 'charger' } });
+  });
+});
+
+describe('保存した作戦の読み込み', () => {
+  const stubStorage = (items: Record<string, string>) =>
+    vi.stubGlobal('localStorage', { getItem: (key: string) => items[key] ?? null, setItem: () => undefined });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('初期状態の部隊は、すべて突撃型の武将が付いている', () => {
+    expect(defaultPlan().army.units.every((unit) => unit.commanderId === DEFAULT_COMMANDER_ID)).toBe(true);
+  });
+
+  it('前の版の作戦（経路・進軍の合図あり、武将なし・今はいない武将）は、経路と合図を外し、突撃型を付けて読み込む', () => {
+    const saved = defaultPlan();
+    saved.army.units[0] = { ...saved.army.units[0], path: [{ x: 3, y: 9 }], commanderId: undefined };
+    delete saved.army.units[0].commanderId;
+    saved.army.units[1] = { ...saved.army.units[1], path: [{ x: 5, y: 9 }], marchStart: { kind: 'time', seconds: 5 }, commanderId: 'nobody' };
+    saved.army.units[2] = { ...saved.army.units[2], commanderId: 'waiter' };
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units.every((unit) => unit.path.length === 0 && unit.marchStart === undefined)).toBe(true);
+    expect(units[0].commanderId).toBe(DEFAULT_COMMANDER_ID);
+    expect(units[1].commanderId).toBe(DEFAULT_COMMANDER_ID);
+    expect(units[2].commanderId).toBe('waiter');
+  });
+
+  it('最初の版（v1）の作戦は、配置と兵種を引き継ぎ、突撃型を付けて読み込む', () => {
+    const legacy = {
+      army: {
+        units: [{ id: 'u1', type: 'spear', pos: { x: 2, y: 1 } }],
+        groups: [{ unitIds: ['u1'], path: [{ x: 4, y: 9 }], reaction: 'hold' }],
+      },
+      presetId: 'standard',
+      damageMode: 'all',
+    };
+    stubStorage({ 'battle-formation:plan:v1': JSON.stringify(legacy) });
+    expect(loadPlan().army.units).toEqual([
+      { id: 'u1', type: 'spear', pos: { x: 2, y: 1 }, path: [], reaction: 'advance', commanderId: DEFAULT_COMMANDER_ID },
+    ]);
   });
 });
