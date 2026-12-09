@@ -8,8 +8,8 @@ import { deployRange, validateArmyForMatch } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
 import { commanderNamesUsingTrait, COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
-import { drawBattleAlert, drawBattleRipple, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
-import { showRules } from './rules';
+import { drawBattleAlert, drawBattleRipple, drawInsightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
+import { showRules, traitLevelNote } from './rules';
 import {
   configFor, defaultPlan, enemyArmyFor, FIELD_LINE_KEYS, loadFieldLines, loadPlan, saveFieldLines, savePlan, setEnemyCommander,
   type FieldLineVisibility, type PlayerPlan,
@@ -27,6 +27,7 @@ const FIELD_LINE_LABELS: Record<keyof FieldLineVisibility, string> = {
   sight: '索敵範囲',
   movement: '味方の進入制限',
   combat: '戦闘範囲・交戦中',
+  insight: '読みの範囲（選んだ部隊）',
   ripple: '狼煙の波紋',
 };
 
@@ -55,6 +56,11 @@ const REACTION_LABEL: Record<Reaction, string> = { advance: '進む', hold: '止
 const unitLabel = (unit: UnitSetup, index: number) => `${index + 1} ${TYPE_NAME[unit.type]}`;
 /** 部隊に割り当てた武将 */
 const commanderOf = (unit: UnitSetup) => (unit.commanderId === undefined ? undefined : COMMANDERS[unit.commanderId]);
+/**
+ * 部隊の読みの範囲（マス）。武将に「読み」が効かない部隊や、読みが「なし」の部隊は 0
+ */
+const insightRangeOf = (unit: UnitSetup, cfg: { insightRange: Readonly<Record<string, number>> }) =>
+  commanderOf(unit)?.traits?.includes('insight') ? cfg.insightRange[resolveTraits(unit.traits).insight] : 0;
 /** 盤面の駒に付ける武将の印（武将名の頭文字） */
 const commanderMark = (unit: UnitSetup) => commanderOf(unit)?.name.charAt(0);
 /** 開戦前の向き：敵陣の側 */
@@ -182,6 +188,10 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const inspectedEnemy = activeTab === 'enemy' ? enemySelection(enemies) : undefined;
     for (const u of enemies) drawUnitRanges(ctx, view, u.pos, fieldLines);
     for (const u of plan.army.units) drawUnitRanges(ctx, view, u.pos, fieldLines);
+    if (fieldLines.insight) {
+      if (inspectedEnemy) drawInsightRange(ctx, view, inspectedEnemy.pos, insightRangeOf(inspectedEnemy, cfg));
+      if (activeTab !== 'enemy') for (const u of selectedUnits()) drawInsightRange(ctx, view, u.pos, insightRangeOf(u, cfg));
+    }
     for (const u of enemies) {
       drawUnit(ctx, view, u.pos, startHeading(u, 'enemy'), 'enemy', u.type, cfg.unitStrength, {
         selected: u === inspectedEnemy,
@@ -358,7 +368,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         return `<div class="trait-control${inactive ? ' is-inactive' : ''}">
           <label for="unit-trait-${id}">${esc(trait.name)}</label>
           <select id="unit-trait-${id}" data-trait="${id}">
-            ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}`]), current)}
+            ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}`]), current)}
           </select>
           <p class="small trait-applies">${esc(note)}</p>
           <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
@@ -684,6 +694,10 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
     ...setup.player.units.map((unit) => [`P:${unit.id}`, commanderMark(unit)] as const),
     ...setup.enemy.units.map((unit) => [`E:${unit.id}`, commanderMark(unit)] as const),
   ]);
+  const insightRanges = new Map<string, number>([
+    ...setup.player.units.map((unit) => [`P:${unit.id}`, insightRangeOf(unit, cfg)] as const),
+    ...setup.enemy.units.map((unit) => [`E:${unit.id}`, insightRangeOf(unit, cfg)] as const),
+  ]);
   const view = new View(cfg);
   let result = replay.result;
   let fingerprint = JSON.stringify(result);
@@ -759,6 +773,10 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
       for (const ripple of f.ripples) drawBattleRipple(ctx, view, ripple);
     }
     for (const u of f.units) drawUnitRanges(ctx, view, u, fieldLines, u.engaged);
+    if (fieldLines.insight) {
+      const inspected = f.units.find((u) => u.id === inspectedUnit);
+      if (inspected) drawInsightRange(ctx, view, inspected, insightRanges.get(inspected.id) ?? 0);
+    }
     for (const u of f.units) {
       if (u.alerted && !u.engaged) drawBattleAlert(ctx, view, u);
     }
