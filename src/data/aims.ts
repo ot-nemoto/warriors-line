@@ -6,7 +6,7 @@ import type { TraitLevel } from '../core/traits';
  * どう向かうか（道の選び方・敵を見つけたときの反応）は、選んだ狙いの中で、型と個性（読み・慎重さ）が決める。
  * 点数の基準は docs/decisions/0007-commander-aims.md。
  */
-export type AimId = 'matchup' | 'strike' | 'raid' | 'wait' | 'defend';
+export type AimId = 'support' | 'matchup' | 'strike' | 'raid' | 'wait' | 'defend';
 
 export interface AimDefinition {
   id: AimId;
@@ -15,6 +15,7 @@ export interface AimDefinition {
 }
 
 export const AIMS: Readonly<Record<AimId, AimDefinition>> = Object.freeze({
+  support: { id: 'support', label: '劣勢な味方を援護する' },
   matchup: { id: 'matchup', label: '相性の良い敵を攻める' },
   strike: { id: 'strike', label: '近くの敵を討つ' },
   raid: { id: 'raid', label: '敵の本陣を目指す' },
@@ -27,6 +28,15 @@ export const AIMS: Readonly<Record<AimId, AimDefinition>> = Object.freeze({
  * 有利な敵はこの幅だけ近く、不利な敵はこの幅だけ遠くに見て、向かう敵を選ぶ。0 なら相性を見ない
  */
 export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Object.freeze({ none: 0, m1: 1.5, m2: 3, m3: 4.5 });
+
+/** 個性「援護」の段階ごとの、助けに行く味方までの距離（マス）。0 なら助けに行かない */
+export const SUPPORT_REACH: Readonly<Record<TraitLevel<'support'>, number>> = Object.freeze({ none: 0, s1: 3, s2: 5, s3: 8 });
+
+/**
+ * 援護で劣勢を見積もるときの、相性 1 つ分の力の倍率。
+ * ゲームの決まり（GameConfig.advantageMultiplier）と同じ値だが、武将の見積もりとして持つ
+ */
+export const SUPPORT_MATCHUP_WEIGHT = 1.5;
 
 /** 狙いの id の名前。狙いのない指示や、知らない id なら undefined */
 export function aimLabel(id: string | undefined): string | undefined {
