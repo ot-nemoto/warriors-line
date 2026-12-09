@@ -69,6 +69,17 @@ export const TRAITS = Object.freeze({
     },
     defaultLevel: 'none',
   }),
+  protect: defineTrait({
+    name: '守り',
+    description: '自軍の本陣に迫る敵を、どこまで遠くから止めに戻るか（守る範囲）。範囲に入った敵のうち、自分のほうが本陣に近い（間に入れる）敵を止めに行く。本陣に近い敵ほど、ほかの狙いより先に選ぶ。自分が交戦中のときは戻らない。',
+    levels: {
+      none: { name: 'なし', description: '戻らない（型の決まりのまま）。' },
+      p1: { name: '1', description: '本陣のすぐ近くまで来た敵だけを止めに戻る。' },
+      p2: { name: '2', description: '本陣に近づいてきた敵を止めに戻る。' },
+      p3: { name: '3', description: '自陣の半分くらいまで来た敵から止めに戻る。' },
+    },
+    defaultLevel: 'none',
+  }),
 });
 
 export type TraitId = keyof typeof TRAITS;

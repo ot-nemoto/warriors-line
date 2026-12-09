@@ -29,6 +29,9 @@ export const AIMS: Readonly<Record<AimId, AimDefinition>> = Object.freeze({
  */
 export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Object.freeze({ none: 0, m1: 1.5, m2: 3, m3: 4.5 });
 
+/** 個性「守り」の段階ごとの、守る範囲（自軍の本陣の中心からの距離、マス）。0 なら戻らない */
+export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ none: 0, p1: 3, p2: 4, p3: 5 });
+
 /** 個性「援護」の段階ごとの、助けに行く味方までの距離（マス）。0 なら助けに行かない */
 export const SUPPORT_REACH: Readonly<Record<TraitLevel<'support'>, number>> = Object.freeze({ none: 0, s1: 3, s2: 5, s3: 8 });
 
