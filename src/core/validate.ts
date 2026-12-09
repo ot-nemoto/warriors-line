@@ -29,7 +29,7 @@ export function validateArmy(
     if (u.commanderId !== undefined && !Object.hasOwn(commanders, u.commanderId)) {
       errors.push(`存在しない武将: ${u.id} (${u.commanderId})`);
     }
-    for (const error of traitErrors(u.traits)) errors.push(`${error}: ${u.id}`);
+    errors.push(...traitErrors(u.traits, u.id));
     ids.add(u.id);
     const { x, y } = u.pos;
     if (x < -EPS || x > cfg.fieldSize + EPS || y < yMin - EPS || y > yMax + EPS) {

@@ -1,10 +1,10 @@
 import { makeConfig, type GameConfig } from '../core/config';
-import { TRAITS, type TraitLevel } from '../core/traits';
+import { TRAITS, traitLevels } from '../core/traits';
 import './rules.css';
 
 const NUMBER = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 2 });
 const fmt = (value: number) => NUMBER.format(value);
-const CAUTION_LEVELS = Object.keys(TRAITS.caution.levels) as TraitLevel<'caution'>[];
+const CAUTION_LEVELS = traitLevels('caution');
 
 const ANGLE_RULES = [
   { min: 0, max: 45, label: '正面', range: '0°〜45°', percent: 100 },

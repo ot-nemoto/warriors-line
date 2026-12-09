@@ -292,9 +292,17 @@ describe('武将', () => {
       { id: 'c', type: 'spear', pos: { x: 6, y: 1 }, traits: { caution: 'high' } },
     ]);
     expect(validateArmy(army, 'player', makeConfig(), COMMANDERS)).toEqual([
-      '存在しない個性: bravery: a',
-      '存在しない個性の段階: caution (extreme): b',
+      '存在しない個性: a (bravery)',
+      '存在しない個性の段階: b (caution: extreme)',
     ]);
+  });
+
+  it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
+    // 継承したプロパティは、検証（traitErrors）と同じく読まない
+    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal' });
+    const traits = resolveTraits({ caution: 'low' });
+    expect(Object.isFrozen(traits)).toBe(true);
+    expect(() => { (traits as { caution: string }).caution = 'high'; }).toThrow(TypeError);
   });
 
   it('武将は、自分の部隊の個性を受け取る（指定のない個性は既定の段階）', () => {

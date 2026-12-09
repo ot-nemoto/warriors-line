@@ -3,8 +3,27 @@
  * どの型の部隊にも付けられ、その型で使わない個性は効かないだけ。
  * 段階から実際の値への変換は、戦闘コアの設定（GameConfig）か、個性を使う武将が持つ。
  */
-export const TRAITS = {
-  caution: {
+
+interface TraitLevelDefinition {
+  name: string;
+  description: string;
+}
+
+interface TraitDefinition<L extends string> {
+  name: string;
+  description: string;
+  levels: Readonly<Record<L, TraitLevelDefinition>>;
+  /** 指定しないときの段階。今の動きと同じになる段階にする */
+  defaultLevel: NoInfer<L>;
+}
+
+/** 個性を定義する。既定の段階が段階の一覧にないと、型の検査でエラーになる */
+function defineTrait<const L extends string>(definition: TraitDefinition<L>): Readonly<TraitDefinition<L>> {
+  return Object.freeze({ ...definition, levels: Object.freeze({ ...definition.levels }) });
+}
+
+export const TRAITS = Object.freeze({
+  caution: defineTrait({
     name: '慎重さ',
     description: '敵から引いている部隊が、どこまで離れたら引くのをやめるか。',
     levels: {
@@ -13,35 +32,45 @@ export const TRAITS = {
       high: { name: '高い', description: '索敵範囲の外へ出ても、大きく離れるまで引き続ける。' },
     },
     defaultLevel: 'normal',
-  },
-} as const;
+  }),
+});
 
 export type TraitId = keyof typeof TRAITS;
-export type TraitLevel<T extends TraitId = TraitId> = keyof (typeof TRAITS)[T]['levels'];
-/** 部隊の個性（すべての個性の段階が決まっている） */
-export type Traits = { [T in TraitId]: TraitLevel<T> };
+/** 個性 T の段階 */
+export type TraitLevel<T extends TraitId> = (typeof TRAITS)[T] extends Readonly<TraitDefinition<infer L>> ? L : never;
+/** 部隊の個性（すべての個性の段階が決まっている）。武将には読み取り専用で渡す */
+export type Traits = Readonly<{ [T in TraitId]: TraitLevel<T> }>;
 /** 部隊の初期設定で指定する個性。指定しない個性は既定の段階になる */
 export type TraitSetup = Partial<Traits>;
 
-export const TRAIT_IDS = Object.keys(TRAITS) as TraitId[];
+export const TRAIT_IDS = Object.freeze(Object.keys(TRAITS) as TraitId[]);
 
-/** 指定のない個性を既定の段階で埋める */
-export function resolveTraits(setup: TraitSetup | undefined): Traits {
-  return Object.fromEntries(
-    TRAIT_IDS.map((id) => [id, setup?.[id] ?? TRAITS[id].defaultLevel]),
-  ) as Traits;
+/** 個性 id の段階の一覧（定義の順） */
+export function traitLevels<T extends TraitId>(id: T): TraitLevel<T>[] {
+  return Object.keys(TRAITS[id].levels) as TraitLevel<T>[];
 }
 
-/** 個性の指定の問題点（存在しない個性・段階）。空なら OK */
-export function traitErrors(setup: unknown): string[] {
+/**
+ * 指定のない個性を既定の段階で埋める。指定は自前のプロパティだけを見る（検証の traitErrors と同じ）。
+ * 返す値は凍結してあり、武将が書き換えても部隊の個性は変わらない。
+ */
+export function resolveTraits(setup: TraitSetup | undefined): Traits {
+  const own = (id: TraitId) => (setup !== undefined && Object.hasOwn(setup, id) ? setup[id] : undefined);
+  return Object.freeze(Object.fromEntries(
+    TRAIT_IDS.map((id) => [id, own(id) ?? TRAITS[id].defaultLevel]),
+  )) as Traits;
+}
+
+/** 部隊 unitId の個性の指定の問題点（存在しない個性・段階）。空なら OK */
+export function traitErrors(setup: unknown, unitId: string): string[] {
   if (setup === undefined) return [];
-  if (typeof setup !== 'object' || setup === null || Array.isArray(setup)) return ['個性の指定が不正'];
+  if (typeof setup !== 'object' || setup === null || Array.isArray(setup)) return [`個性の指定が不正: ${unitId}`];
   const errors: string[] = [];
   for (const [id, level] of Object.entries(setup)) {
     if (!Object.hasOwn(TRAITS, id)) {
-      errors.push(`存在しない個性: ${id}`);
+      errors.push(`存在しない個性: ${unitId} (${id})`);
     } else if (level !== undefined && (typeof level !== 'string' || !Object.hasOwn(TRAITS[id as TraitId].levels, level))) {
-      errors.push(`存在しない個性の段階: ${id} (${String(level)})`);
+      errors.push(`存在しない個性の段階: ${unitId} (${id}: ${String(level)})`);
     }
   }
   return errors;
