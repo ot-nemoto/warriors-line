@@ -4,7 +4,7 @@
  * 段階から実際の値への変換は、戦闘コアの設定（GameConfig）か、個性を使う武将が持つ。
  */
 
-interface TraitLevelDefinition {
+export interface TraitLevelDefinition {
   name: string;
   description: string;
 }
@@ -58,6 +58,11 @@ export const TRAIT_IDS = Object.freeze(Object.keys(TRAITS) as TraitId[]);
 /** 個性 id の段階の一覧（定義の順） */
 export function traitLevels<T extends TraitId>(id: T): TraitLevel<T>[] {
   return Object.keys(TRAITS[id].levels) as TraitLevel<T>[];
+}
+
+/** 個性 id の段階 level の名前と説明 */
+export function traitLevelInfo<T extends TraitId>(id: T, level: TraitLevel<T>): TraitLevelDefinition {
+  return (TRAITS[id].levels as Readonly<Record<TraitLevel<T>, TraitLevelDefinition>>)[level];
 }
 
 /**

@@ -5,7 +5,7 @@ import { runBattle, type BattleEvent } from '../core/simulation';
 import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange, validateArmyForMatch } from '../core/validate';
-import { resolveTraits, TRAIT_IDS, TRAITS, traitLevels, type TraitId } from '../core/traits';
+import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
 import { COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawBattleAlert, drawBattleRipple, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
@@ -329,7 +329,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   /** 部隊の個性の段階（指定がなければ既定の段階） */
-  const traitLevelOf = (unit: UnitSetup, id: TraitId): string => resolveTraits(unit.traits)[id];
+  const traitLevelOf = <T extends TraitId>(unit: UnitSetup, id: T): TraitLevel<T> => resolveTraits(unit.traits)[id];
 
   /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明を添える */
   function traitControls(units: UnitSetup[]): string {
@@ -337,14 +337,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       <legend>個性</legend>
       ${TRAIT_IDS.map((id) => {
         const trait = TRAITS[id];
-        const levels = trait.levels as Readonly<Record<string, { name: string; description: string }>>;
         const current = sharedValue(units, (unit) => traitLevelOf(unit, id));
         return `<div class="trait-control">
-          <label for="unit-trait-${id}" title="${esc(trait.description)}">${esc(trait.name)}</label>
+          <label for="unit-trait-${id}">${esc(trait.name)}</label>
           <select id="unit-trait-${id}" data-trait="${id}">
-            ${options(traitLevels(id).map((level) => [level, `${levels[level].name}${level === trait.defaultLevel ? '（既定）' : ''}`]), current)}
+            ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}`]), current)}
           </select>
-          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(levels[current].name)}</strong>：${esc(levels[current].description)}`}</p>
+          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
         </div>`;
       }).join('')}
     </fieldset>`;
@@ -353,9 +352,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 敵の部隊の個性（確認だけ。変えられない） */
   function enemyTraits(unit: UnitSetup): string {
     return `<dl class="enemy-traits"><dt>個性</dt>${TRAIT_IDS.map((id) => {
-      const level = traitLevelOf(unit, id);
-      const levels = TRAITS[id].levels as Readonly<Record<string, { name: string; description: string }>>;
-      return `<dd title="${esc(levels[level].description)}">${esc(TRAITS[id].name)}：<strong>${esc(levels[level].name)}</strong></dd>`;
+      const level = traitLevelInfo(id, traitLevelOf(unit, id));
+      return `<dd title="${esc(level.description)}">${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong></dd>`;
     }).join('')}</dl>`;
   }
 

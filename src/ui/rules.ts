@@ -1,5 +1,5 @@
 import { makeConfig, type GameConfig } from '../core/config';
-import { TRAIT_IDS, TRAITS, traitLevels } from '../core/traits';
+import { TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels } from '../core/traits';
 import './rules.css';
 
 const NUMBER = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 2 });
@@ -7,9 +7,8 @@ const fmt = (value: number) => NUMBER.format(value);
 const CAUTION_LEVELS = traitLevels('caution');
 const TRAIT_ROWS = `<dl class="rules-traits">${TRAIT_IDS.map((id) => {
   const trait = TRAITS[id];
-  const levels = trait.levels as Readonly<Record<string, { name: string; description: string }>>;
   return `<dt>${trait.name}</dt><dd>${trait.description}<ul>${traitLevels(id).map((level) =>
-    `<li><strong>${levels[level].name}</strong>${level === trait.defaultLevel ? '（既定）' : ''}：${levels[level].description}</li>`).join('')}</ul></dd>`;
+    `<li><strong>${traitLevelInfo(id, level).name}</strong>${level === trait.defaultLevel ? '（既定）' : ''}：${traitLevelInfo(id, level).description}</li>`).join('')}</ul></dd>`;
 }).join('')}</dl>`;
 
 const ANGLE_RULES = [
