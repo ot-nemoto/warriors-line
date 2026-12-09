@@ -1049,9 +1049,9 @@ describe('上下を反転した対戦の対称性', () => {
   });
 
   const MIXED: Record<string, string> = { c1: 'raider', c2: 'raider', c3: 'guard', a2: 'guard', a3: 'guard', a1: 'waiter' };
-  // null は武将を付けず、プリセットの経路で動かす
+  // null はプリセットの武将のまま動かす
   const assignments: [string, ((id: string) => string) | null][] = [
-    ['武将なし', null],
+    ['プリセットどおり', null],
     ...Object.keys(COMMANDERS).map((id) => [`全員 ${id}`, () => id] as [string, (id: string) => string]),
     ['混成', (id) => MIXED[id] ?? 'charger'],
   ];
@@ -1059,7 +1059,7 @@ describe('上下を反転した対戦の対称性', () => {
     assignments.map(([name, assign]) => [`${preset}・${name}`, preset, assign] as const));
   it.each(cases)('%s のミラー対戦は、両軍が丸めまで含めて上下対称に動き、引き分けになる', (_, preset, assign) => {
     const army = getPreset(preset).army;
-    const enemy = assign ? { units: army.units.map((u) => ({ ...u, path: [], commanderId: assign(u.id) })) } : army;
+    const enemy = assign ? { units: army.units.map((u) => ({ ...u, commanderId: assign(u.id) })) } : army;
     const { sim, mismatch } = runMirrored(enemy);
     expect(mismatch).toBeUndefined();
     expect(sim.result!.winner).toBe('draw');
