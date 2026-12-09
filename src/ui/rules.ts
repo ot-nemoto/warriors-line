@@ -1,5 +1,6 @@
 import { makeConfig, type GameConfig } from '../core/config';
 import { TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId } from '../core/traits';
+import { MATCHUP_REACH } from '../data/aims';
 import { commanderNamesUsingTrait } from '../data/commanders';
 import './rules.css';
 
@@ -8,7 +9,12 @@ const fmt = (value: number) => NUMBER.format(value);
 const CAUTION_LEVELS = traitLevels('caution');
 /** 個性の段階に添える数値（読みの範囲など）。添えるものがなければ空 */
 export function traitLevelNote(id: TraitId, level: string, cfg: GameConfig): string {
-  return id === 'insight' && level !== 'none' ? `読みの範囲 ${fmt(cfg.insightRange[level as keyof GameConfig['insightRange']])} マス` : '';
+  if (id === 'insight' && level !== 'none') return `読みの範囲 ${fmt(cfg.insightRange[level as keyof GameConfig['insightRange']])} マス`;
+  if (id === 'matchup' && level !== 'none') {
+    const reach = fmt(MATCHUP_REACH[level as keyof typeof MATCHUP_REACH]);
+    return `有利な敵を ${reach} マス近く、不利な敵を ${reach} マス遠くに見る`;
+  }
+  return '';
 }
 
 const traitRows = (cfg: GameConfig) => `<dl class="rules-traits">${TRAIT_IDS.map((id) => {

@@ -47,6 +47,17 @@ export const TRAITS = Object.freeze({
     },
     defaultLevel: 'none',
   }),
+  matchup: defineTrait({
+    name: '相性',
+    description: '向かう敵を選ぶとき、兵種の相性（槍は騎馬に、騎馬は弓に、弓は槍に強い）をどれだけ重く見るか。有利な敵は近くに、不利な敵は遠くに見て選ぶ。途中で索敵範囲に入った敵とは、相性にかかわらず戦う。',
+    levels: {
+      none: { name: 'なし', description: '相性を見ない。一番近い敵へ向かう。' },
+      m1: { name: '1', description: '有利な敵が少し遠いだけなら、そちらへ向かう。' },
+      m2: { name: '2', description: '有利な敵がいくらか遠くても、そちらへ向かい、不利な敵を避ける。' },
+      m3: { name: '3', description: '有利な敵がかなり遠くても、そちらへ向かい、不利な敵を大きく避ける。' },
+    },
+    defaultLevel: 'none',
+  }),
 });
 
 export type TraitId = keyof typeof TRAITS;
