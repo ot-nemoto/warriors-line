@@ -28,6 +28,8 @@ export interface GameConfig {
    * 部隊の個性「慎重さ」の段階ごとに決める
    */
   retreatReleaseMargin: Readonly<Record<TraitLevel<'caution'>, number>>;
+  /** 個性「読み」の段階ごとの、読みの範囲（部隊の中心から、進む道を決めるのに見る敵までの距離）。なしは 0（読まない） */
+  insightRange: Readonly<Record<TraitLevel<'insight'>, number>>;
   /** 接敵地点から広がる狼煙の最大半径。0なら無効 */
   battleRippleRadius: number;
   /** 狼煙の波紋が広がる速さ（マス毎秒） */
@@ -68,6 +70,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   moveTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   sightRadius: 1.5,
   retreatReleaseMargin: Object.freeze({ low: 0, normal: 1, high: 2 }),
+  insightRange: Object.freeze({ none: 0, r1: 2.5, r2: 4, r3: 5.5, r4: 7, r5: 8.5 }),
   battleRippleRadius: 2.5,
   battleRippleSpeed: 4,
   battleAlertDuration: 2,

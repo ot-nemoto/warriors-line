@@ -35,11 +35,15 @@ export const TRAITS = Object.freeze({
   }),
   insight: defineTrait({
     name: '読み',
-    description: '通り道の先をふさぐ敵を見て、動き方を変えるか。',
+    description: 'どこまで先の敵を見て、進む道を決めるか（読みの範囲）。範囲の中に見えている敵で、今の道と反対の端へ移る道を比べ、進む・移る・待つを決める。',
+    // 段階の id は数字だけにしない（数字だけのキーは、オブジェクトの中で並び順が変わるため）
     levels: {
-      none: { name: 'なし', description: '型の決まりどおりに進む。前の敵を見つけたら引き、見失ったらまた通り道へ戻る。' },
-      watch: { name: '様子を見る', description: '通り道の先の近くに敵がいる間は、その場で待つ。' },
-      foresee: { name: '先を読む', description: '通り道の先をふさぐ敵が交戦しておらず、反対の端のほうが敵が少なければ、反対の端へ移る。そうでなければ、その場で待つ。' },
+      none: { name: 'なし', description: '読まない。型の決まりどおりに進み、敵を見つけてから反応する。' },
+      r1: { name: '1', description: 'すぐ先の敵だけを見て、進む道を決める。' },
+      r2: { name: '2', description: '少し先の敵まで見て、進む道を決める。' },
+      r3: { name: '3', description: '戦場の半分くらい先の敵まで見て、進む道を決める。' },
+      r4: { name: '4', description: '戦場の 3 分の 2 くらい先の敵まで見て、進む道を決める。' },
+      r5: { name: '5', description: '戦場のほとんどの敵を見て、進む道を決める。' },
     },
     defaultLevel: 'none',
   }),

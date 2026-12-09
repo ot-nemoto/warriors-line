@@ -86,24 +86,24 @@ describe('保存した作戦の読み込み', () => {
 
   it('部隊の個性を保存して読み込める。個性のない部隊は個性を持たない（すべて既定の段階）', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { caution: 'high', insight: 'foresee' };
-    saved.army.units[1].traits = { insight: 'watch' };
+    saved.army.units[0].traits = { caution: 'high', insight: 'r5' };
+    saved.army.units[1].traits = { insight: 'r2' };
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ caution: 'high', insight: 'foresee' });
-    expect(units[1].traits).toEqual({ insight: 'watch' });
+    expect(units[0].traits).toEqual({ caution: 'high', insight: 'r5' });
+    expect(units[1].traits).toEqual({ insight: 'r2' });
     expect(units.slice(2).every((unit) => !('traits' in unit))).toBe(true);
   });
 
   it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { caution: 'extreme', insight: 'watch', bravery: 'high' } as never;
+    saved.army.units[0].traits = { caution: 'extreme', insight: 'r3', bravery: 'high' } as never;
     saved.army.units[1].traits = { caution: 3 } as never;
     saved.army.units[2].traits = 'high' as never;
     saved.army.units[3].traits = ['high'] as never;
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ insight: 'watch' });
+    expect(units[0].traits).toEqual({ insight: 'r3' });
     expect(units.slice(1, 4).every((unit) => !('traits' in unit))).toBe(true);
   });
 
@@ -112,5 +112,15 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits(inherited)).toBeUndefined();
     expect(normalizeTraits({ toString: 'high' })).toBeUndefined();
     expect(normalizeTraits(null)).toBeUndefined();
+  });
+
+  it('前の版の「読み」の段階（様子を見る・先を読む）は、既定の段階（なし）にそろえる', () => {
+    const saved = defaultPlan();
+    saved.army.units[0].traits = { caution: 'low', insight: 'watch' } as never;
+    saved.army.units[1].traits = { insight: 'foresee' } as never;
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units[0].traits).toEqual({ caution: 'low' });
+    expect('traits' in units[1]).toBe(false);
   });
 });

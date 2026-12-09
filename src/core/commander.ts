@@ -41,6 +41,8 @@ export interface BattlefieldView {
   currentIntent?: OrderIntent;
   /** 自分の部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
+  /** 個性「読み」の段階に応じた読みの範囲（マス）。0 なら読まない */
+  insightRange: number;
 }
 
 /** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う（戦闘イベントの move の地点は盤面の座標に直して残す） */
@@ -78,7 +80,7 @@ export interface Commander {
 export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
-  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent' | 'traits'> & { goals: Record<Side, Vec> },
+  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent' | 'traits' | 'insightRange'> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -91,6 +93,7 @@ export function battlefieldViewFor(
     ownGoal: context.goals[self.side],
     enemyGoal: context.goals[enemySide],
     traits: context.traits,
+    insightRange: context.insightRange,
     ...(context.currentIntent && { currentIntent: context.currentIntent }),
   };
 }
