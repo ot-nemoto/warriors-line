@@ -1,8 +1,10 @@
 import { makeConfig, type GameConfig } from '../core/config';
+import { TRAITS, type TraitLevel } from '../core/traits';
 import './rules.css';
 
 const NUMBER = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 2 });
 const fmt = (value: number) => NUMBER.format(value);
+const CAUTION_LEVELS = Object.keys(TRAITS.caution.levels) as TraitLevel<'caution'>[];
 
 const ANGLE_RULES = [
   { min: 0, max: 45, label: '正面', range: '0°〜45°', percent: 100 },
@@ -80,7 +82,7 @@ export function showRules(root: HTMLElement, cfg: GameConfig, playbackRate: numb
       <table class="rules-table">
         <tbody>
           <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。移動の向きを変えるときは90度に${fmt((Math.PI / 2) / cfg.moveTurnSpeed)}秒で、その場で回り終えてから進む（1ステップで回り切れるゆるい曲がりは止まらない）。</td></tr>
-          <tr><th scope="row">索敵と接敵</th><td>敵を中心間${cfg.sightRadius}マスで索敵。敵から引いている部隊は、狙っている敵が索敵範囲の外へ出ても、索敵範囲の中にほかの敵がおらず、まだ下がれるなら、${fmt(cfg.sightRadius + cfg.retreatReleaseMargin)}マスより遠くなるまで引き続ける。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
+          <tr><th scope="row">索敵と接敵</th><td>敵を中心間${cfg.sightRadius}マスで索敵。敵から引いている部隊は、狙っている敵が索敵範囲の外へ出ても、索敵範囲の中にほかの敵がおらず、まだ下がれるなら、部隊の慎重さに応じた距離（${CAUTION_LEVELS.map((level) => `${TRAITS.caution.levels[level].name}：${fmt(cfg.sightRadius + cfg.retreatReleaseMargin[level])}マス`).join('、')}）より遠くなるまで引き続ける。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
           <tr><th scope="row">武将</th><td>部隊は、付けた武将の判断で自動で動く（経路や反応は指示しない）。武将は${fmt(cfg.commanderDecisionInterval)}秒ごとと、接敵・撃破が起きたときに、進む先と敵への反応を決める。どう判断するかは武将の型で決まっている。</td></tr>
           <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は対戦設定で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。感知した敵へどう動くか（追って援護する・その場を守る・離れる）は、武将が決める。</td></tr>
           <tr><th scope="row">味方の間隔</th><td>戦闘中は中心間${cfg.allyCollisionDistance}マス。味方2部隊の間を直進するには、その中心間が${fmt(cfg.allyCollisionDistance * 2)}マス以上必要。</td></tr>
