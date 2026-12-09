@@ -235,8 +235,9 @@ describe('武将', () => {
     const decide = (
       insight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self,
       currentIntent: OrderIntent = { kind: 'move', point: { x: 0.5, y: 8.5 } },
+      caution: 'low' | 'normal' | 'high' = 'normal',
     ) => COMMANDERS.raider.decide(battlefieldViewFor(me, [me, ...enemies], {
-      time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight }), insightRange: ranges[insight],
+      time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight, caution }), insightRange: ranges[insight],
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent,
     }));
     const goal = { x: 5, y: 10 };
@@ -284,8 +285,21 @@ describe('武将', () => {
       const enemies = [enemyAt('E:b', 0.5, 6.5), enemyAt('E:c', 5, 6.5)];
       const midway: UnitView = { ...self, pos: { x: 5, y: 4 } };
       expect(decide('r3', enemies, midway, crossAt(4).intent as OrderIntent)).toEqual(crossAt(4));
+      // 移る先の端に敵が多くても（読みの範囲の外）、敵の数で端を変える決まりでは、元の端へ戻らない
+      const crowded = [...enemies, enemyAt('E:r1', 7, 9.8), enemyAt('E:r2', 7.5, 9.9), enemyAt('E:r3', 8, 9.7)];
+      expect(decide('r3', crowded, midway, crossAt(4).intent as OrderIntent)).toEqual(crossAt(4));
       const arrived: UnitView = { ...self, pos: { x: 9.5, y: 4 } };
       expect(decide('r3', enemies, arrived, crossAt(4).intent as OrderIntent)).toEqual(right);
+    });
+
+    it('移っている途中で横切る道が詰まりそうになったら、慎重さが低い部隊は押し通し、ほかはその場で待つ（元の端へは戻らない）', () => {
+      const midway: UnitView = { ...self, pos: { x: 5, y: 4 } };
+      // 右の端を進む道（x = 9.5）の近くに敵が入ってきた
+      const enemies = [enemyAt('E:b', 0.5, 6.5), enemyAt('E:in', 9, 6)];
+      const intent = crossAt(4).intent as OrderIntent;
+      expect(decide('r3', enemies, midway, intent, 'low')).toEqual(crossAt(4));
+      expect(decide('r3', enemies, midway, intent, 'normal')).toEqual(hold);
+      expect(decide('r3', enemies, midway, intent, 'high')).toEqual(hold);
     });
 
     it('今の道も反対の端へ移る道も詰まりそうなら、その場で待ち、待っている間も待ち続ける', () => {

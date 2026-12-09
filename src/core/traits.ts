@@ -25,11 +25,11 @@ function defineTrait<const L extends string>(definition: TraitDefinition<L>): Re
 export const TRAITS = Object.freeze({
   caution: defineTrait({
     name: '慎重さ',
-    description: '敵から引いている部隊が、どこまで離れたら引くのをやめるか。',
+    description: '敵から引いている部隊が、どこまで離れたら引くのをやめるか。読みで反対の端へ移っている途中に、通り道が詰まりそうになったら、押し通すか待つか。',
     levels: {
-      low: { name: '低い', description: '敵が索敵範囲の外へ出たら、すぐに引くのをやめる。' },
-      normal: { name: 'ふつう', description: '索敵範囲の外へ出ても、少し離れるまで引き続ける。' },
-      high: { name: '高い', description: '索敵範囲の外へ出ても、大きく離れるまで引き続ける。' },
+      low: { name: '低い', description: '敵が索敵範囲の外へ出たら、すぐに引くのをやめる。移っている途中は押し通す。' },
+      normal: { name: 'ふつう', description: '索敵範囲の外へ出ても、少し離れるまで引き続ける。移っている途中は、その場で待つ。' },
+      high: { name: '高い', description: '索敵範囲の外へ出ても、大きく離れるまで引き続ける。移っている途中は、その場で待つ。' },
     },
     defaultLevel: 'normal',
   }),

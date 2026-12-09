@@ -126,17 +126,23 @@ const raider: Commander = {
     let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
     // 曲がり角の高さまで来たら、本陣へ向かう最後の区間なので端を選び直さない
     const pastTurn = (self.pos.y - turnY) * forward >= -RAIDER_TURN_TOLERANCE;
-    if (!(current && pastTurn) && lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
+    // 読みで反対の端へ移っている途中（指示の地点が、端の上の、曲がり角でない地点）か
+    const intent = view.currentIntent;
+    const crossing = view.insightRange > 0 && current !== undefined && intent?.kind === 'move' &&
+      intent.point.x === current.point.x && intent.point.y !== current.point.y && dist(self.pos, intent.point) > RAIDER_CROSS_REACHED;
+    // 移っている途中は、敵の数で端を変えない（横切り終える前に端が変わると、その場で止まるため）
+    if (!(current && pastTurn) && !crossing && lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
     const pushing = dist(self.pos, enemyGoal) <= RAIDER_PUSH_DISTANCE;
     // 個性「読み」: 読みの範囲に見えている敵で、今の端への道と、反対の端へ移る道を比べる（#87）。
     // 本陣の近くで突っ込むときと、曲がり角を過ぎて本陣へ向かう最後の区間（ほかに道がない）では使わない
     if (view.insightRange > 0 && !pushing && !pastTurn) {
-      // 反対の端へ移っている途中（指示の地点が、端の上の、曲がり角でない地点）なら、横切り終えるまで同じ道を続ける。
-      // 途中で道を比べ直すと、移る先と元の端の間を行ったり来たりするため（途中で敵に出会えば、「引く」の反応で避ける）
-      const intent = view.currentIntent;
-      if (lane === current && intent?.kind === 'move' && intent.point.x === lane.point.x && intent.point.y !== lane.point.y &&
-        dist(self.pos, intent.point) > RAIDER_CROSS_REACHED) {
-        return { intent: { kind: 'move', point: intent.point }, path: [intent.point, lane.point, enemyGoal], reaction: 'retreat' };
+      // 移っている途中は、元の端へ戻る道とは比べない（比べると、移る先と元の端の間を行ったり来たりするため）。
+      // 横切る道が詰まりそうになったら、慎重さが低い部隊は押し通し（出会った敵は「引く」の反応で避ける）、
+      // ほかはその場で待つ（押し通すと、引く向きと横切る向きが引っ張り合い、その場で回りやすいため。#87）
+      if (crossing && intent?.kind === 'move') {
+        const route = [intent.point, lane.point];
+        if (view.traits.caution !== 'low' && routeBlocked(view, route)) return { intent: { kind: 'hold' }, path: [], reaction: 'retreat' };
+        return { intent: { kind: 'move', point: intent.point }, path: [...route, enemyGoal], reaction: 'retreat' };
       }
       if (routeBlocked(view, [lane.point])) {
         const detour = crossingRoute(view, other(lane).point);
