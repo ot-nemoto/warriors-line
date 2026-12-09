@@ -531,11 +531,11 @@ describe('進軍のタイミング', () => {
   });
 
   it('後退後の待機は直前の頂点ではなく実際の座標で記録する', () => {
-    // 索敵範囲の境目で見失い、経路へ戻るところを確かめるので、引く反応をやめる距離に余裕を持たせない
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 0, deployDepth: 6, timeLimit: 2 });
+    // 索敵範囲の境目で見失い、経路へ戻るところを確かめるので、慎重さを「低い」にして、引く反応をやめる距離に余裕を持たせない
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 2 });
     const result = runBattle({
       player: soloArmy([{
-        id: 'march', type: 'spear', pos: { x: 3, y: 2 }, reaction: 'retreat',
+        id: 'march', type: 'spear', pos: { x: 3, y: 2 }, reaction: 'retreat', traits: { caution: 'low' },
         path: [{ x: 3, y: 2.2, next: { kind: 'time', seconds: 3 } }, { x: 3, y: 6 }],
       }]),
       enemy: soloArmy([{
@@ -551,12 +551,12 @@ describe('進軍のタイミング', () => {
   });
 
   it('索敵による経路の中断と同じ区間への再出発を記録する', () => {
-    // 索敵範囲の境目で見失い、同じ区間へ再出発するところを確かめるので、引く反応をやめる距離に余裕を持たせない
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 0, deployDepth: 6, timeLimit: 0.8 });
+    // 索敵範囲の境目で見失い、同じ区間へ再出発するところを確かめるので、慎重さを「低い」にして、引く反応をやめる距離に余裕を持たせない
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 0.8 });
     const result = runBattle({
       player: soloArmy([{
         id: 'march', type: 'spear', pos: { x: 3, y: 3 },
-        path: [{ x: 3, y: 5 }], reaction: 'retreat',
+        path: [{ x: 3, y: 5 }], reaction: 'retreat', traits: { caution: 'low' },
       }]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 3, y: 4.2 }, reaction: 'hold' }]),
     }, cfg);
@@ -572,8 +572,30 @@ describe('進軍のタイミング', () => {
     }
   });
 
+  it.each(['low', 'normal', 'high'] as const)('慎重さが「%s」の引く部隊は、その段階の距離まで離れたところで、初めて敵を見失う', (caution) => {
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 4 });
+    const result = runBattle({
+      player: soloArmy([{ id: 'march', type: 'spear', pos: { x: 3, y: 4 }, path: [{ x: 3, y: 5 }], reaction: 'retreat', traits: { caution } }]),
+      enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 3, y: 5.2 }, reaction: 'hold' }]),
+    }, cfg);
+    const end = result.events.find((event) => event.kind === 'reactEnd' && event.unit === 'P:march');
+    expect(end).toBeDefined();
+    const frame = result.frames[Math.round(end!.time / cfg.dt)];
+    const [march, enemy] = ['P:march', 'E:enemy'].map((id) => frame.units.find((u) => u.id === id)!);
+    const release = cfg.sightRadius + cfg.retreatReleaseMargin[caution];
+    const distance = Math.hypot(march.x - enemy.x, march.y - enemy.y);
+    expect(distance).toBeGreaterThan(release);
+    expect(distance).toBeLessThan(release + cfg.speed * cfg.dt + 1e-9);
+  });
+
+  it('慎重さの段階ごとの距離は、低いほど短い', () => {
+    const { low, normal, high } = makeConfig().retreatReleaseMargin;
+    expect(low).toBeLessThan(normal);
+    expect(normal).toBeLessThan(high);
+  });
+
   it('引く部隊は、狙っている敵が索敵範囲＋余裕の距離より遠くなるまで引き続ける', () => {
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 1, deployDepth: 6, timeLimit: 3 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 3 });
     const result = runBattle({
       player: soloArmy([{ id: 'march', type: 'spear', pos: { x: 3, y: 3 }, path: [{ x: 3, y: 5 }], reaction: 'retreat' }]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 3, y: 4.2 }, reaction: 'hold' }]),
@@ -584,8 +606,8 @@ describe('進軍のタイミング', () => {
     const step = Math.round(ends[0].time / cfg.dt);
     const [march, enemy] = ['P:march', 'E:enemy'].map((id) => result.frames[step].units.find((u) => u.id === id)!);
     const distance = Math.hypot(march.x - enemy.x, march.y - enemy.y);
-    expect(distance).toBeGreaterThan(cfg.sightRadius + cfg.retreatReleaseMargin);
-    expect(distance).toBeLessThan(cfg.sightRadius + cfg.retreatReleaseMargin + cfg.speed * cfg.dt + 1e-9);
+    expect(distance).toBeGreaterThan(cfg.sightRadius + cfg.retreatReleaseMargin.normal);
+    expect(distance).toBeLessThan(cfg.sightRadius + cfg.retreatReleaseMargin.normal + cfg.speed * cfg.dt + 1e-9);
     // 索敵範囲の外へ出た後も、余裕の距離までは下がり続ける（その間に経路へ戻らない）
     const outside = result.frames.findIndex((frame) => {
       const [m, e] = ['P:march', 'E:enemy'].map((id) => frame.units.find((u) => u.id === id)!);
@@ -596,7 +618,7 @@ describe('進軍のタイミング', () => {
 
   it('引く部隊は、索敵範囲の外の敵から引き続けて、索敵範囲の中の別の敵へ近づかない', () => {
     // 南の敵 A から引くと北の敵 B に近づく。A が索敵範囲の外へ出たら、範囲の中の B から引く（#77 のレビューの指摘）
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 1, deployDepth: 6, timeLimit: 4 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 4 });
     const result = runBattle({
       player: soloArmy([{ id: 'march', type: 'spear', pos: { x: 3, y: 5.5 }, reaction: 'retreat' }]),
       enemy: soloArmy([
@@ -610,7 +632,7 @@ describe('進軍のタイミング', () => {
 
   it('引く部隊は、下がれなくなったら索敵範囲の外の敵を狙い続けず、経路へ戻る', () => {
     // 戦場の南端に沿って東へ進む部隊。北の敵から引こうとしても南端より先へは下がれない（#77 のレビューの指摘）
-    const cfg = makeConfig({ speed: 1, sightRadius: 1.5, retreatReleaseMargin: 1, deployDepth: 6, timeLimit: 30 });
+    const cfg = makeConfig({ speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 30 });
     const result = runBattle({
       player: soloArmy([{
         id: 'R', type: 'spear', pos: { x: 2, y: 0.9 }, reaction: 'retreat',

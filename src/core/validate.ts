@@ -1,6 +1,7 @@
 import { EPS, type GameConfig } from './config';
 import { dist } from './geometry';
 import type { Commander } from './commander';
+import { traitErrors } from './traits';
 import type { ArmySetup, MarchStart, Side } from './types';
 
 /** 配置可能範囲（y の下限・上限） */
@@ -28,6 +29,7 @@ export function validateArmy(
     if (u.commanderId !== undefined && !Object.hasOwn(commanders, u.commanderId)) {
       errors.push(`存在しない武将: ${u.id} (${u.commanderId})`);
     }
+    errors.push(...traitErrors(u.traits, u.id));
     ids.add(u.id);
     const { x, y } = u.pos;
     if (x < -EPS || x > cfg.fieldSize + EPS || y < yMin - EPS || y > yMax + EPS) {

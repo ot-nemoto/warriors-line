@@ -3,6 +3,7 @@ import {
   battlefieldViewFor,
   dist,
   makeConfig,
+  resolveTraits,
   runBattle,
   Simulation,
   validateArmy,
@@ -46,7 +47,7 @@ describe('武将', () => {
       id: 'P:a', side: 'player', type: 'spear', pos: { x: 2, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const view = battlefieldViewFor(self, [self], {
-      time: 0, fieldSize: 10, sightRadius: 1.5, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     });
     expect(COMMANDERS.charger.decide(view)).toEqual({ intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'advance' });
   });
@@ -120,7 +121,7 @@ describe('武将', () => {
       id: 'P:w', side: 'player', type: 'archer', pos: { x: 5, y: 1 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const enemy: UnitView = { ...self, id: 'E:e', side: 'enemy', pos: { x: 5, y: 9 } };
-    const context = { time: 10, fieldSize: 10, sightRadius: 1.5, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } } };
+    const context = { time: 10, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } } };
     // 接敵した味方は撃破され、敵も 3 マスより遠い
     expect(COMMANDERS.waiter.decide(battlefieldViewFor(self, [self, enemy], context))?.intent).toEqual({ kind: 'hold' });
     const moving = battlefieldViewFor(self, [self, enemy], { ...context, currentIntent: { kind: 'attack', target: 'E:x' } });
@@ -213,7 +214,7 @@ describe('武将', () => {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 3, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const view = battlefieldViewFor(self, [self], {
-      time: 0, fieldSize: 10, sightRadius: 1.5, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     });
     expect(COMMANDERS.raider.decide(view)).toEqual({
       intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat',
@@ -282,6 +283,48 @@ describe('武将', () => {
       .toEqual(['存在しない武将: a (charger)']);
     const setup: BattleSetup = { player: army, enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 } }]) };
     expect(() => runBattle(setup, makeConfig(), COMMANDERS)).toThrow('存在しない武将');
+  });
+
+  it('存在しない個性や段階は、開戦前の検証でエラーになる', () => {
+    const army = soloArmy([
+      { id: 'a', type: 'spear', pos: { x: 2, y: 1 }, traits: { bravery: 'high' } as never },
+      { id: 'b', type: 'spear', pos: { x: 4, y: 1 }, traits: { caution: 'extreme' } as never },
+      { id: 'c', type: 'spear', pos: { x: 6, y: 1 }, traits: { caution: 'high' } },
+    ]);
+    expect(validateArmy(army, 'player', makeConfig(), COMMANDERS)).toEqual([
+      '存在しない個性: a (bravery)',
+      '存在しない個性の段階: b (caution: extreme)',
+    ]);
+  });
+
+  it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
+    // 継承したプロパティは、検証（traitErrors）と同じく読まない
+    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal' });
+    const traits = resolveTraits({ caution: 'low' });
+    expect(Object.isFrozen(traits)).toBe(true);
+    expect(() => { (traits as { caution: string }).caution = 'high'; }).toThrow(TypeError);
+  });
+
+  it('武将は、自分の部隊の個性を受け取る（指定のない個性は既定の段階）', () => {
+    const seen = new Map<string, unknown>();
+    const spy: Commander = {
+      id: 'spy', name: '記録', description: '',
+      decide(view) {
+        seen.set(view.self.id, view.traits);
+        return undefined;
+      },
+    };
+    const setup: BattleSetup = {
+      player: soloArmy([
+        { id: 'careful', type: 'spear', pos: { x: 3, y: 1 }, commanderId: 'spy', traits: { caution: 'high' } },
+        { id: 'plain', type: 'spear', pos: { x: 6, y: 1 }, commanderId: 'spy' },
+      ]),
+      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { caution: 'low' } }]),
+    };
+    runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
+    expect(seen.get('P:careful')).toEqual({ caution: 'high' });
+    expect(seen.get('P:plain')).toEqual({ caution: 'normal' });
+    expect(seen.get('E:e')).toEqual({ caution: 'low' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {

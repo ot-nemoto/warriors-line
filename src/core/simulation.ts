@@ -1,5 +1,6 @@
 import { battlefieldViewFor, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
+import { resolveTraits, type Traits } from './traits';
 import { add, dist, headingOf, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
 import type {
   ArmySetup,
@@ -67,6 +68,8 @@ interface UnitState {
   target: UnitState | null;
   targetFromRipple: boolean;
   detour: { blocker: UnitState; direction: 1 | -1 } | null;
+  /** 部隊の個性（指定のない個性は既定の段階） */
+  traits: Traits;
   /** 割り当てた武将。いれば path と reaction を武将が決める */
   commander?: Commander;
   orderIntent?: OrderIntent;
@@ -180,6 +183,7 @@ export class Simulation {
         target: null,
         targetFromRipple: false,
         detour: null,
+        traits: resolveTraits(unit.traits),
         ...(commander && { commander }),
       });
     }
@@ -367,7 +371,7 @@ export class Simulation {
       enemy: { player: this.toCommander(this.goals.player, 'enemy'), enemy: this.toCommander(this.goals.enemy, 'enemy') },
     };
     const orders = units.map((u, i) => u.commander?.decide(
-      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent }),
+      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, traits: u.traits }),
     ));
     units.forEach((u, i) => {
       const order = orders[i];
@@ -527,7 +531,7 @@ export class Simulation {
   /** 引く部隊が、索敵範囲の外へ出た敵 target から、まだ引き続けるか */
   private keepsRetreating(u: UnitState, target: UnitState, sight: number): boolean {
     if (u.reaction !== 'retreat' || u.targetFromRipple || !target.alive) return false;
-    if (dist(u.pos, target.pos) > sight + this.cfg.retreatReleaseMargin) return false;
+    if (dist(u.pos, target.pos) > sight + this.cfg.retreatReleaseMargin[u.traits.caution]) return false;
     // 下がれないなら、とどまらずに見失う（範囲の外の敵を狙ったまま動けなくならないため）
     const away = sub(u.pos, target.pos);
     const distance = len(away);

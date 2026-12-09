@@ -1,3 +1,5 @@
+import type { TraitSetup } from './traits';
+
 export type Side = 'player' | 'enemy';
 export type UnitType = 'spear' | 'cavalry' | 'archer';
 /** 敵発見時の反応：進む／止まる／引く */
@@ -38,6 +40,8 @@ export interface UnitSetup {
   reaction: Reaction;
   /** 割り当てた武将。指定すると path・marchStart・reaction の代わりに武将が戦闘中に指示を決める */
   commanderId?: string;
+  /** 部隊の個性。指定しない個性は既定の段階になる（src/core/traits.ts） */
+  traits?: TraitSetup;
 }
 
 /** 一軍の編制・配置・指示 */

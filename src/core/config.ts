@@ -1,3 +1,5 @@
+import type { TraitLevel } from './traits';
+
 /**
  * ゲームの数値設定。すべて仮置き（バランス調整前）。
  * 数値はここに集約し、コード中に直接書かないこと。
@@ -21,8 +23,11 @@ export interface GameConfig {
   moveTurnSpeed: number;
   /** 索敵半径（中心間距離） */
   sightRadius: number;
-  /** 「引く」反応の部隊が、狙っている敵を見失ったとみなすまでの、索敵半径に足す距離（境目で見つける・見失うを繰り返さないため） */
-  retreatReleaseMargin: number;
+  /**
+   * 「引く」反応の部隊が、狙っている敵を見失ったとみなすまでの、索敵半径に足す距離（境目で見つける・見失うを繰り返さないため）。
+   * 部隊の個性「慎重さ」の段階ごとに決める
+   */
+  retreatReleaseMargin: Readonly<Record<TraitLevel<'caution'>, number>>;
   /** 接敵地点から広がる狼煙の最大半径。0なら無効 */
   battleRippleRadius: number;
   /** 狼煙の波紋が広がる速さ（マス毎秒） */
@@ -62,7 +67,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   combatTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   moveTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   sightRadius: 1.5,
-  retreatReleaseMargin: 1,
+  retreatReleaseMargin: Object.freeze({ low: 0, normal: 1, high: 2 }),
   battleRippleRadius: 2.5,
   battleRippleSpeed: 4,
   battleAlertDuration: 2,
