@@ -31,7 +31,7 @@ const AVOID: TraitSetup = { stance: 'avoid' };
 const POST: TraitSetup = { post: 'base' };
 
 describe('武将', () => {
-  it('個性のない部隊は、敵がいても、敵の本陣へまっすぐ向かう（索敵範囲に入った敵とは戦う）', () => {
+  it('個性のない部隊は、敵がいても、敵の本陣へまっすぐ向かう（道をふさがない敵には向かわない）', () => {
     const setup: BattleSetup = {
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 2, y: 2 }, commanderId: G }]),
       enemy: soloArmy([
@@ -46,7 +46,7 @@ describe('武将', () => {
     const goal = { x: 5, y: 10 };
     expect(dist(unitOf(sim, 'P:a')!, goal)).toBeLessThan(dist({ x: 2, y: 2 }, goal) - cfg.speed);
     expect(sim.events.filter((ev) => ev.kind === 'order')).toEqual([
-      { time: 0, kind: 'order', unit: 'P:a', aim: 'raid', intent: { kind: 'goal' }, reaction: 'advance' },
+      { time: 0, kind: 'order', unit: 'P:a', aim: 'raid', intent: { kind: 'goal' }, reaction: 'pass' },
     ]);
   });
 
@@ -57,7 +57,7 @@ describe('武将', () => {
     const view = battlefieldViewFor(self, [self], {
       time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), insightRange: 0, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     });
-    expect(general.decide(view)).toEqual({ aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'advance' });
+    expect(general.decide(view)).toEqual({ aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'pass' });
   });
 
   it('待ちのある部隊は味方の接敵まで動かず、接敵のあとに動き出す', () => {
@@ -83,7 +83,7 @@ describe('武将', () => {
     const orders = r.events.filter((ev) => ev.kind === 'order' && ev.unit === 'P:w');
     expect(orders.map((ev) => ev.kind === 'order' && [ev.time, ev.intent.kind, ev.reaction])).toEqual([
       [0, 'hold', 'hold'],
-      [contact.time, 'goal', 'advance'],
+      [contact.time, 'goal', 'pass'],
     ]);
   });
 
@@ -135,7 +135,7 @@ describe('武将', () => {
     // 待っている間（今の狙いが「時機を待つ」）は待ち続ける
     expect(general.decide(battlefieldViewFor(self, [self, enemy], { ...context, currentAim: 'wait', currentIntent: { kind: 'hold' } }))?.aim).toBe('wait');
     const moving = battlefieldViewFor(self, [self, enemy], { ...context, currentAim: 'raid', currentIntent: { kind: 'goal' } });
-    expect(general.decide(moving)).toEqual({ aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'advance' });
+    expect(general.decide(moving)).toEqual({ aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'pass' });
   });
 
   it('同じ指示を出し直しても、経路をどこまで進んだかを保つ', () => {
@@ -243,6 +243,43 @@ describe('武将', () => {
     expect(general.decide(view('wait'))?.intent).toEqual({ kind: 'move', point: { x: 9.5, y: 8.5 } });
     // 端を進んでいて（狙いが「敵の本陣を目指す」）待っていたときは、今までどおり近い端を進んでいた端とみなす（#82）
     expect(general.decide(view('raid'))?.intent).toEqual({ kind: 'move', point: { x: 0.5, y: 8.5 } });
+  });
+
+  describe('押し通す部隊の個性「読み」', () => {
+    // (5, 2) から敵の本陣 (5, 10) へまっすぐ進む、押し通す部隊
+    const self: UnitView = {
+      id: 'P:a', side: 'player', type: 'spear', pos: { x: 5, y: 2 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
+    };
+    const ranges = makeConfig().insightRange;
+    const enemyAt = (id: string, x: number, y: number): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y } });
+    const decide = (insight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self, current?: { intent: OrderIntent; aim: string }) =>
+      general.decide(battlefieldViewFor(me, [me, ...enemies], {
+        time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight }), insightRange: ranges[insight],
+        goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: current?.intent, currentAim: current?.aim,
+      }));
+    const direct = { aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'pass' };
+    const via = (x: number, y: number) => ({ aim: 'raid', intent: { kind: 'move', point: { x, y } }, path: [{ x, y }, { x: 5, y: 10 }], reaction: 'pass' });
+    // 道の右寄りに、4.66 マス先の敵（範囲 4 の「2」には見えず、範囲 5.5 の「3」には見える）
+    const blocker = enemyAt('E:b', 6.2, 6.5);
+
+    it('読みの範囲の中に道をふさぐ敵がいれば、横にずらした経由点から本陣へ向かう。範囲の外なら、まっすぐ向かう', () => {
+      expect(decide('none', [blocker])).toEqual(direct);
+      expect(decide('r2', [blocker])).toEqual(direct);
+      expect(decide('r3', [blocker])).toEqual(via(4.5, 6.5));
+      expect(decide('r5', [blocker])).toEqual(via(4.5, 6.5));
+    });
+
+    it('まっすぐの道より大きく遠回りしないと避けられない敵なら、まっすぐ押し通す', () => {
+      expect(decide('r5', [enemyAt('E:b', 5, 6)])).toEqual(direct);
+    });
+
+    it('選んだ経由点は、ふさがれない限り、通り過ぎるまで変えない。通り過ぎたら、本陣へまっすぐ向かう', () => {
+      const current = { intent: via(4.5, 6.5).intent as OrderIntent, aim: 'raid' };
+      // 敵が少し動いて、今なら別の経由点のほうが短くても、選んだ経由点を進む
+      expect(decide('r5', [enemyAt('E:b', 6.4, 6.5)], self, current)).toEqual(via(4.5, 6.5));
+      // 経由点の高さを過ぎたら、まっすぐ向かう
+      expect(decide('r5', [blocker], { ...self, pos: { x: 4.5, y: 6.6 } }, current)).toEqual(direct);
+    });
   });
 
   describe('避ける部隊の個性「読み」', () => {

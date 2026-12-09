@@ -53,7 +53,7 @@ function bindFieldLineControls(redraw: () => void): void {
   }
 }
 
-const REACTION_LABEL: Record<Reaction, string> = { advance: '進む', hold: '止まる', retreat: '引く' };
+const REACTION_LABEL: Record<Reaction, string> = { advance: '進む', hold: '止まる', retreat: '引く', pass: '通り抜ける' };
 const unitLabel = (unit: UnitSetup, index: number) => `${index + 1} ${TYPE_NAME[unit.type]}`;
 /**
  * 部隊の読みの範囲（マス）。「読み」が効かない部隊（traitInEffect）や、読みが「なし」の部隊は 0
@@ -342,7 +342,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     stance: '持ち場が「前へ出る」部隊',
-    insight: '戦い方が「避ける」で、持ち場が「前へ出る」部隊',
+    insight: '持ち場が「前へ出る」部隊',
     caution: '戦い方が「避ける」で、持ち場が「前へ出る」部隊',
   };
 

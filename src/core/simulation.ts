@@ -219,6 +219,14 @@ export class Simulation {
     return this.units.filter((u) => u.alive && (side === undefined || u.side === side));
   }
 
+  /**
+   * 部隊が、索敵で見つけた敵に反応して経路を離れているか。
+   * 通り抜ける部隊は、道をふさぐ敵を見つけても経路を進み続けるので、離れていない
+   */
+  private chasing(u: UnitState): boolean {
+    return Boolean(u.target) && u.reaction !== 'pass';
+  }
+
   private inContact(a: UnitState, b: UnitState): boolean {
     return dist(a.pos, b.pos) <= this.cfg.unitDiameter + EPS;
   }
@@ -314,7 +322,7 @@ export class Simulation {
         reached[u.side] = true;
         // 本陣判定が先に成立しても、その移動で踏んだ頂点は履歴に残す。
         const waypoint = u.path[u.pathIdx];
-        if (arrived.has(u) && !u.target && waypoint && dist(u.pos, waypoint) <= EPS && !this.marchWait(u, t)) {
+        if (arrived.has(u) && !this.chasing(u) && waypoint && dist(u.pos, waypoint) <= EPS && !this.marchWait(u, t)) {
           this.logMarch({ time: this.time, kind: 'arrive', unit: u.id, waypointIndex: u.pathIdx });
         }
         this.events.push({ time: this.time, kind: 'goal', unit: u.id });
@@ -464,7 +472,10 @@ export class Simulation {
   private updateReaction(u: UnitState, t: number, checkRipples = true): void {
     const sight = this.cfg.sightRadius + EPS;
     const previous = u.target;
-    if (previous?.alive && dist(u.pos, previous.pos) <= sight) return;
+    // 通り抜ける部隊は、経路をふさぐ敵（と接触している敵）にだけ向かう。道から外れた敵は見失ったものとして経路へ戻る
+    const passing = u.reaction === 'pass';
+    const reacts = (enemy: UnitState) => !passing || this.inContact(u, enemy) || this.blocksPath(u, enemy);
+    if (previous?.alive && dist(u.pos, previous.pos) <= sight && reacts(previous)) return;
     const routeHasPriority = u.targetFromRipple && Boolean(this.nextPathPoint(u, t));
     if (previous?.alive && u.targetFromRipple && u.reaction === 'advance' && !routeHasPriority) return;
 
@@ -474,7 +485,7 @@ export class Simulation {
     for (const enemy of this.units) {
       if (!enemy.alive || enemy.side === u.side) continue;
       const distance = dist(u.pos, enemy.pos);
-      if (distance <= sight && distance < bestDistance) {
+      if (distance <= sight && distance < bestDistance && reacts(enemy)) {
         target = enemy;
         bestDistance = distance;
       }
@@ -485,7 +496,7 @@ export class Simulation {
     if (!target && previous && this.keepsRetreating(u, previous, sight)) target = previous;
 
     let fromRipple = false;
-    if (checkRipples && !target && u.warnings.size > 0 && !this.nextPathPoint(u, t)) {
+    if (checkRipples && !passing && !target && u.warnings.size > 0 && !this.nextPathPoint(u, t)) {
       if (u.targetFromRipple && previous?.alive && (u.warnings.get(previous) ?? 0) > t + EPS) {
         target = previous;
       } else {
@@ -514,7 +525,7 @@ export class Simulation {
         time: t, kind: 'reactStart', unit: u.id, target: target.id, reaction: u.reaction,
         ...(fromRipple && { source: 'ripple' }),
       });
-      if (!previous && u.pathIdx < u.path.length) {
+      if (!previous && u.pathIdx < u.path.length && this.chasing(u)) {
         this.marchingTo.delete(u);
         this.logMarch({
           time: t, kind: 'interrupt', unit: u.id, target: target.id, reaction: u.reaction,
@@ -522,6 +533,23 @@ export class Simulation {
         });
       }
     }
+  }
+
+  /**
+   * 敵 enemy が、部隊 u の経路の進む先をふさぐか：今いる位置から経路の次の点までの線分の、進む先（線分の始点より前）にいて、
+   * 線分からの距離が部隊の直径以下（そのまま進むと接触する）なら、ふさぐとみなす
+   */
+  private blocksPath(u: UnitState, enemy: UnitState): boolean {
+    const point = u.path[u.pathIdx];
+    if (!point) return false;
+    const toward = sub(point, u.pos);
+    const length2 = toward.x * toward.x + toward.y * toward.y;
+    if (length2 <= EPS * EPS) return false;
+    const rel = sub(enemy.pos, u.pos);
+    const t = (rel.x * toward.x + rel.y * toward.y) / length2;
+    if (t <= 0) return false;
+    const along = Math.min(t, 1);
+    return dist(enemy.pos, add(u.pos, scale(toward, along))) <= this.cfg.unitDiameter + EPS;
   }
 
   /** 引く部隊が、索敵範囲の外へ出た敵 target から、まだ引き続けるか */
@@ -535,7 +563,8 @@ export class Simulation {
   }
 
   private movement(u: UnitState, step: number, time: number): Vec | null {
-    if (u.target) {
+    // 通り抜ける部隊は、道をふさぐ敵を見つけても経路から外れずに進む（ふさぐ敵とはそのまま接触して戦う。追って横へそれないため）
+    if (u.target && this.chasing(u)) {
       if (u.reaction === 'hold') return null;
       const delta = sub(u.target.pos, u.pos);
       const distance = len(delta);
@@ -652,14 +681,14 @@ export class Simulation {
         }
         const waypoint = unit.pathIdx;
         // 到着時刻を記録し、次の区間へ進めるかはステップ開始時の条件で判定する。
-        if (!unit.target) this.nextPathPoint(unit, endTime, this.time, true);
+        if (!this.chasing(unit)) this.nextPathPoint(unit, endTime, this.time, true);
         const reachedWaypoint = unit.pathIdx !== waypoint;
         if (reachedWaypoint) blocked.delete(unit);
         if (remaining <= EPS || this.engagedEnemies(unit).length > 0) continue;
         if (reachedWaypoint) {
           // 狼煙はこのステップの移動を記録した後、次の反応判定でまとめて確認する。
           this.updateReaction(unit, endTime, false);
-          if (unit.target) continue;
+          if (this.chasing(unit)) continue;
         }
         const delta = this.movement(unit, remaining, this.time);
         // 経由点で向きを大きく変えるときは、このステップはそこで止まり、次のステップから回る
@@ -675,7 +704,7 @@ export class Simulation {
     // 前の部隊が経由点を越えた後も直進できない場合にだけ回り込む。
     for (const move of blocked.values()) {
       this.detourAroundAlly(move);
-      if (!move.unit.target) this.nextPathPoint(move.unit, endTime, this.time, true);
+      if (!this.chasing(move.unit)) this.nextPathPoint(move.unit, endTime, this.time, true);
       if (this.atGoal(move.unit)) arrived.add(move.unit);
     }
     return arrived;
@@ -722,7 +751,7 @@ export class Simulation {
     const { unit, remaining } = move;
     if (remaining <= EPS || this.atGoal(unit) || this.engagedEnemies(unit).length > 0) return;
 
-    let destination = unit.target
+    let destination = unit.target && this.chasing(unit)
       ? unit.reaction === 'advance' ? unit.target.pos : undefined
       : unit.path[unit.pathIdx];
     if (!destination) return;
@@ -732,7 +761,7 @@ export class Simulation {
       ally !== unit && ally.alive && ally.side === unit.side && this.blockedByAlly(unit, move.delta, ally));
     if (!blocker) return;
 
-    if (!unit.target && dist(destination, blocker.pos) < clearance - EPS) {
+    if (!this.chasing(unit) && dist(destination, blocker.pos) < clearance - EPS) {
       // 味方に重なる途中の点は飛ばす。終点がふさがれた場合は空くまで待つ。
       const arrivalTargets = this.arrivalTargets.get(unit.id);
       let next = unit.pathIdx;
@@ -875,7 +904,7 @@ export class Simulation {
   private moveUnit(unit: UnitState, delta: Vec): void {
     const distance = len(delta);
     if (distance > EPS) {
-      if (!unit.target && unit.pathIdx < unit.path.length && this.marchingTo.get(unit) !== unit.pathIdx) {
+      if (!this.chasing(unit) && unit.pathIdx < unit.path.length && this.marchingTo.get(unit) !== unit.pathIdx) {
         this.marchingTo.set(unit, unit.pathIdx);
         // 最初に移動が見える観戦フレームに合わせる。
         this.logMarch({ time: this.time + this.cfg.dt, kind: 'depart', unit: unit.id, waypointIndex: unit.pathIdx });
@@ -967,8 +996,8 @@ export class Simulation {
       ripples,
       units: units.map((u) => {
         const engaged = this.engagedEnemies(u).length > 0;
-        const marchWait = !engaged && (!u.target || u.reaction === 'hold') ? this.marchWait(u, time) : undefined;
-        this.recordMarchWait(u, u.target ? undefined : marchWait, time);
+        const marchWait = !engaged && (!this.chasing(u) || u.reaction === 'hold') ? this.marchWait(u, time) : undefined;
+        this.recordMarchWait(u, this.chasing(u) ? undefined : marchWait, time);
         return {
           id: u.id,
           side: u.side,

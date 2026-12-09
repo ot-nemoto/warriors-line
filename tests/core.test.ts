@@ -1122,7 +1122,7 @@ function seededRandom(seed: number): () => number {
  */
 function randomArmy(random: () => number): ArmySetup {
   const types = ['spear', 'cavalry', 'archer'] as const;
-  const reactions = ['advance', 'hold', 'retreat'] as const;
+  const reactions = ['advance', 'hold', 'retreat', 'pass'] as const;
   const commanders = [undefined, ...Object.keys(COMMANDERS)];
   const pick = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)];
   const cells = new Set<number>();
@@ -1154,6 +1154,44 @@ function randomArmy(random: () => number): ArmySetup {
   }
   return { units };
 }
+
+describe('反応「通り抜ける」', () => {
+  // (5, 2) から、経路 path を進む部隊。敵は配置できる範囲（y ≥ 7）に置く
+  const run = (enemy: Partial<UnitSetup> & { pos: { x: number; y: number } }, path = [{ x: 5, y: 10 }], timeLimit = 15) => runBattle({
+    player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 2 }, path, reaction: 'pass' }]),
+    enemy: soloArmy([{ id: 'e', type: 'spear', reaction: 'hold', ...enemy }]),
+  }, makeConfig({ timeLimit }));
+  const reactions = (r: ReturnType<typeof run>) => r.events.filter((ev) => (ev.kind === 'reactStart' && ev.unit === 'P:a') || ev.kind === 'contact');
+
+  it('経路の横の敵（そのまま進んでも接触しない敵）には、索敵範囲に入っても向かわず、経路を進む', () => {
+    // 経路から 1.3 マス横：索敵範囲（1.5）には入るが、部隊の直径（1）より離れている
+    const r = run({ pos: { x: 6.3, y: 8 } });
+    expect(reactions(r)).toEqual([]);
+    expect(r).toMatchObject({ winner: 'player', reason: 'goal' });
+  });
+
+  it('後ろの敵には向かわない', () => {
+    // (5, 8) まで上がってから左へ曲がる。曲がったあと、(6.2, 7.2) の敵は索敵範囲の中で、後ろになる
+    const r = run({ pos: { x: 6.2, y: 7.2 } }, [{ x: 5, y: 8 }, { x: 2, y: 8 }]);
+    expect(reactions(r)).toEqual([]);
+    expect(r.frames.at(-1)!.units.find((u) => u.id === 'P:a')).toMatchObject({ x: 2, y: 8 });
+  });
+
+  it('経路をふさぐ敵には反応し、経路を進んで接触して戦う', () => {
+    const r = run({ pos: { x: 5.6, y: 8 } });
+    expect(r.events.find((ev) => ev.kind === 'reactStart' && ev.unit === 'P:a')).toMatchObject({ target: 'E:e', reaction: 'pass' });
+    expect(r.events.some((ev) => ev.kind === 'contact')).toBe(true);
+  });
+
+  it('道をふさぐ敵を見つけても、追って経路からそれず、敵が経路から外れたら、反応をやめて進み続ける', () => {
+    // 経路の上にいた敵が、4.5 秒から横へ離れていく（自分の経路を進み続ける敵）。接触する前に経路から外れる
+    const r = run({ pos: { x: 5, y: 7.5 }, path: [{ x: 9.5, y: 7.5 }], marchStart: { kind: 'time', seconds: 4.5 }, reaction: 'pass' });
+    const changes = r.events.flatMap((ev) => (ev.kind === 'reactStart' && ev.unit === 'P:a' ? ['start'] : ev.kind === 'reactEnd' && ev.unit === 'P:a' ? [`end:${ev.why}`] : []));
+    expect(changes).toEqual(['start', 'end:lost']);
+    expect(r.events.some((ev) => ev.kind === 'contact')).toBe(false);
+    expect(r).toMatchObject({ winner: 'player', reason: 'goal' });
+  });
+});
 
 describe('上下を反転した対戦の対称性', () => {
   it.each([3, 2.92])('正面から近づく 2 部隊は、どちらが先に動くステップでも同じ距離ずつ進んで接敵する（プレイヤーの y=%s）', (y) => {
