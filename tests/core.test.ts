@@ -763,6 +763,35 @@ describe('補助的な確認', () => {
     expect(worst).toBeLessThan(2.1);
   }, 60_000);
 
+  it('直進が味方にふさがれている部隊は、行き先の向きへ回らずに、今の向きに近い側から回り込む', () => {
+    // 東へ進んで経由点に着くと、行き先は北。経由点では北の味方に接していて、北へは進めない。
+    // 北へ 90 度回ってから回り込む向き（東か西）へ回り直すと、その場で 180 度以上回ることになる（#75）。
+    const setup: BattleSetup = {
+      player: soloArmy([
+        { id: 'front', type: 'spear', pos: { x: 5.05, y: 1.6 } },
+        { id: 'back', type: 'spear', pos: { x: 4, y: 1 }, path: [{ x: 5.05, y: 1 }, { x: 5.05, y: 3 }] },
+      ]),
+      enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 9, y: 8 } }]),
+    };
+    const cfg = makeConfig({ timeLimit: 8 });
+    const trace = runBattle(setup, cfg).frames.map((frame) => frame.units.find((u) => u.id === 'P:back')!);
+    // 経由点に着いてから数える
+    const start = trace.findIndex((u) => u.x >= 5.05 - 1e-9);
+    expect(start).toBeGreaterThan(0);
+    let turned = 0;
+    let i = start + 1;
+    for (; i < trace.length && trace[i].y < 1.6; i++) {
+      const d = trace[i].heading - trace[i - 1].heading;
+      turned += Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    }
+    // 味方の横まで進んでいる
+    expect(i).toBeLessThan(trace.length);
+    // 東から味方の周りを北へ回るだけなので、向きの変化は合わせて 90 度ほどに収まる
+    expect(turned).toBeLessThan((Math.PI / 2) * 1.2);
+    // 味方の東側を回る
+    expect(trace[i].x).toBeGreaterThan(5.05);
+  });
+
   it('1 ステップで回り切れるゆるい曲がりでは止まらずに進む', () => {
     const setup: BattleSetup = {
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 1 }, path: [{ x: 5, y: 2 }, { x: 5.05, y: 3 }] }]),
