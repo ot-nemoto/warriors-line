@@ -4,7 +4,7 @@ import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
 import type { TraitId } from '../core/traits';
 import type { Vec } from '../core/types';
-import { AIM_SCORE, chooseAim, MATCHUP_REACH, SUPPORT_MATCHUP_WEIGHT, SUPPORT_REACH, type AimCandidate, type AimId } from './aims';
+import { AIM_SCORE, chooseAim, MATCHUP_REACH, PROTECT_RANGE, SUPPORT_MATCHUP_WEIGHT, SUPPORT_REACH, type AimCandidate, type AimId } from './aims';
 
 /** 狙い「近くの敵を討つ」：一番近い敵へまっすぐ向かう。敵がいなければ選べない */
 function strikeNearest(view: BattlefieldView): AimCandidate | undefined {
@@ -75,6 +75,31 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'support', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' } };
 }
 
+/**
+ * 個性「守り」で足す、狙い「自軍の本陣を守る」：自軍の本陣から守る範囲以内にいる敵のうち、本陣に一番近い敵
+ * （同じなら自分に近い敵、それも同じなら先に並んでいる敵）を、自分のほうが本陣に近い（間に入れる）なら止めに行く。
+ * 点数は、敵が本陣に近いほど高い（範囲の端で base、本陣の中心で decisive）ので、ほかの狙いより先に選ぶ。
+ * 戻らない段階のとき、自分が交戦中のとき（戦いを離れられないため）、範囲に敵がいないときは選べない。
+ * 本陣に一番近い敵より自分が本陣から遠いときも選ばず、型の決まりに任せる（進む速さはどの部隊も同じなので、追っても間に入れない。
+ * その外側の敵を止めに行くと、本陣の目の前の敵を放っておくことになるため。#99 のレビュー）
+ */
+function protectGoal(view: BattlefieldView): AimCandidate | undefined {
+  const { self, ownGoal } = view;
+  const range = PROTECT_RANGE[view.traits.protect];
+  if (range <= 0 || self.engaged) return undefined;
+  const mine = dist(self.pos, ownGoal);
+  let best: { enemy: UnitView; toGoal: number; toSelf: number } | undefined;
+  for (const enemy of view.enemies) {
+    const toGoal = dist(enemy.pos, ownGoal);
+    if (toGoal > range) continue;
+    const toSelf = dist(self.pos, enemy.pos);
+    if (!best || toGoal < best.toGoal || (toGoal === best.toGoal && toSelf < best.toSelf)) best = { enemy, toGoal, toSelf };
+  }
+  if (!best || mine >= best.toGoal) return undefined;
+  const score = AIM_SCORE.base + (AIM_SCORE.decisive - AIM_SCORE.base) * (1 - best.toGoal / range);
+  return { aim: 'defend', score, order: { intent: { kind: 'attack', target: best.enemy.id }, path: [best.enemy.pos], reaction: 'advance' } };
+}
+
 /** 狙い「敵の本陣を目指す」：敵の本陣へまっすぐ向かう */
 function rushGoal(view: BattlefieldView): AimCandidate {
   return { aim: 'raid', score: AIM_SCORE.base, order: { intent: { kind: 'goal' }, path: [view.enemyGoal], reaction: 'advance' } };
@@ -83,10 +108,11 @@ function rushGoal(view: BattlefieldView): AimCandidate {
 /**
  * 突撃型の狙いの候補と優先順：一番近い敵を討ち、敵がいなければ本陣を目指す。
  * 個性「援護」「相性」があれば、劣勢な味方の援護と、相性の良い敵を先に考える（どれも同じ点数なので、優先順で選ぶ）。
- * 援護を相性より先にするのは、劣勢な味方を放っておくと、全滅（負け条件）に近づくため
+ * 援護を相性より先にするのは、劣勢な味方を放っておくと、全滅（負け条件）に近づくため。
+ * 個性「守り」の「自軍の本陣を守る」は、点数がほかより高いので先に選ぶ（範囲のちょうど端で同じ点数のときのため、優先順でも先頭）
  */
-const CHARGER_AIMS: readonly AimId[] = ['support', 'matchup', 'strike', 'raid'];
-/** 突撃型の狙いの候補 */
+const CHARGER_AIMS: readonly AimId[] = ['defend', 'support', 'matchup', 'strike', 'raid'];
+/** 突撃型の狙いの候補（守りを除く。待機型では「時機を待つ」をこの前に入れるので、守りは型ごとに先頭に足す） */
 const chargerCandidates = (view: BattlefieldView) => [supportAlly(view), strikeFavoured(view), strikeNearest(view), rushGoal(view)];
 
 /** 突撃型：開戦から一番近い敵へ向かう */
@@ -94,9 +120,9 @@ const charger: Commander = {
   id: 'charger',
   name: '突撃型',
   description: '開戦からすぐに一番近い敵へ向かい、敵がいなければ敵の本陣を目指す。個性「相性」があると、兵種の相性が有利な敵を選んで向かう。個性「援護」があると、劣勢な味方を先に助けに行く。',
-  traits: ['matchup', 'support'],
+  traits: ['matchup', 'support', 'protect'],
   aims: CHARGER_AIMS,
-  decide: (view) => chooseAim(chargerCandidates(view), CHARGER_AIMS),
+  decide: (view) => chooseAim([protectGoal(view), ...chargerCandidates(view)], CHARGER_AIMS),
 };
 
 /** 待機型が動き出す、敵との中心間の距離 */
@@ -118,16 +144,16 @@ function waitForCue(view: BattlefieldView): AimCandidate | undefined {
 }
 
 /** 待機型の狙いの候補と優先順：きっかけまで待ち、そのあとは突撃型と同じ */
-const WAITER_AIMS: readonly AimId[] = ['wait', ...CHARGER_AIMS];
+const WAITER_AIMS: readonly AimId[] = ['defend', 'wait', ...CHARGER_AIMS.filter((aim) => aim !== 'defend')];
 
 /** 待機型：味方の接敵か、敵の接近まで動かない。それもないまま一定の時間がたったら動き出す */
 const waiter: Commander = {
   id: 'waiter',
   name: '待機型',
   description: `味方のだれかが接敵するか、敵が${WAITER_ALERT_DISTANCE}マスまで近づくまでその場で待ち、そのあとは突撃型と同じに動く。どちらも起きなくても、開戦から${WAITER_PATIENCE}秒たったら動き出す。`,
-  traits: ['matchup', 'support'],
+  traits: ['matchup', 'support', 'protect'],
   aims: WAITER_AIMS,
-  decide: (view) => chooseAim([waitForCue(view), ...chargerCandidates(view)], WAITER_AIMS),
+  decide: (view) => chooseAim([protectGoal(view), waitForCue(view), ...chargerCandidates(view)], WAITER_AIMS),
 };
 
 /** 本陣狙い型が進む、戦場の端からの距離 */
@@ -245,17 +271,17 @@ function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
   return { intent: { kind: 'move', point: lane.point }, path: [lane.point, enemyGoal], reaction: pushing ? 'advance' : 'retreat' };
 }
 
-/** 本陣狙い型の狙いの候補：敵の本陣を目指すだけ */
-const RAIDER_AIMS: readonly AimId[] = ['raid'];
+/** 本陣狙い型の狙いの候補：敵の本陣を目指す。個性「守り」があれば、自軍の本陣に迫る敵を先に止めに戻る */
+const RAIDER_AIMS: readonly AimId[] = ['defend', 'raid'];
 
 /** 本陣狙い型：戦場の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む */
 const raider: Commander = {
   id: 'raider',
   name: '本陣狙い型',
   description: '戦場の左右の端のうち敵の少ない側を進み、横から敵の本陣を目指す。本陣の近くまでは、敵を見つけると引いて戦いを避ける。個性「読み」があると、通り道の先をふさぐ敵を見て、待ったり反対の端へ移ったりする。',
-  traits: ['caution', 'insight'],
+  traits: ['caution', 'insight', 'protect'],
   aims: RAIDER_AIMS,
-  decide: (view) => chooseAim([{ aim: 'raid', score: AIM_SCORE.base, order: raidAlongEdge(view) }], RAIDER_AIMS),
+  decide: (view) => chooseAim([protectGoal(view), { aim: 'raid', score: AIM_SCORE.base, order: raidAlongEdge(view) }], RAIDER_AIMS),
 };
 
 /** 守将型が迎え撃つ、自軍の本陣の中心からの距離 */
@@ -283,7 +309,10 @@ function guardPost(view: BattlefieldView): AimCandidate['order'] {
   return { intent: { kind: 'move', point: post }, path: [post], reaction: 'hold' };
 }
 
-/** 守将型の狙いの候補：自軍の本陣を守るだけ */
+/**
+ * 守将型の狙いの候補：自軍の本陣を守るだけ。個性「守り」があれば、型の迎え撃つ範囲の外から迫る敵も、間に入れるなら止めに行く
+ * （守りで足す候補は点数が高いので先に選ぶ。同じ狙いで点数も同じなら、候補の並びで先の守りの候補を選ぶ）
+ */
 const GUARD_AIMS: readonly AimId[] = ['defend'];
 
 /** 守将型：自軍の本陣の近くにとどまり、本陣に近づいた敵だけを迎え撃つ */
@@ -291,8 +320,9 @@ const guard: Commander = {
   id: 'guard',
   name: '守将型',
   description: `自軍の本陣から${GUARD_POST_DISTANCE}マスの範囲にとどまり、本陣から${GUARD_RADIUS}マス以内に入った敵だけを迎え撃つ。`,
+  traits: ['protect'],
   aims: GUARD_AIMS,
-  decide: (view) => chooseAim([{ aim: 'defend', score: AIM_SCORE.base, order: guardPost(view) }], GUARD_AIMS),
+  decide: (view) => chooseAim([protectGoal(view), { aim: 'defend', score: AIM_SCORE.base, order: guardPost(view) }], GUARD_AIMS),
 };
 
 export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({

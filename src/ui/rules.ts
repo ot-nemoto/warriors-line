@@ -1,6 +1,6 @@
 import { makeConfig, type GameConfig } from '../core/config';
 import { TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId } from '../core/traits';
-import { MATCHUP_REACH, SUPPORT_REACH } from '../data/aims';
+import { MATCHUP_REACH, PROTECT_RANGE, SUPPORT_REACH } from '../data/aims';
 import { commanderNamesUsingTrait } from '../data/commanders';
 import './rules.css';
 
@@ -15,6 +15,7 @@ export function traitLevelNote(id: TraitId, level: string, cfg: GameConfig): str
     return `有利な敵を ${reach} マス近く、不利な敵を ${reach} マス遠くに見る`;
   }
   if (id === 'support' && level !== 'none') return `届く範囲 ${fmt(SUPPORT_REACH[level as keyof typeof SUPPORT_REACH])} マス`;
+  if (id === 'protect' && level !== 'none') return `守る範囲 ${fmt(PROTECT_RANGE[level as keyof typeof PROTECT_RANGE])} マス`;
   return '';
 }
 
