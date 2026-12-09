@@ -9,6 +9,7 @@ import {
   validateArmy,
   type BattleSetup,
   type Commander,
+  type OrderIntent,
   type UnitView,
 } from '../src/core';
 import { COMMANDERS, WAITER_PATIENCE } from '../src/data/commanders';
@@ -227,9 +228,12 @@ describe('武将', () => {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 0.5, y: 4 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
     };
     const enemyAt = (id: string, x: number, y: number, engaged = false): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y }, engaged });
-    const decide = (insight: 'none' | 'watch' | 'foresee', enemies: UnitView[], me: UnitView = self) => COMMANDERS.raider.decide(battlefieldViewFor(me, [me, ...enemies], {
+    const decide = (
+      insight: 'none' | 'watch' | 'foresee', enemies: UnitView[], me: UnitView = self,
+      currentIntent: OrderIntent = { kind: 'move', point: { x: 0.5, y: 8.5 } },
+    ) => COMMANDERS.raider.decide(battlefieldViewFor(me, [me, ...enemies], {
       time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight }),
-      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'move', point: { x: 0.5, y: 8.5 } },
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent,
     }));
     const left = { intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat' };
     const right = { intent: { kind: 'move', point: { x: 9.5, y: 8.5 } }, path: [{ x: 9.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat' };
@@ -254,6 +258,25 @@ describe('武将', () => {
     it('「先を読む」は、ふさぐ敵が交戦中か、反対の端の敵が少なくなければ、その場で待つ', () => {
       expect(decide('foresee', [enemyAt('E:b', 0.5, 6, true)])).toEqual(hold);
       expect(decide('foresee', [enemyAt('E:b', 0.5, 6), enemyAt('E:r', 9, 7)])).toEqual(hold);
+    });
+
+    it('待っている間も、進んでいた端を覚えていて、端を変えずに待ち続ける', () => {
+      const blocker = enemyAt('E:b', 0.5, 6);
+      // 1 回目の判断で待ち、2 回目（いまの指示は hold）も待つ。ふさぐ敵が交戦中の「先を読む」も同じ
+      expect(decide('watch', [blocker], self, { kind: 'hold' })).toEqual(hold);
+      expect(decide('foresee', [enemyAt('E:b', 0.5, 6, true)], self, { kind: 'hold' })).toEqual(hold);
+      // ふさぐ敵が離れたら、同じ端を進む（敵が 1 部隊多いだけでは、端を変えない）
+      expect(decide('watch', [enemyAt('E:off', 1.5, 7.5)], self, { kind: 'hold' })).toEqual(left);
+    });
+
+    it('「先を読む」は、曲がり角を過ぎたら端を変えずに待つ', () => {
+      const pastTurn: UnitView = { ...self, pos: { x: 0.5, y: 8.6 } };
+      expect(decide('foresee', [enemyAt('E:b', 1.8, 9.6)], pastTurn)).toEqual(hold);
+    });
+
+    it('曲がり角を過ぎても端に着いていなければ、端へ向かう線の上の敵を、ふさぐ敵とみなす', () => {
+      const crossing: UnitView = { ...self, pos: { x: 2.5, y: 8.6 } };
+      expect(decide('watch', [enemyAt('E:b', 1.5, 8.6)], crossing)).toEqual(hold);
     });
 
     it('本陣の近くで突っ込むときは、「読み」があっても待たない', () => {

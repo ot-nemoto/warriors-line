@@ -89,10 +89,12 @@ const raider: Commander = {
       point: { x, y: turnY },
       threat: ahead.filter((enemy) => Math.abs(enemy.pos.x - x) <= RAIDER_THREAT_DISTANCE).length,
     }));
+    const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
+    // 待っている間（個性「読み」で hold を出したあと）は、いる位置に近い端を、進んでいた端とみなす
+    // （hold の指示には端が入っていないので、端を選び直すと、待つつもりが端を変えてしまうため。#82）
     const current = view.currentIntent?.kind === 'move'
       ? lanes.find((lane) => lane.point.x === (view.currentIntent as { point: Vec }).point.x)
-      : undefined;
-    const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
+      : view.currentIntent?.kind === 'hold' ? nearer : undefined;
     const other = (lane: (typeof lanes)[number]) => (lane === lanes[0] ? lanes[1] : lanes[0]);
     // 一度選んだ側は、反対側の敵が目立って少なくならない限り変えない（行ったり来たりしないため）
     let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
@@ -103,7 +105,9 @@ const raider: Commander = {
     // 個性「読み」: 通り道の先をふさぐ敵を見て、待つか反対の端へ移る（#82）。本陣の近くで突っ込むときは使わない
     const insight = view.traits.insight;
     if (insight !== 'none' && !pushing) {
-      const toward = pastTurn ? enemyGoal : lane.point;
+      // 曲がり角を過ぎても、端に着くまでは端へ向かう（経路の最初の点）
+      const atLane = Math.abs(self.pos.x - lane.point.x) <= RAIDER_TURN_TOLERANCE;
+      const toward = pastTurn && atLane ? enemyGoal : lane.point;
       const blocker = blockingEnemy(view, toward);
       if (blocker) {
         const switchable = insight === 'foresee' && !blocker.engaged && !pastTurn && other(lane).threat < lane.threat;
