@@ -464,7 +464,9 @@ export class Simulation {
   private updateReaction(u: UnitState, t: number, checkRipples = true): void {
     const sight = this.cfg.sightRadius + EPS;
     const previous = u.target;
-    if (previous?.alive && dist(u.pos, previous.pos) <= sight) return;
+    // 引く部隊は、狙っている敵が索敵範囲より少し遠くなるまで引き続ける（境目で見つける・見失うを繰り返し、そのたびに反転しないため。#77）
+    const keep = u.reaction === 'retreat' ? sight + this.cfg.retreatReleaseMargin : sight;
+    if (previous?.alive && dist(u.pos, previous.pos) <= keep) return;
     const routeHasPriority = u.targetFromRipple && Boolean(this.nextPathPoint(u, t));
     if (previous?.alive && u.targetFromRipple && u.reaction === 'advance' && !routeHasPriority) return;
 

@@ -531,7 +531,8 @@ describe('進軍のタイミング', () => {
   });
 
   it('後退後の待機は直前の頂点ではなく実際の座標で記録する', () => {
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 2 });
+    // 索敵範囲の境目で見失い、経路へ戻るところを確かめるので、引く反応をやめる距離に余裕を持たせない
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 0, deployDepth: 6, timeLimit: 2 });
     const result = runBattle({
       player: soloArmy([{
         id: 'march', type: 'spear', pos: { x: 3, y: 2 }, reaction: 'retreat',
@@ -550,7 +551,8 @@ describe('進軍のタイミング', () => {
   });
 
   it('索敵による経路の中断と同じ区間への再出発を記録する', () => {
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 0.8 });
+    // 索敵範囲の境目で見失い、同じ区間へ再出発するところを確かめるので、引く反応をやめる距離に余裕を持たせない
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 0, deployDepth: 6, timeLimit: 0.8 });
     const result = runBattle({
       player: soloArmy([{
         id: 'march', type: 'spear', pos: { x: 3, y: 3 },
@@ -568,6 +570,28 @@ describe('進軍のタイミング', () => {
       const step = Math.round(event.time / cfg.dt);
       expect(result.frames[step].units[0].y).toBeGreaterThan(result.frames[step - 1].units[0].y);
     }
+  });
+
+  it('引く部隊は、狙っている敵が索敵範囲＋余裕の距離より遠くなるまで引き続ける', () => {
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, retreatReleaseMargin: 1, deployDepth: 6, timeLimit: 3 });
+    const result = runBattle({
+      player: soloArmy([{ id: 'march', type: 'spear', pos: { x: 3, y: 3 }, path: [{ x: 3, y: 5 }], reaction: 'retreat' }]),
+      enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 3, y: 4.2 }, reaction: 'hold' }]),
+    }, cfg);
+    const ends = result.events.filter((event) => event.kind === 'reactEnd' && event.unit === 'P:march');
+    // 見失うのは 1 回だけで、そのときの敵との距離は索敵範囲＋余裕（2.5 マス）を超えている
+    expect(ends).toHaveLength(1);
+    const step = Math.round(ends[0].time / cfg.dt);
+    const [march, enemy] = ['P:march', 'E:enemy'].map((id) => result.frames[step].units.find((u) => u.id === id)!);
+    const distance = Math.hypot(march.x - enemy.x, march.y - enemy.y);
+    expect(distance).toBeGreaterThan(cfg.sightRadius + cfg.retreatReleaseMargin);
+    expect(distance).toBeLessThan(cfg.sightRadius + cfg.retreatReleaseMargin + cfg.speed * cfg.dt + 1e-9);
+    // 索敵範囲の外へ出た後も、余裕の距離までは下がり続ける（その間に経路へ戻らない）
+    const outside = result.frames.findIndex((frame) => {
+      const [m, e] = ['P:march', 'E:enemy'].map((id) => frame.units.find((u) => u.id === id)!);
+      return Math.hypot(m.x - e.x, m.y - e.y) > cfg.sightRadius + 1e-9;
+    });
+    for (let i = outside + 1; i <= step; i++) expect(result.frames[i].units[0].y).toBeLessThan(result.frames[i - 1].units[0].y);
   });
 
   it('指定した味方の最初の接敵で出発し、合図が来なければ待つ', () => {
