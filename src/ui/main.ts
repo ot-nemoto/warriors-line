@@ -1080,9 +1080,16 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const units = enemyUnits();
     const unit = enemySelection(units);
     const commander = unit && commanderOf(unit);
-    const shared = units.every((enemy) => enemy.commanderId === units[0].commanderId) ? units[0].commanderId ?? '' : undefined;
-    const commanderOptions = (current: string | undefined) => `
-      <option value="" ${current === '' ? 'selected' : ''}>なし（プリセットの経路）</option>
+    // 選択欄の値は、プリセットの武将に代えて付けた武将。代えていなければ ''（プリセットどおり）
+    const assigned = plan.enemyCommanders?.[plan.presetId] ?? {};
+    const choiceOf = (enemy: UnitSetup) => assigned[enemy.id] ?? '';
+    const shared = units.every((enemy) => choiceOf(enemy) === choiceOf(units[0])) ? choiceOf(units[0]) : undefined;
+    const presetCommanderName = (enemy: UnitSetup | undefined) => {
+      const id = enemy && preset.army.units.find((original) => original.id === enemy.id)?.commanderId;
+      return id === undefined ? undefined : COMMANDERS[id]?.name;
+    };
+    const commanderOptions = (current: string | undefined, presetName?: string) => `
+      <option value="" ${current === '' ? 'selected' : ''}>プリセットどおり${presetName ? `（${esc(presetName)}）` : ''}</option>
       ${Object.values(COMMANDERS).map((option) => `<option value="${esc(option.id)}"
         ${current === option.id ? 'selected' : ''}>${esc(option.name)}</option>`).join('')}`;
     const route = unit?.path.map((_, index) => {
@@ -1099,7 +1106,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         ${shared === undefined ? '<span class="small">（今は部隊ごとに異なる）</span>' : ''}</div>
       ${unitGrid(units, 'enemy', (enemy) => enemy === unit)}
       ${unit ? `<div class="unit-properties">
-        <div><label for="enemy-commander">武将</label> <select id="enemy-commander">${commanderOptions(unit.commanderId ?? '')}</select></div>
+        <div><label for="enemy-commander">武将</label> <select id="enemy-commander">${commanderOptions(choiceOf(unit), presetCommanderName(unit))}</select></div>
       </div>
       <dl class="enemy-facts">
         <div><dt>兵種</dt><dd>${TYPE_NAME[unit.type]}</dd></div>
