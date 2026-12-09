@@ -46,7 +46,7 @@ export const TRAITS = Object.freeze({
     description: '敵の本陣へ向かうか、自軍の本陣の前にとどまるか。',
     levels: {
       front: { name: '前へ出る', description: '敵の本陣を目指す。' },
-      base: { name: '本陣の前', description: '自軍の本陣から 2 マスの範囲にとどまり、本陣から 3 マス以内に入った敵を迎え撃つ。' },
+      base: { name: '本陣の前', description: '自軍の本陣から 2 マスの範囲にとどまり、本陣から 3 マス以内に入った敵を迎え撃つ。相性・援護・守りを付けると、持ち場を離れて敵へ向かうことがある。' },
     },
     defaultLevel: 'front',
   }),

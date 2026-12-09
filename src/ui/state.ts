@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG, makeConfig, type DamageMode, type GameConfig } from '../core/config';
-import { TRAITS, TRAIT_IDS, type TraitSetup } from '../core/traits';
+import { TRAITS, TRAIT_IDS, type TraitId, type TraitSetup } from '../core/traits';
 import type { ArmySetup, Reaction, UnitSetup, UnitType, Vec } from '../core/types';
 import { GENERAL_ID } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
@@ -67,12 +67,13 @@ export function configFor(plan: PlayerPlan): GameConfig {
 /**
  * 前の版の武将の型を、同じ動きになる個性に読み替える（型は 0008 でなくした）。
  * 突撃型（charger）は個性なしになる。
+ * dropped は、その型では効かなかったので、保存してあっても捨てる個性（今はどの部隊にも効くので、残すと動きが変わる。#102 のレビュー）
  */
-const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, TraitSetup>> = {
-  charger: {},
-  waiter: { waiting: 'cue' },
-  raider: { stance: 'avoid' },
-  guard: { post: 'base' },
+const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, { traits: TraitSetup; dropped: readonly TraitId[] }>> = {
+  charger: { traits: {}, dropped: [] },
+  waiter: { traits: { waiting: 'cue' }, dropped: [] },
+  raider: { traits: { stance: 'avoid' }, dropped: ['matchup', 'support'] },
+  guard: { traits: { post: 'base' }, dropped: ['matchup', 'support'] },
 };
 
 /** 初期状態：槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通す） */
@@ -111,7 +112,8 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
 /**
  * 読み込んだ作戦を、今の画面で扱える形にそろえる。
  * - 部隊は武将の判断で動くので、経路と進軍の合図を外し、全部隊に武将を付ける
- * - 前の版の武将の型は、同じ動きになる個性に読み替える（LEGACY_COMMANDER_TRAITS）。保存した個性があれば、そちらを優先する
+ * - 前の版の武将の型は、同じ動きになる個性に読み替える（LEGACY_COMMANDER_TRAITS）。保存した個性があれば、そちらを優先する。
+ *   ただし、その型では効かなかった個性は捨てる
  * - 個性は、今ある個性と段階の指定だけを残す（normalizeTraits）
  * - 前の版の、敵の部隊に付けた武将（enemyCommanders）は捨てる（敵はプリセットのまま使う）
  */
@@ -119,12 +121,14 @@ export function normalizePlan(plan: PlayerPlan): PlayerPlan {
   for (const unit of plan.army.units) {
     const legacy = typeof unit.commanderId === 'string' && Object.hasOwn(LEGACY_COMMANDER_TRAITS, unit.commanderId)
       ? LEGACY_COMMANDER_TRAITS[unit.commanderId]
-      : {};
-    const saved = typeof unit.traits === 'object' && unit.traits !== null && !Array.isArray(unit.traits) ? unit.traits : {};
+      : undefined;
+    // 保存した個性は、先に今ある個性と段階だけにそろえる（形の崩れた値で、読み替えた個性を消さないため）
+    const saved: Record<string, unknown> = { ...normalizeTraits(unit.traits) };
+    for (const id of legacy?.dropped ?? []) delete saved[id];
     unit.commanderId = GENERAL_ID;
     unit.path = [];
     delete unit.marchStart;
-    const traits = normalizeTraits({ ...legacy, ...saved });
+    const traits = normalizeTraits({ ...legacy?.traits, ...saved });
     if (traits) unit.traits = traits;
     else delete unit.traits;
   }

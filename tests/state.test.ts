@@ -60,6 +60,26 @@ describe('保存した作戦の読み込み', () => {
     expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
   });
 
+  it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の相性・援護）は捨てる。ほかの個性は残す', () => {
+    const plan = defaultPlan();
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'p2', insight: 'r2' } };
+    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: { matchup: 'm1', support: 's1' } };
+    plan.army.units[2] = { ...plan.army.units[2], commanderId: 'charger', traits: { matchup: 'm2', support: 's2' } };
+    const units = normalizePlan(plan).army.units;
+    expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'p2', insight: 'r2' });
+    expect(units[1].traits).toEqual({ post: 'base' });
+    expect(units[2].traits).toEqual({ matchup: 'm2', support: 's2' });
+  });
+
+  it('形の崩れた保存した個性があっても、型の読み替えは消えない', () => {
+    const plan = defaultPlan();
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'waiter', traits: { waiting: 'bogus' } as never };
+    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'raider', traits: 'broken' as never };
+    const units = normalizePlan(plan).army.units;
+    expect(units[0].traits).toEqual({ waiting: 'cue' });
+    expect(units[1].traits).toEqual({ stance: 'avoid' });
+  });
+
   it('最初の版（v1）の作戦は、配置と兵種を引き継ぎ、武将を付けて読み込む', () => {
     const legacy = {
       army: {

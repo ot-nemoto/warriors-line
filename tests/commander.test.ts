@@ -231,6 +231,20 @@ describe('武将', () => {
     });
   });
 
+  it('待ちのある、避ける部隊は、待ち終えて動き出すとき、敵の少ない側の端を選ぶ（待っていた位置に近い端に決めない）', () => {
+    const self: UnitView = {
+      id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 2, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
+    };
+    const enemy: UnitView = { ...self, id: 'E:e', side: 'enemy', pos: { x: 1, y: 6 } };
+    const view = (currentAim: string) => battlefieldViewFor(self, [self, enemy], {
+      time: 31, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...AVOID, ...WAIT }), insightRange: 0,
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'hold' }, currentAim,
+    });
+    expect(general.decide(view('wait'))?.intent).toEqual({ kind: 'move', point: { x: 9.5, y: 8.5 } });
+    // 端を進んでいて（狙いが「敵の本陣を目指す」）待っていたときは、今までどおり近い端を進んでいた端とみなす（#82）
+    expect(general.decide(view('raid'))?.intent).toEqual({ kind: 'move', point: { x: 0.5, y: 8.5 } });
+  });
+
   describe('避ける部隊の個性「読み」', () => {
     // 左の端（x = 0.5）を進む、避ける部隊
     const self: UnitView = {
@@ -244,7 +258,8 @@ describe('武将', () => {
       caution: 'low' | 'normal' | 'high' = 'normal',
     ) => general.decide(battlefieldViewFor(me, [me, ...enemies], {
       time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...AVOID, insight, caution }), insightRange: ranges[insight],
-      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent,
+      // 端を進んでいる部隊の、今の狙いは「敵の本陣を目指す」
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent, currentAim: 'raid',
     }));
     const goal = { x: 5, y: 10 };
     const left = { aim: 'raid', intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, goal], reaction: 'retreat' };

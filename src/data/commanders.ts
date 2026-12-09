@@ -197,12 +197,13 @@ function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
   const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
   // 待っている間（個性「読み」で hold を出したあと）は、いる位置に近い端を、進んでいた端とみなす
   // （hold の指示には端が入っていないので、端を選び直すと、待つつもりが端を変えてしまうため。#82）
+  // 個性「待ち」の hold（狙いが「時機を待つ」）は、まだ端を選んでいないので、ここには含めない（#102 のレビュー）
   // 向かっている地点（読みで反対の端へ移る途中に待つときは、hold にも移る先の地点が入っている）
   const intent = view.currentIntent;
   const target = intent?.kind === 'move' || intent?.kind === 'hold' ? intent.point : undefined;
   const current = target
     ? lanes.find((lane) => lane.point.x === target.x)
-    : intent?.kind === 'hold' ? nearer : undefined;
+    : intent?.kind === 'hold' && view.currentAim === 'raid' ? nearer : undefined;
   const other = (lane: (typeof lanes)[number]) => (lane === lanes[0] ? lanes[1] : lanes[0]);
   // 一度選んだ側は、反対側の敵が目立って少なくならない限り変えない（行ったり来たりしないため）
   let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));

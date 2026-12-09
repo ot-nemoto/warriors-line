@@ -100,7 +100,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       <div class="panel" id="panel">
         <section class="unit-panel">
           <h2>部隊ごとの指示</h2>
-          <p class="small">決めるのは、部隊の兵種・配置と武将・個性だけです。戦闘が始まると、各部隊は武将の判断で動きます。</p>
+          <p class="small">決めるのは、部隊の兵種・配置・個性だけです。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
           <div class="setup-tabs" role="tablist" aria-label="対戦準備">
             ${tabKeys.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
@@ -213,7 +213,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
       ctx.setLineDash([]);
     }
-    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると武将と個性を確認できます。';
+    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると兵種と個性を確認できます。';
   }
 
   /** 選択中の部隊をまとめて delta だけ動かす（配置範囲内に収め、重なるなら動かさない） */
@@ -356,7 +356,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return { inactive: false, note: `選んだ部隊のうち、${applying} 部隊にだけ効きます（効くのは${condition}）。` };
   }
 
-  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効く武将を添える */
+  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効くかどうかの注記を添える */
   function traitControls(units: UnitSetup[]): string {
     return `<fieldset class="trait-controls">
       <legend>個性</legend>
@@ -515,7 +515,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     showBattle();
   });
   panel.querySelector('#reset')!.addEventListener('click', () => {
-    if (!confirm('部隊の配置と武将、対戦設定を初期状態に戻しますか？')) return;
+    if (!confirm('部隊の配置と個性、対戦設定を初期状態に戻しますか？')) return;
     plan = defaultPlan();
     selectedEnemyId = undefined;
     selectUnit(plan.army.units[0]);

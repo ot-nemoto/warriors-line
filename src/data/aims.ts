@@ -60,7 +60,7 @@ export function aimLabel(id: string | undefined): string | undefined {
 export const AIM_SCORE = Object.freeze({
   /** 勝ち・負けに直結する（敵の本陣に無傷で着ける、自軍の本陣が今にも落ちる） */
   decisive: 100,
-  /** 型の基本の狙い */
+  /** 部隊の基本の狙い（持ち場を守る・敵の本陣を目指す） */
   base: 50,
 });
 
