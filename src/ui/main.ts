@@ -6,6 +6,7 @@ import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange, validateArmyForMatch } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
+import { aimLabel } from '../data/aims';
 import { commanderNamesUsingTrait, COMMANDERS } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawBattleAlert, drawBattleRipple, drawInsightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
@@ -607,7 +608,8 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
   function historyLabel(event: HistoryEvent): string {
     const unit = battleUnits.get(event.unit);
     const commander = unit && commanderOf(unit);
-    return `武将「${commander?.name ?? '不明'}」の指示：${intentLabel(event.intent)}・索敵時は「${REACTION_LABEL[event.reaction]}」`;
+    const aim = aimLabel(event.aim);
+    return `武将「${commander?.name ?? '不明'}」の${aim ? `狙い：${aim}・` : ''}指示：${intentLabel(event.intent)}・索敵時は「${REACTION_LABEL[event.reaction]}」`;
   }
 
   const section = document.createElement('section');
