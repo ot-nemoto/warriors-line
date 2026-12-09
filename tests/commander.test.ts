@@ -51,7 +51,7 @@ describe('武将', () => {
       id: 'P:a', side: 'player', type: 'spear', pos: { x: 2, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const view = battlefieldViewFor(self, [self], {
-      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), insightRange: 0, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     });
     expect(COMMANDERS.charger.decide(view)).toEqual({ intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'advance' });
   });
@@ -125,7 +125,7 @@ describe('武将', () => {
       id: 'P:w', side: 'player', type: 'archer', pos: { x: 5, y: 1 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const enemy: UnitView = { ...self, id: 'E:e', side: 'enemy', pos: { x: 5, y: 9 } };
-    const context = { time: 10, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } } };
+    const context = { time: 10, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), insightRange: 0, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } } };
     // 接敵した味方は撃破され、敵も 3 マスより遠い
     expect(COMMANDERS.waiter.decide(battlefieldViewFor(self, [self, enemy], context))?.intent).toEqual({ kind: 'hold' });
     const moving = battlefieldViewFor(self, [self, enemy], { ...context, currentIntent: { kind: 'attack', target: 'E:x' } });
@@ -218,7 +218,7 @@ describe('武将', () => {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 3, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const view = battlefieldViewFor(self, [self], {
-      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), insightRange: 0, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     });
     expect(COMMANDERS.raider.decide(view)).toEqual({
       intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat',
@@ -226,65 +226,110 @@ describe('武将', () => {
   });
 
   describe('本陣狙い型の個性「読み」', () => {
-    // 左の端（x = 0.5）を進む本陣狙い型と、その通り道の 2 マス先にいる敵
+    // 左の端（x = 0.5）を進む本陣狙い型
     const self: UnitView = {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 0.5, y: 4 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
     };
-    const enemyAt = (id: string, x: number, y: number, engaged = false): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y }, engaged });
+    const ranges = makeConfig().insightRange;
+    const enemyAt = (id: string, x: number, y: number): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y } });
     const decide = (
-      insight: 'none' | 'watch' | 'foresee', enemies: UnitView[], me: UnitView = self,
+      insight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self,
       currentIntent: OrderIntent = { kind: 'move', point: { x: 0.5, y: 8.5 } },
+      caution: 'low' | 'normal' | 'high' = 'normal',
     ) => COMMANDERS.raider.decide(battlefieldViewFor(me, [me, ...enemies], {
-      time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight }),
+      time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight, caution }), insightRange: ranges[insight],
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent,
     }));
-    const left = { intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat' };
-    const right = { intent: { kind: 'move', point: { x: 9.5, y: 8.5 } }, path: [{ x: 9.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat' };
+    const goal = { x: 5, y: 10 };
+    const left = { intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, goal], reaction: 'retreat' };
+    const right = { intent: { kind: 'move', point: { x: 9.5, y: 8.5 } }, path: [{ x: 9.5, y: 8.5 }, goal], reaction: 'retreat' };
+    /** 高さ y で横切って右の端へ移る指示 */
+    const crossAt = (y: number) => ({
+      intent: { kind: 'move', point: { x: 9.5, y } }, path: [{ x: 9.5, y }, { x: 9.5, y: 8.5 }, goal], reaction: 'retreat',
+    });
     const hold = { intent: { kind: 'hold' }, path: [], reaction: 'retreat' };
+
+    it('段階が上がるほど、読みの範囲が広い（なしは読まない）', () => {
+      const levels = traitLevels('insight');
+      expect(levels[0]).toBe('none');
+      expect(ranges.none).toBe(0);
+      for (let i = 1; i < levels.length; i++) expect(ranges[levels[i]]).toBeGreaterThan(ranges[levels[i - 1]]);
+    });
 
     it('「なし」は、通り道の先に敵がいても、型の決まりどおり通り道を進む', () => {
       expect(decide('none', [enemyAt('E:b', 0.5, 6)])).toEqual(left);
     });
 
-    it('「様子を見る」は、通り道の先の近く（2.5 マス以内）に敵がいる間は、その場で待つ', () => {
-      expect(decide('watch', [enemyAt('E:b', 0.5, 6)])).toEqual(hold);
-      // 遠い敵、通り道から外れた敵、後ろの敵では待たない
-      expect(decide('watch', [enemyAt('E:far', 0.5, 6.6)])).toEqual(left);
-      expect(decide('watch', [enemyAt('E:side', 2.2, 5)])).toEqual(left);
-      expect(decide('watch', [enemyAt('E:back', 0.5, 2.5)])).toEqual(left);
+    it('読みの範囲の外の敵では道を変えず、範囲の中に入ると、詰まりそうな道を避けて反対の端へ移る', () => {
+      // 3 マス先の敵：範囲 2.5 の「1」には見えず、範囲 4 の「2」には見える
+      expect(decide('r1', [enemyAt('E:b', 0.5, 7)])).toEqual(left);
+      expect(decide('r2', [enemyAt('E:b', 0.5, 7)])).toEqual(crossAt(4));
     });
 
-    it('「先を読む」は、ふさぐ敵が交戦しておらず、反対の端のほうが敵が少なければ、反対の端へ移る', () => {
-      expect(decide('foresee', [enemyAt('E:b', 0.5, 6)])).toEqual(right);
+    it('道から離れた敵や、後ろの敵では、道を変えない', () => {
+      expect(decide('r5', [enemyAt('E:side', 2.5, 6)])).toEqual(left);
+      expect(decide('r5', [enemyAt('E:back', 0.5, 2)])).toEqual(left);
     });
 
-    it('「先を読む」は、ふさぐ敵が交戦中か、反対の端の敵が少なくなければ、その場で待つ', () => {
-      expect(decide('foresee', [enemyAt('E:b', 0.5, 6, true)])).toEqual(hold);
-      expect(decide('foresee', [enemyAt('E:b', 0.5, 6), enemyAt('E:r', 9, 7)])).toEqual(hold);
+    it('反対の端へは、斜めに戦場の真ん中を抜けず、横切って移る。横切る高さがふさがれていれば、下がってから横切る', () => {
+      // 真ん中の敵（5, 6.5）は、右の端の曲がり角へ斜めに向かう線の上にいるが、高さ 4 で横切る道からは離れている
+      expect(decide('r3', [enemyAt('E:b', 0.5, 6.5), enemyAt('E:c', 5, 6.5)])).toEqual(crossAt(4));
+      // 高さ 4 を横切る道の近くに敵がいれば、通れる高さまで下がってから横切る
+      const order = decide('r3', [enemyAt('E:b', 0.5, 6.5), enemyAt('E:c', 5, 4.5)]);
+      const y = (order?.intent as { point: { y: number } }).point.y;
+      expect(y).toBeLessThan(4);
+      expect(order).toEqual(crossAt(y));
     });
 
-    it('待っている間も、進んでいた端を覚えていて、端を変えずに待ち続ける', () => {
-      const blocker = enemyAt('E:b', 0.5, 6);
-      // 1 回目の判断で待ち、2 回目（いまの指示は hold）も待つ。ふさぐ敵が交戦中の「先を読む」も同じ
-      expect(decide('watch', [blocker], self, { kind: 'hold' })).toEqual(hold);
-      expect(decide('foresee', [enemyAt('E:b', 0.5, 6, true)], self, { kind: 'hold' })).toEqual(hold);
-      // ふさぐ敵が離れたら、同じ端を進む（敵が 1 部隊多いだけでは、端を変えない）
-      expect(decide('watch', [enemyAt('E:off', 1.5, 7.5)], self, { kind: 'hold' })).toEqual(left);
+    it('移っている途中は、横切る道を続け、途中で止まらない。横切り終えたら、端を進む', () => {
+      const enemies = [enemyAt('E:b', 0.5, 6.5), enemyAt('E:c', 5, 6.5)];
+      const midway: UnitView = { ...self, pos: { x: 5, y: 4 } };
+      expect(decide('r3', enemies, midway, crossAt(4).intent as OrderIntent)).toEqual(crossAt(4));
+      // 移る先の端に敵が多くても（読みの範囲の外）、敵の数で端を変える決まりでは、元の端へ戻らない
+      const crowded = [...enemies, enemyAt('E:r1', 7, 9.8), enemyAt('E:r2', 7.5, 9.9), enemyAt('E:r3', 8, 9.7)];
+      expect(decide('r3', crowded, midway, crossAt(4).intent as OrderIntent)).toEqual(crossAt(4));
+      const arrived: UnitView = { ...self, pos: { x: 9.5, y: 4 } };
+      expect(decide('r3', enemies, arrived, crossAt(4).intent as OrderIntent)).toEqual(right);
     });
 
-    it('「先を読む」は、曲がり角を過ぎたら端を変えずに待つ', () => {
+    it('移っている途中で横切る道が詰まりそうになったら、慎重さが低い部隊は押し通し、ほかはその場で待つ（元の端へは戻らない）', () => {
+      const midway: UnitView = { ...self, pos: { x: 5, y: 4 } };
+      // 右の端を進む道（x = 9.5）の近くに敵が入ってきた
+      const enemies = [enemyAt('E:b', 0.5, 6.5), enemyAt('E:in', 9, 6)];
+      const intent = crossAt(4).intent as OrderIntent;
+      expect(decide('r3', enemies, midway, intent, 'low')).toEqual(crossAt(4));
+      // 待つときも、移る先の地点を覚えている
+      const holdToward = { intent: { kind: 'hold', point: { x: 9.5, y: 4 } }, path: [], reaction: 'retreat' };
+      expect(decide('r3', enemies, midway, intent, 'normal')).toEqual(holdToward);
+      expect(decide('r3', enemies, midway, intent, 'high')).toEqual(holdToward);
+      // 待ったあとの判断でも、元の端へ戻らずに待ち続け、通り道が空いたら移る先の端へ向かう
+      for (const pos of [{ x: 5, y: 4 }, { x: 6, y: 4 }, { x: 4, y: 4 }]) {
+        expect(decide('r3', enemies, { ...self, pos }, holdToward.intent as OrderIntent, 'normal')).toEqual(holdToward);
+      }
+      expect(decide('r3', [enemyAt('E:b', 0.5, 6.5)], { ...self, pos: { x: 6, y: 4 } }, holdToward.intent as OrderIntent, 'normal')).toEqual(crossAt(4));
+    });
+
+    it('判断の合間に横切る地点を通り過ぎても、移る先の端に着いていれば、横切り終えたとみなす', () => {
+      const passed: UnitView = { ...self, pos: { x: 9.5, y: 4.6 } };
+      expect(decide('r3', [enemyAt('E:b', 0.5, 6.5)], passed, crossAt(4).intent as OrderIntent)).toEqual(right);
+    });
+
+    it('今の道も反対の端へ移る道も詰まりそうなら、その場で待ち、待っている間も待ち続ける', () => {
+      const enemies = [enemyAt('E:b', 0.5, 6.5), enemyAt('E:w1', 2.5, 4), enemyAt('E:w2', 2.5, 1.5)];
+      expect(decide('r3', enemies)).toEqual(hold);
+      expect(decide('r3', enemies, self, { kind: 'hold' })).toEqual(hold);
+      // ふさぐ敵が離れたら、同じ端を進む
+      expect(decide('r3', [enemyAt('E:off', 2.5, 7.5)], self, { kind: 'hold' })).toEqual(left);
+    });
+
+    it('曲がり角を過ぎたら、ほかに道がないので、読みがあっても待たずに本陣へ向かう', () => {
       const pastTurn: UnitView = { ...self, pos: { x: 0.5, y: 8.6 } };
-      expect(decide('foresee', [enemyAt('E:b', 1.8, 9.6)], pastTurn)).toEqual(hold);
-    });
-
-    it('曲がり角を過ぎても端に着いていなければ、端へ向かう線の上の敵を、ふさぐ敵とみなす', () => {
-      const crossing: UnitView = { ...self, pos: { x: 2.5, y: 8.6 } };
-      expect(decide('watch', [enemyAt('E:b', 1.5, 8.6)], crossing)).toEqual(hold);
+      expect(decide('r5', [enemyAt('E:b', 1.8, 9.6)], pastTurn)).toEqual(decide('none', [enemyAt('E:b', 1.8, 9.6)], pastTurn));
     });
 
     it('本陣の近くで突っ込むときは、「読み」があっても待たない', () => {
       const near: UnitView = { ...self, pos: { x: 3.5, y: 8.5 } };
-      const order = decide('watch', [enemyAt('E:b', 4.2, 9.2)], near);
+      const order = decide('r5', [enemyAt('E:b', 4.2, 9.2)], near);
       expect(order?.reaction).toBe('advance');
       expect(order?.intent.kind).toBe('move');
     });

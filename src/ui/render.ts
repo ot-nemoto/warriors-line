@@ -16,6 +16,7 @@ const ALERT_COLOR = '#a64b1c';
 const COMMANDER_MARK_COLOR = '#3b3f4a';
 const SIGHT_RANGE_COLOR = '#7177a8';
 const MOVEMENT_RANGE_COLOR = '#286c69';
+const INSIGHT_RANGE_COLOR = '#c26a12';
 export const SIDE_COLOR: Record<Side, string> = { player: '#2f6fd6', enemy: '#d0413b' };
 
 /** 戦場座標 ⇔ 画面座標。プレイヤー（y 小）が画面下になるよう上下を反転する */
@@ -243,10 +244,25 @@ export function drawUnitRanges(
   ctx.restore();
 }
 
+/** 選んだ部隊の、個性「読み」の読みの範囲（進む道を決めるのに見る敵までの距離） */
+export function drawInsightRange(ctx: CanvasRenderingContext2D, view: View, pos: Vec, radius: number): void {
+  if (radius <= 0) return;
+  const c = view.toScreen(pos);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, radius * VIEW.scale, 0, Math.PI * 2);
+  ctx.strokeStyle = INSIGHT_RANGE_COLOR;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([8, 5]);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function fieldLegend(cfg: GameConfig): string {
   return '<span style="color:#2f6fd6">●</span>プレイヤー　<span style="color:#d0413b">●</span>敵　' +
     '部隊枠の色＝兵種（<span style="color:#c9a000">槍</span>／<span style="color:#3fb26b">騎馬</span>／<span style="color:#a374e0">弓</span>）　' +
     `<span style="color:${SIGHT_RANGE_COLOR}">紫の点線</span>＝索敵範囲（中心から${cfg.sightRadius}マス）　` +
     `<span style="color:${MOVEMENT_RANGE_COLOR}">青緑の円</span>＝味方の部隊中心が入れない範囲　` +
-    '灰色の円＝戦闘範囲、黒い点線＝交戦中';
+    '灰色の円＝戦闘範囲、黒い点線＝交戦中　' +
+    `<span style="color:${INSIGHT_RANGE_COLOR}">橙の破線</span>＝選んだ部隊の読みの範囲（個性「読み」）`;
 }

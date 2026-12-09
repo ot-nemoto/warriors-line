@@ -41,11 +41,14 @@ export interface BattlefieldView {
   currentIntent?: OrderIntent;
   /** 自分の部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
+  /** 個性「読み」の段階に応じた読みの範囲（マス）。0 なら読まない */
+  insightRange: number;
 }
 
 /** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う（戦闘イベントの move の地点は盤面の座標に直して残す） */
 export type OrderIntent =
-  | { kind: 'hold' }
+  /** その場で待つ。point は、待っている間も覚えておく向かう先（待ち終えたら向かう地点。武将が次の判断で使う） */
+  | { kind: 'hold'; point?: Vec }
   | { kind: 'goal' }
   | { kind: 'attack'; target: string }
   | { kind: 'move'; point: Vec };
@@ -78,7 +81,7 @@ export interface Commander {
 export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
-  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent' | 'traits'> & { goals: Record<Side, Vec> },
+  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent' | 'traits' | 'insightRange'> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -91,6 +94,7 @@ export function battlefieldViewFor(
     ownGoal: context.goals[self.side],
     enemyGoal: context.goals[enemySide],
     traits: context.traits,
+    insightRange: context.insightRange,
     ...(context.currentIntent && { currentIntent: context.currentIntent }),
   };
 }
@@ -112,9 +116,10 @@ export function nearestUnit(from: Vec, units: readonly UnitView[]): UnitView | u
 export function sameIntent(a: OrderIntent | undefined, b: OrderIntent): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === 'attack') return a.target === (b as typeof a).target;
-  if (a.kind === 'move') {
-    const point = (b as typeof a).point;
-    return a.point.x === point.x && a.point.y === point.y;
+  if (a.kind === 'move' || a.kind === 'hold') {
+    const p = a.point;
+    const q = (b as typeof a).point;
+    return p === undefined || q === undefined ? p === q : p.x === q.x && p.y === q.y;
   }
   return true;
 }

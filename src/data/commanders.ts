@@ -1,4 +1,5 @@
 import { nearestUnit, type BattlefieldView, type Commander, type UnitOrder, type UnitView } from '../core/commander';
+import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import type { TraitId } from '../core/traits';
 import type { Vec } from '../core/types';
@@ -50,28 +51,51 @@ const RAIDER_TURN_TOLERANCE = 0.05;
 /** 本陣狙い型が「引く」をやめて突っ込む、敵の本陣の中心からの距離 */
 const RAIDER_PUSH_DISTANCE = 2.5;
 
-/** 読みのある本陣狙い型が、通り道の先をふさがれたとみなす、敵との中心間の距離（索敵範囲＋この距離） */
-const RAIDER_BLOCK_MARGIN = 1;
+/** 読みのある本陣狙い型が、反対の端へ移るときに横切る高さを探す刻み */
+const RAIDER_CROSS_STEP = 0.5;
+/** 読みのある本陣狙い型が、移る先の端に着いたとみなす、端の x との差 */
+const RAIDER_CROSS_REACHED = 0.1;
+
+/** 点 p から線分 a–b までの距離と、線分の上での位置（0 が a、1 が b） */
+function segmentDistance(p: Vec, a: Vec, b: Vec): { distance: number; t: number } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length2 = dx * dx + dy * dy;
+  const t = length2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2 : 0;
+  const clamped = Math.min(Math.max(t, 0), 1);
+  return { distance: dist(p, { x: a.x + dx * clamped, y: a.y + dy * clamped }), t };
+}
 
 /**
- * 通り道の先をふさいでいる敵。自分から向かう地点への線の近く（索敵範囲以内）で、
- * 前方の、索敵範囲＋RAIDER_BLOCK_MARGIN 以内にいる敵のうち、一番近いもの
+ * 自分の位置から route の地点を順にたどる道が、詰まりそうか。
+ * 読みの範囲の中に見えている敵のうち、道から索敵範囲以内にいる敵がいれば詰まりそうとみなす
+ * （そこを通ると敵を見つけて引くことになるため）。最初の区間では、自分より後ろの敵は数えない。
  */
-function blockingEnemy(view: BattlefieldView, toward: Vec): UnitView | undefined {
-  const { self } = view;
-  const dx = toward.x - self.pos.x;
-  const dy = toward.y - self.pos.y;
-  const length = Math.hypot(dx, dy);
-  if (length <= 0) return undefined;
-  const reach = view.sightRadius + RAIDER_BLOCK_MARGIN;
-  const blockers = view.enemies.filter((enemy) => {
-    const ex = enemy.pos.x - self.pos.x;
-    const ey = enemy.pos.y - self.pos.y;
-    const along = (ex * dx + ey * dy) / length;
-    const across = Math.abs(ex * dy - ey * dx) / length;
-    return along > 0 && across <= view.sightRadius && dist(self.pos, enemy.pos) <= reach;
-  });
-  return nearestUnit(self.pos, blockers);
+function routeBlocked(view: BattlefieldView, route: readonly Vec[]): boolean {
+  const { self, insightRange, sightRadius } = view;
+  const seen = view.enemies.filter((enemy) => dist(self.pos, enemy.pos) <= insightRange);
+  let from = self.pos;
+  for (const [i, to] of route.entries()) {
+    const start = from;
+    if (seen.some((enemy) => {
+      const { distance, t } = segmentDistance(enemy.pos, start, to);
+      return distance <= sightRadius && (i > 0 || t > 0);
+    })) return true;
+    from = to;
+  }
+  return false;
+}
+
+/**
+ * 反対の端 lanePoint へ移る道。今の高さから自陣の側へ刻みながら、横切って端に着き、端を進む道が
+ * 詰まりそうでない高さを探す（下がるほど遠回りになるので、一番高いところを選ぶ）。見つからなければ undefined
+ */
+function crossingRoute(view: BattlefieldView, lanePoint: Vec): Vec[] | undefined {
+  for (let y = Math.min(view.self.pos.y, lanePoint.y); y >= RAIDER_CROSS_STEP - EPS; y -= RAIDER_CROSS_STEP) {
+    const route = [{ x: lanePoint.x, y }, lanePoint];
+    if (!routeBlocked(view, route)) return route;
+  }
+  return undefined;
 }
 
 /** 本陣狙い型：戦場の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む */
@@ -94,27 +118,40 @@ const raider: Commander = {
     const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
     // 待っている間（個性「読み」で hold を出したあと）は、いる位置に近い端を、進んでいた端とみなす
     // （hold の指示には端が入っていないので、端を選び直すと、待つつもりが端を変えてしまうため。#82）
-    const current = view.currentIntent?.kind === 'move'
-      ? lanes.find((lane) => lane.point.x === (view.currentIntent as { point: Vec }).point.x)
-      : view.currentIntent?.kind === 'hold' ? nearer : undefined;
+    // 向かっている地点（読みで反対の端へ移る途中に待つときは、hold にも移る先の地点が入っている）
+    const intent = view.currentIntent;
+    const target = intent?.kind === 'move' || intent?.kind === 'hold' ? intent.point : undefined;
+    const current = target
+      ? lanes.find((lane) => lane.point.x === target.x)
+      : intent?.kind === 'hold' ? nearer : undefined;
     const other = (lane: (typeof lanes)[number]) => (lane === lanes[0] ? lanes[1] : lanes[0]);
     // 一度選んだ側は、反対側の敵が目立って少なくならない限り変えない（行ったり来たりしないため）
     let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
     // 曲がり角の高さまで来たら、本陣へ向かう最後の区間なので端を選び直さない
     const pastTurn = (self.pos.y - turnY) * forward >= -RAIDER_TURN_TOLERANCE;
-    if (!(current && pastTurn) && lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
+    // 読みで反対の端へ移っている途中（向かう地点が、端の上の、曲がり角でない地点で、まだ端に着いていない）か。
+    // 着いたかは端の x で見る（判断の合間に横切る地点を通り過ぎても、着いたとみなせるように）
+    const crossing = view.insightRange > 0 && current !== undefined && target !== undefined &&
+      target.y !== current.point.y && Math.abs(self.pos.x - target.x) > RAIDER_CROSS_REACHED;
+    // 移っている途中は、敵の数で端を変えない（横切り終える前に端が変わると、その場で止まるため）
+    if (!(current && pastTurn) && !crossing && lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
     const pushing = dist(self.pos, enemyGoal) <= RAIDER_PUSH_DISTANCE;
-    // 個性「読み」: 通り道の先をふさぐ敵を見て、待つか反対の端へ移る（#82）。本陣の近くで突っ込むときは使わない
-    const insight = view.traits.insight;
-    if (insight !== 'none' && !pushing) {
-      // 曲がり角を過ぎても、端に着くまでは端へ向かう（経路の最初の点）
-      const atLane = Math.abs(self.pos.x - lane.point.x) <= RAIDER_TURN_TOLERANCE;
-      const toward = pastTurn && atLane ? enemyGoal : lane.point;
-      const blocker = blockingEnemy(view, toward);
-      if (blocker) {
-        const switchable = insight === 'foresee' && !blocker.engaged && !pastTurn && other(lane).threat < lane.threat;
-        if (switchable) lane = other(lane);
-        else return { intent: { kind: 'hold' }, path: [], reaction: 'retreat' };
+    // 個性「読み」: 読みの範囲に見えている敵で、今の端への道と、反対の端へ移る道を比べる（#87）。
+    // 本陣の近くで突っ込むときと、曲がり角を過ぎて本陣へ向かう最後の区間（ほかに道がない）では使わない
+    if (view.insightRange > 0 && !pushing && !pastTurn) {
+      // 移っている途中は、元の端へ戻る道とは比べない（比べると、移る先と元の端の間を行ったり来たりするため）。
+      // 横切る道が詰まりそうになったら、慎重さが低い部隊は押し通し（出会った敵は「引く」の反応で避ける）、
+      // ほかはその場で待つ（押し通すと、引く向きと横切る向きが引っ張り合い、その場で回りやすいため。#87）
+      // 待つときも、移る先の地点を hold に残す（次の判断で、移る先の端を忘れて元の端へ戻らないように）
+      if (crossing && target) {
+        const route = [target, lane.point];
+        if (view.traits.caution !== 'low' && routeBlocked(view, route)) return { intent: { kind: 'hold', point: target }, path: [], reaction: 'retreat' };
+        return { intent: { kind: 'move', point: target }, path: [...route, enemyGoal], reaction: 'retreat' };
+      }
+      if (routeBlocked(view, [lane.point])) {
+        const detour = crossingRoute(view, other(lane).point);
+        if (!detour) return { intent: { kind: 'hold' }, path: [], reaction: 'retreat' };
+        return { intent: { kind: 'move', point: detour[0] }, path: [...detour, enemyGoal], reaction: 'retreat' };
       }
     }
     return { intent: { kind: 'move', point: lane.point }, path: [lane.point, enemyGoal], reaction: pushing ? 'advance' : 'retreat' };

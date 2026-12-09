@@ -371,7 +371,7 @@ export class Simulation {
       enemy: { player: this.toCommander(this.goals.player, 'enemy'), enemy: this.toCommander(this.goals.enemy, 'enemy') },
     };
     const orders = units.map((u, i) => u.commander?.decide(
-      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, traits: u.traits }),
+      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, traits: u.traits, insightRange: this.cfg.insightRange[u.traits.insight] }),
     ));
     units.forEach((u, i) => {
       const order = orders[i];
@@ -387,7 +387,7 @@ export class Simulation {
         u.resumeAt = 0;
       }
       if (changed) {
-        const intent = order.intent.kind === 'move'
+        const intent = (order.intent.kind === 'move' || order.intent.kind === 'hold') && order.intent.point
           ? { ...order.intent, point: this.toOuter(this.fromCommander(order.intent.point, u.side)) }
           : order.intent;
         this.events.push({ time: t, kind: 'order', unit: u.id, intent, reaction: order.reaction });
