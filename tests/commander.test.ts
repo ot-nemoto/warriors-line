@@ -10,7 +10,7 @@ import {
   type Commander,
   type UnitView,
 } from '../src/core';
-import { COMMANDERS } from '../src/data/commanders';
+import { COMMANDERS, WAITER_PATIENCE } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
 import { soloArmy } from './helpers';
 
@@ -86,6 +86,29 @@ describe('武将', () => {
     // 判断は 0.5 秒ごとなので、3 マスを切ってから 0.5 秒以内に動き出す
     expect(dist(enemy, { x: 5, y: 1 })).toBeLessThanOrEqual(3);
     expect(dist(enemy, { x: 5, y: 1 })).toBeGreaterThan(3 - makeConfig().speed * 0.5 - 1e-6);
+  });
+
+  it(`待機型はきっかけがなくても、開戦から ${WAITER_PATIENCE} 秒で動き出す`, () => {
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'w', type: 'archer', pos: { x: 5, y: 1 }, commanderId: 'waiter' }]),
+      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, reaction: 'hold' }]),
+    };
+    const r = runBattle(setup, makeConfig(), COMMANDERS);
+    const orders = r.events.filter((ev) => ev.kind === 'order' && ev.unit === 'P:w');
+    expect(orders.map((ev) => ev.kind === 'order' && [ev.time, ev.intent.kind])).toEqual([
+      [0, 'hold'],
+      [WAITER_PATIENCE, 'attack'],
+    ]);
+    const before = r.frames.find((f) => Math.abs(f.time - WAITER_PATIENCE) < 1e-9)!.units.find((u) => u.id === 'P:w')!;
+    expect(before).toMatchObject({ x: 5, y: 1 });
+  });
+
+  it('全員待機どうしの対戦は、時間切れの前に戦いが始まる', () => {
+    const units = getPreset('standard').army.units.map((u) => ({ ...u, path: [], commanderId: 'waiter' }));
+    const r = runBattle({ player: mirrorArmy({ units }), enemy: { units } }, makeConfig(), COMMANDERS);
+    const contact = r.events.find((ev) => ev.kind === 'contact')!;
+    expect(contact.time).toBeGreaterThan(WAITER_PATIENCE);
+    expect(r.reason).not.toBe('timeout');
   });
 
   it('待機型は一度動き出したら、きっかけが消えても待機に戻らない', () => {
