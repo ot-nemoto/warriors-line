@@ -298,8 +298,20 @@ describe('武将', () => {
       const enemies = [enemyAt('E:b', 0.5, 6.5), enemyAt('E:in', 9, 6)];
       const intent = crossAt(4).intent as OrderIntent;
       expect(decide('r3', enemies, midway, intent, 'low')).toEqual(crossAt(4));
-      expect(decide('r3', enemies, midway, intent, 'normal')).toEqual(hold);
-      expect(decide('r3', enemies, midway, intent, 'high')).toEqual(hold);
+      // 待つときも、移る先の地点を覚えている
+      const holdToward = { intent: { kind: 'hold', point: { x: 9.5, y: 4 } }, path: [], reaction: 'retreat' };
+      expect(decide('r3', enemies, midway, intent, 'normal')).toEqual(holdToward);
+      expect(decide('r3', enemies, midway, intent, 'high')).toEqual(holdToward);
+      // 待ったあとの判断でも、元の端へ戻らずに待ち続け、通り道が空いたら移る先の端へ向かう
+      for (const pos of [{ x: 5, y: 4 }, { x: 6, y: 4 }, { x: 4, y: 4 }]) {
+        expect(decide('r3', enemies, { ...self, pos }, holdToward.intent as OrderIntent, 'normal')).toEqual(holdToward);
+      }
+      expect(decide('r3', [enemyAt('E:b', 0.5, 6.5)], { ...self, pos: { x: 6, y: 4 } }, holdToward.intent as OrderIntent, 'normal')).toEqual(crossAt(4));
+    });
+
+    it('判断の合間に横切る地点を通り過ぎても、移る先の端に着いていれば、横切り終えたとみなす', () => {
+      const passed: UnitView = { ...self, pos: { x: 9.5, y: 4.6 } };
+      expect(decide('r3', [enemyAt('E:b', 0.5, 6.5)], passed, crossAt(4).intent as OrderIntent)).toEqual(right);
     });
 
     it('今の道も反対の端へ移る道も詰まりそうなら、その場で待ち、待っている間も待ち続ける', () => {

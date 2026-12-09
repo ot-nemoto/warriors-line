@@ -387,7 +387,7 @@ export class Simulation {
         u.resumeAt = 0;
       }
       if (changed) {
-        const intent = order.intent.kind === 'move'
+        const intent = (order.intent.kind === 'move' || order.intent.kind === 'hold') && order.intent.point
           ? { ...order.intent, point: this.toOuter(this.fromCommander(order.intent.point, u.side)) }
           : order.intent;
         this.events.push({ time: t, kind: 'order', unit: u.id, intent, reaction: order.reaction });

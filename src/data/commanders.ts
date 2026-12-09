@@ -53,7 +53,7 @@ const RAIDER_PUSH_DISTANCE = 2.5;
 
 /** 読みのある本陣狙い型が、反対の端へ移るときに横切る高さを探す刻み */
 const RAIDER_CROSS_STEP = 0.5;
-/** 読みのある本陣狙い型が、横切る地点に着いたとみなす距離 */
+/** 読みのある本陣狙い型が、移る先の端に着いたとみなす、端の x との差 */
 const RAIDER_CROSS_REACHED = 0.1;
 
 /** 点 p から線分 a–b までの距離と、線分の上での位置（0 が a、1 が b） */
@@ -118,18 +118,21 @@ const raider: Commander = {
     const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
     // 待っている間（個性「読み」で hold を出したあと）は、いる位置に近い端を、進んでいた端とみなす
     // （hold の指示には端が入っていないので、端を選び直すと、待つつもりが端を変えてしまうため。#82）
-    const current = view.currentIntent?.kind === 'move'
-      ? lanes.find((lane) => lane.point.x === (view.currentIntent as { point: Vec }).point.x)
-      : view.currentIntent?.kind === 'hold' ? nearer : undefined;
+    // 向かっている地点（読みで反対の端へ移る途中に待つときは、hold にも移る先の地点が入っている）
+    const intent = view.currentIntent;
+    const target = intent?.kind === 'move' || intent?.kind === 'hold' ? intent.point : undefined;
+    const current = target
+      ? lanes.find((lane) => lane.point.x === target.x)
+      : intent?.kind === 'hold' ? nearer : undefined;
     const other = (lane: (typeof lanes)[number]) => (lane === lanes[0] ? lanes[1] : lanes[0]);
     // 一度選んだ側は、反対側の敵が目立って少なくならない限り変えない（行ったり来たりしないため）
     let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
     // 曲がり角の高さまで来たら、本陣へ向かう最後の区間なので端を選び直さない
     const pastTurn = (self.pos.y - turnY) * forward >= -RAIDER_TURN_TOLERANCE;
-    // 読みで反対の端へ移っている途中（指示の地点が、端の上の、曲がり角でない地点）か
-    const intent = view.currentIntent;
-    const crossing = view.insightRange > 0 && current !== undefined && intent?.kind === 'move' &&
-      intent.point.x === current.point.x && intent.point.y !== current.point.y && dist(self.pos, intent.point) > RAIDER_CROSS_REACHED;
+    // 読みで反対の端へ移っている途中（向かう地点が、端の上の、曲がり角でない地点で、まだ端に着いていない）か。
+    // 着いたかは端の x で見る（判断の合間に横切る地点を通り過ぎても、着いたとみなせるように）
+    const crossing = view.insightRange > 0 && current !== undefined && target !== undefined &&
+      target.y !== current.point.y && Math.abs(self.pos.x - target.x) > RAIDER_CROSS_REACHED;
     // 移っている途中は、敵の数で端を変えない（横切り終える前に端が変わると、その場で止まるため）
     if (!(current && pastTurn) && !crossing && lane.threat >= other(lane).threat + RAIDER_SWITCH_MARGIN) lane = other(lane);
     const pushing = dist(self.pos, enemyGoal) <= RAIDER_PUSH_DISTANCE;
@@ -139,10 +142,11 @@ const raider: Commander = {
       // 移っている途中は、元の端へ戻る道とは比べない（比べると、移る先と元の端の間を行ったり来たりするため）。
       // 横切る道が詰まりそうになったら、慎重さが低い部隊は押し通し（出会った敵は「引く」の反応で避ける）、
       // ほかはその場で待つ（押し通すと、引く向きと横切る向きが引っ張り合い、その場で回りやすいため。#87）
-      if (crossing && intent?.kind === 'move') {
-        const route = [intent.point, lane.point];
-        if (view.traits.caution !== 'low' && routeBlocked(view, route)) return { intent: { kind: 'hold' }, path: [], reaction: 'retreat' };
-        return { intent: { kind: 'move', point: intent.point }, path: [...route, enemyGoal], reaction: 'retreat' };
+      // 待つときも、移る先の地点を hold に残す（次の判断で、移る先の端を忘れて元の端へ戻らないように）
+      if (crossing && target) {
+        const route = [target, lane.point];
+        if (view.traits.caution !== 'low' && routeBlocked(view, route)) return { intent: { kind: 'hold', point: target }, path: [], reaction: 'retreat' };
+        return { intent: { kind: 'move', point: target }, path: [...route, enemyGoal], reaction: 'retreat' };
       }
       if (routeBlocked(view, [lane.point])) {
         const detour = crossingRoute(view, other(lane).point);
