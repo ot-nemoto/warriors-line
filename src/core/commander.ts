@@ -55,6 +55,8 @@ export type OrderIntent =
 
 /** 武将が部隊に出す指示 */
 export interface UnitOrder {
+  /** 武将が選んだ狙い（何を目指してこの指示を出したか）の id。履歴の表示に使う（狙いの一覧は src/data/aims.ts） */
+  aim?: string;
   intent: OrderIntent;
   /** 向かう地点の列。空ならその場にとどまる */
   path: Vec[];
@@ -75,6 +77,8 @@ export interface Commander {
    * 慎重さは「引く」の反応を出す武将で、読みはそれを使う武将で効く。宣言しない個性は、付けても動きが変わらない
    */
   traits?: readonly TraitId[];
+  /** 狙いの候補の id と、同じ点数のときの優先順（前ほど優先）。狙いの一覧は src/data/aims.ts */
+  aims?: readonly string[];
   decide(view: BattlefieldView): UnitOrder | undefined;
 }
 

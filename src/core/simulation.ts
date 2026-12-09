@@ -33,7 +33,7 @@ export type BattleEvent =
   | { time: number; kind: 'reactStart'; unit: string; target: string; reaction: Reaction; source?: 'ripple' }
   | { time: number; kind: 'reactEnd'; unit: string; target: string; why: 'destroyed' | 'lost' }
   | { time: number; kind: 'goal'; unit: string }
-  | { time: number; kind: 'order'; unit: string; intent: OrderIntent; reaction: Reaction };
+  | { time: number; kind: 'order'; unit: string; aim?: string; intent: OrderIntent; reaction: Reaction };
 
 export type MarchEvent = { time: number; unit: string } & (
   | { kind: 'arrive' | 'depart'; waypointIndex: number }
@@ -66,6 +66,8 @@ interface UnitState {
   /** 割り当てた武将。いれば path と reaction を武将が決める */
   commander?: Commander;
   orderIntent?: OrderIntent;
+  /** 武将が選んだ狙い */
+  orderAim?: string;
 }
 
 interface RippleSignal {
@@ -369,7 +371,7 @@ export class Simulation {
     units.forEach((u, i) => {
       const order = orders[i];
       if (!order) return;
-      const changed = u.reaction !== order.reaction || !sameIntent(u.orderIntent, order.intent);
+      const changed = u.reaction !== order.reaction || u.orderAim !== order.aim || !sameIntent(u.orderIntent, order.intent);
       const path = order.path.map((point) => this.fromCommander(point, u.side));
       const samePath = path.length === u.path.length &&
         path.every((point, j) => point.x === u.path[j].x && point.y === u.path[j].y);
@@ -383,10 +385,11 @@ export class Simulation {
         const intent = (order.intent.kind === 'move' || order.intent.kind === 'hold') && order.intent.point
           ? { ...order.intent, point: this.toOuter(this.fromCommander(order.intent.point, u.side)) }
           : order.intent;
-        this.events.push({ time: t, kind: 'order', unit: u.id, intent, reaction: order.reaction });
+        this.events.push({ time: t, kind: 'order', unit: u.id, ...(order.aim !== undefined && { aim: order.aim }), intent, reaction: order.reaction });
       }
       u.reaction = order.reaction;
       u.orderIntent = order.intent;
+      u.orderAim = order.aim;
     });
   }
 
