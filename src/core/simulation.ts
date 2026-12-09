@@ -375,7 +375,7 @@ export class Simulation {
       const path = order.path.map((point) => this.fromCommander(point, u.side));
       const samePath = path.length === u.path.length &&
         path.every((point, j) => point.x === u.path[j].x && point.y === u.path[j].y);
-      // 経路が同じなら、狙いや反応だけが変わっても、経路をどこまで進んだかを保つ。
+      // 経路が同じなら、指示（intent）や狙い（aim）や反応だけが変わっても、経路をどこまで進んだかを保つ。
       if (!samePath) {
         u.path = path;
         u.pathIdx = 0;

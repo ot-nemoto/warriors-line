@@ -543,6 +543,8 @@ describe('武将の狙い', () => {
       used.set(commanderId, new Set(aims.map(String)));
       for (const aim of aims) expect(commander.aims).toContain(aim);
     }
+    // 突撃型の「敵の本陣を目指す」は敵がいないときだけで、敵が全滅すると対戦が終わるので、対戦の出来事には出ない
+    expect(used.get('charger')).toEqual(new Set(['strike']));
     expect(used.get('waiter')).toEqual(new Set(['wait', 'strike']));
     expect(used.get('raider')).toEqual(new Set(['raid']));
     expect(used.get('guard')).toEqual(new Set(['defend']));
