@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, makeConfig, type DamageMode, type GameConfig } from '../core/config';
 import type { ArmySetup, Reaction, UnitSetup, UnitType, Vec } from '../core/types';
 import { COMMANDERS } from '../data/commanders';
-import { PRESETS } from '../data/presets';
+import { getPreset, PRESETS } from '../data/presets';
 
 /** プレイヤーの編制・配置・指示と、対戦設定 */
 export interface PlayerPlan {
@@ -9,6 +9,31 @@ export interface PlayerPlan {
   presetId: string;
   damageMode: DamageMode;
   battleRippleRadius?: number;
+  /** 敵の部隊に付けた武将。プリセットごとに、部隊 ID から武将 ID への対応で持つ */
+  enemyCommanders?: Record<string, Record<string, string>>;
+}
+
+/** 敵の部隊：選んだプリセットに、そのプリセットで敵の部隊に付けた武将を加える */
+export function enemyArmyFor(plan: PlayerPlan): ArmySetup {
+  const assigned = plan.enemyCommanders?.[plan.presetId] ?? {};
+  const army = structuredClone(getPreset(plan.presetId).army);
+  for (const unit of army.units) {
+    const commanderId = assigned[unit.id];
+    if (commanderId !== undefined) unit.commanderId = commanderId;
+  }
+  return army;
+}
+
+/** 選んだプリセットの敵の部隊に武将を付ける。commanderId がなければ外す（プリセットの経路で動く） */
+export function setEnemyCommander(plan: PlayerPlan, unitIds: readonly string[], commanderId: string | undefined): void {
+  const all = plan.enemyCommanders ??= {};
+  const assigned = { ...all[plan.presetId] };
+  for (const unitId of unitIds) {
+    if (commanderId === undefined) delete assigned[unitId];
+    else assigned[unitId] = commanderId;
+  }
+  if (Object.keys(assigned).length) all[plan.presetId] = assigned;
+  else delete all[plan.presetId];
 }
 
 interface LegacyPlan {
@@ -99,10 +124,24 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
   return { ...plan, army: { units } };
 }
 
-/** 今はいない武将の割り当てを外す（画面で選び直せない値を残さないため） */
-function dropUnknownCommanders(plan: PlayerPlan): PlayerPlan {
+/** 今はいない武将の割り当てと、今はいない敵の部隊への割り当てを外す（画面で選び直せない値を残さないため） */
+export function dropUnknownCommanders(plan: PlayerPlan): PlayerPlan {
+  const known = (id: unknown) => typeof id === 'string' && Object.hasOwn(COMMANDERS, id);
   for (const unit of plan.army.units) {
-    if (unit.commanderId !== undefined && !Object.hasOwn(COMMANDERS, unit.commanderId)) delete unit.commanderId;
+    if (unit.commanderId !== undefined && !known(unit.commanderId)) delete unit.commanderId;
+  }
+  const enemy = plan.enemyCommanders;
+  if (enemy !== undefined) {
+    const kept: Record<string, Record<string, string>> = {};
+    for (const [presetId, assigned] of Object.entries(typeof enemy === 'object' && enemy ? enemy : {})) {
+      const preset = PRESETS.find((p) => p.id === presetId);
+      if (!preset || typeof assigned !== 'object' || !assigned) continue;
+      const entries = Object.entries(assigned)
+        .filter(([unitId, commanderId]) => known(commanderId) && preset.army.units.some((unit) => unit.id === unitId));
+      if (entries.length) kept[presetId] = Object.fromEntries(entries);
+    }
+    if (Object.keys(kept).length) plan.enemyCommanders = kept;
+    else delete plan.enemyCommanders;
   }
   return plan;
 }
