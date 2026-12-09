@@ -79,7 +79,7 @@ export function showRules(root: HTMLElement, cfg: GameConfig, playbackRate: numb
       <h2 id="current-title">現在のルール</h2>
       <table class="rules-table">
         <tbody>
-          <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。</td></tr>
+          <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。移動の向きを変えるときは90度に${fmt((Math.PI / 2) / cfg.moveTurnSpeed)}秒で、その場で回り終えてから進む（1ステップで回り切れるゆるい曲がりは止まらない）。</td></tr>
           <tr><th scope="row">索敵と接敵</th><td>敵を中心間${cfg.sightRadius}マスで索敵。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
           <tr><th scope="row">進軍の時機</th><td>開戦からの時刻、味方の最初の接敵、味方の指定頂点への到着を、出発や次の区間の合図にできる。先に起きた接敵や到着も有効。途中の頂点では到着後の待機時間も設定でき、合図と待機時間の両方を満たしてから進む。合図の代替時刻は開戦から数える。待機中の敵感知には部隊ごとの指示に従う。</td></tr>
           <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は対戦設定で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。進む部隊は敵を追って援護し、止まる部隊はその場を守り、引く部隊は敵から離れる。進軍可能な未完了の矢印は、狼煙より優先する。</td></tr>

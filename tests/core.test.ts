@@ -4,6 +4,9 @@ import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
 import { soloArmy } from './helpers';
 
+/** 移動の向きを瞬時に変える。旋回と関係のない仕組み（経路・合図・狼煙・回り込みの形）を調べるテストで使う */
+const INSTANT_TURN = Infinity;
+
 /** 中央で正面からぶつかる 1 対 1 */
 function duel(p: UnitType, e: UnitType): BattleSetup {
   return {
@@ -133,7 +136,7 @@ describe('段階1：戦闘コア', () => {
       ]),
       enemy: soloArmy([{ id: 'front', type: 'spear', pos: { x: 5, y: 5 }, reaction: 'hold' }]),
     };
-    const cfg = makeConfig({ deployDepth: 5, battleRippleRadius: 4, timeLimit: 5.5 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, deployDepth: 5, battleRippleRadius: 4, timeLimit: 5.5 });
     for (const reaction of ['advance', 'hold', 'retreat'] as const) {
       setup.player.units[1].reaction = reaction;
       const result = runBattle(setup, cfg);
@@ -264,7 +267,7 @@ describe('段階1：戦闘コア', () => {
         { id: '3', type: 'spear', pos: { x: 4.814, y: 4.103 }, reaction: 'hold' },
       ]),
     };
-    const cfg = makeConfig({ deployDepth: 7, dt: 0.1, unitStrength: 100, battleRippleRadius: 4, battleAlertDuration: 0.5, timeLimit: 5 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, deployDepth: 7, dt: 0.1, unitStrength: 100, battleRippleRadius: 4, battleAlertDuration: 0.5, timeLimit: 5 });
     const result = runBattle(setup, cfg);
     const trackingEnds = result.events.filter((e) => e.kind === 'reactEnd' && e.unit === 'P:2' && e.target === 'E:2');
     expect(trackingEnds).toEqual([expect.objectContaining({ why: 'destroyed' })]);
@@ -285,7 +288,7 @@ describe('段階1：戦闘コア', () => {
         { id: '3', type: 'spear', pos: { x: 4.804, y: 4.453 }, reaction: 'hold' },
       ]),
     };
-    const cfg = makeConfig({ deployDepth: 7, dt: 0.1, unitStrength: 100, battleRippleRadius: 4, battleAlertDuration: 0.5, timeLimit: 5 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, deployDepth: 7, dt: 0.1, unitStrength: 100, battleRippleRadius: 4, battleAlertDuration: 0.5, timeLimit: 5 });
     const result = runBattle(setup, cfg);
     expect(result.events).toContainEqual(expect.objectContaining({
       kind: 'reactStart', unit: 'P:2', target: 'E:2', source: 'ripple',
@@ -323,7 +326,7 @@ describe('段階1：戦闘コア', () => {
 
 describe('進軍のタイミング', () => {
   it('1本の経路のAからBは開戦10秒後に、BからCは味方の接敵後に進む', () => {
-    const cfg = makeConfig({ speed: 0.5, timeLimit: 15 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 0.5, timeLimit: 15 });
     const result = runBattle({
       player: soloArmy([
         { id: 'u1', type: 'spear', pos: { x: 8, y: 2.5 }, path: [{ x: 8, y: 9.5 }] },
@@ -415,7 +418,7 @@ describe('進軍のタイミング', () => {
       ]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 9, y: 9 }, reaction: 'hold' }]),
     };
-    const cfg = makeConfig({ speed: 1, timeLimit: 5 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, timeLimit: 5 });
     expect(runBattle(setup, cfg).frames.at(-1)?.units[1].y).toBeCloseTo(4);
     for (const condition of [{ wait: 5 }, { next: { kind: 'time', seconds: 10 } }] as const) {
       // 条件付きの点が飛ばされる並びの途中にある場合も待つ。
@@ -528,7 +531,7 @@ describe('進軍のタイミング', () => {
   });
 
   it('後退後の待機は直前の頂点ではなく実際の座標で記録する', () => {
-    const cfg = makeConfig({ speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 2 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 2 });
     const result = runBattle({
       player: soloArmy([{
         id: 'march', type: 'spear', pos: { x: 3, y: 2 }, reaction: 'retreat',
@@ -547,7 +550,7 @@ describe('進軍のタイミング', () => {
   });
 
   it('索敵による経路の中断と同じ区間への再出発を記録する', () => {
-    const cfg = makeConfig({ speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 0.8 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, sightRadius: 1.5, deployDepth: 6, timeLimit: 0.8 });
     const result = runBattle({
       player: soloArmy([{
         id: 'march', type: 'spear', pos: { x: 3, y: 3 },
@@ -595,7 +598,7 @@ describe('進軍のタイミング', () => {
           reaction: 'retreat', marchStart: { kind: 'time', seconds: 1 } },
       ]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 5, y: 5 }, reaction: 'hold' }]),
-    }, makeConfig({ deployDepth: 5, timeLimit: 1.5 }));
+    }, makeConfig({ moveTurnSpeed: INSTANT_TURN, deployDepth: 5, timeLimit: 1.5 }));
     const march = (frame: number) => result.frames[frame].units.find((u) => u.id === 'P:march')!;
     expect(march(20).x).toBeLessThan(3);
     expect(march(21).y).toBeGreaterThan(march(20).y);
@@ -714,6 +717,42 @@ describe('補助的な確認', () => {
     expect(result.frames.at(-1)!.units.find((u) => u.id === 'P:moving')!.y > 2).toBe(passes);
   });
 
+  it('敵を見つけて引く部隊は、その場で真後ろまで回ってから下がる', () => {
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 3, y: 3 }, reaction: 'hold' }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 3, y: 5.5 }, path: [{ x: 3, y: 0 }], reaction: 'retreat' }]),
+    };
+    const cfg = makeConfig({ deployDepth: 5, timeLimit: 6 });
+    const trace = runBattle(setup, cfg).frames.map((frame) => frame.units.find((u) => u.id === 'E:b')!);
+    const moved = (i: number) => Math.hypot(trace[i].x - trace[i - 1].x, trace[i].y - trace[i - 1].y) > 1e-9;
+    // 下りていた部隊が止まり、最後の 1 ステップ分を除いて 180 度を回り終えるまで動かない
+    const stop = trace.findIndex((_, i) => i > 0 && !moved(i));
+    const resume = trace.findIndex((_, i) => i > stop && moved(i));
+    const maxTurn = cfg.moveTurnSpeed * cfg.dt;
+    expect(resume - stop).toBe(Math.round(Math.PI / maxTurn) - 1);
+    for (let i = stop; i < resume; i++) {
+      const turned = trace[i].heading - trace[i - 1].heading;
+      expect(Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned)))).toBeCloseTo(maxTurn, 9);
+    }
+    // 回り終えたら上へ（敵から離れる向きに）下がる
+    expect(trace[resume].y).toBeGreaterThan(trace[resume - 1].y);
+    expect(Math.sin(trace[resume].heading)).toBeCloseTo(1, 9);
+  });
+
+  it('1 ステップで回り切れるゆるい曲がりでは止まらずに進む', () => {
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 1 }, path: [{ x: 5, y: 2 }, { x: 5.05, y: 3 }] }]),
+      enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 9, y: 8 } }]),
+    };
+    const cfg = makeConfig({ timeLimit: 2.5 });
+    // 曲がる角度（約 2.9 度）は 1 ステップで回れる角度（3.6 度）より小さい
+    expect(Math.atan2(0.05, 1)).toBeLessThan(cfg.moveTurnSpeed * cfg.dt);
+    const trace = runBattle(setup, cfg).frames.map((frame) => frame.units.find((u) => u.id === 'P:a')!);
+    for (let i = 1; i < trace.length; i++) {
+      expect(Math.hypot(trace[i].x - trace[i - 1].x, trace[i].y - trace[i - 1].y)).toBeCloseTo(cfg.speed * cfg.dt, 9);
+    }
+  });
+
   it('凸の向きに使う値は最初の経由点と実際の移動方向を表す', () => {
     const setup: BattleSetup = {
       player: soloArmy([
@@ -721,7 +760,7 @@ describe('補助的な確認', () => {
       ]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 9, y: 8 } }]),
     };
-    const result = runBattle(setup, makeConfig({ timeLimit: 2.1 }));
+    const result = runBattle(setup, makeConfig({ moveTurnSpeed: INSTANT_TURN, timeLimit: 2.1 }));
     expect(result.frames[0].units[0].heading).toBeCloseTo(0, 6);
     expect(result.frames.at(-1)!.units[0].heading).toBeCloseTo(Math.PI / 2, 6);
   });
@@ -734,7 +773,8 @@ describe('補助的な確認', () => {
       ]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 9, y: 8 } }]),
     };
-    const cfg = makeConfig({ timeLimit: 8 });
+    // 回り込む向きと、経由点の角で向きを変える間を含めて、10 秒あれば終点に着く
+    const cfg = makeConfig({ timeLimit: 10 });
     const result = runBattle(setup, cfg);
     const trace = result.frames.map((frame) => frame.units.find((u) => u.id === 'P:back')!);
     expect(trace.some((u) => Math.abs(u.x - 5) > 0.1 && u.y < 2)).toBe(true);
@@ -769,7 +809,7 @@ describe('補助的な確認', () => {
         { id: 'spear', type: 'spear', pos: { x: 5.2, y: 2 + Math.sqrt(0.96) }, reaction: 'hold' },
       ]),
     };
-    const cfg = makeConfig({ sightRadius: 3, allyCollisionDistance: 1, deployDepth: 8, timeLimit: 1 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, sightRadius: 3, allyCollisionDistance: 1, deployDepth: 8, timeLimit: 1 });
     const result = runBattle(setup, cfg);
     const firstMove = result.frames[1].units.find((u) => u.id === 'P:right')!;
     expect(firstMove.y).toBeGreaterThan(2);
@@ -792,7 +832,7 @@ describe('補助的な確認', () => {
       ]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 9.8, y: 3 }, reaction: 'hold' }]),
     };
-    const result = runBattle(setup, makeConfig({ sightRadius: 3, deployDepth: 7, timeLimit: 3 }));
+    const result = runBattle(setup, makeConfig({ moveTurnSpeed: INSTANT_TURN, sightRadius: 3, deployDepth: 7, timeLimit: 3 }));
     const back = result.frames[1].units.find((u) => u.id === 'P:back')!;
     expect(back.x).toBeLessThan(10);
     expect(result.events).toContainEqual(expect.objectContaining({ kind: 'contact', a: 'P:back', b: 'E:enemy' }));
@@ -822,7 +862,7 @@ describe('補助的な確認', () => {
       ]),
       enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5, y: 7 }, reaction: 'hold' }]),
     };
-    const cfg = makeConfig({ sightRadius: 3, timeLimit: 3 });
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, sightRadius: 3, timeLimit: 3 });
     const result = runBattle(setup, cfg);
     expect(result.events.filter((event) => event.kind === 'reactStart' && event.unit === 'P:a')).toHaveLength(1);
     // y=4 まで1マス進み、残り時間は自陣側へ移動する。
@@ -888,7 +928,7 @@ describe('補助的な確認', () => {
       ]),
       enemy: soloArmy([{ id: 'z', type: 'spear', pos: { x: 7, y: 5 }, reaction: 'hold' }]),
     };
-    const result = runBattle(setup, makeConfig({ sightRadius: 3, deployDepth: 5, timeLimit: 3 }));
+    const result = runBattle(setup, makeConfig({ moveTurnSpeed: INSTANT_TURN, sightRadius: 3, deployDepth: 5, timeLimit: 3 }));
     const last = result.frames.at(-1)!.units;
     const a = last.find((u) => u.id === 'P:a')!;
     expect(a.x).toBeCloseTo(4, 6);
@@ -994,10 +1034,11 @@ describe('上下を反転した対戦の対称性', () => {
   });
 
   it('壁際まで下がって止まった敵にも、追う部隊が詰め切って接敵する', () => {
+    // 引く部隊が向きを変える間に追いつかれないよう、移動の旋回は瞬時にして、壁際で詰め切る動きだけを確かめる
     const r = runBattle({
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 3, y: 3 }, path: [{ x: 3, y: 10 }] }]),
       enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 3, y: 8.5 }, reaction: 'retreat' }]),
-    });
+    }, makeConfig({ moveTurnSpeed: INSTANT_TURN }));
     expect(r.events.find((ev) => ev.kind === 'contact')?.time).toBeCloseTo(7.5, 6);
   });
 

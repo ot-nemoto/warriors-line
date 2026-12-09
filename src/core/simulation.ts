@@ -410,12 +410,37 @@ export class Simulation {
     const direction = sub(target.pos, unit.pos);
     if (len(direction) <= EPS) return false;
     const heading = headingOf(direction, unit.side);
-    const difference = heading - unit.heading;
-    const turn = Math.atan2(Math.sin(difference), Math.cos(difference));
+    const turn = this.turnAngle(unit, heading);
     if (Math.abs(turn) <= EPS) return false;
 
     const maxTurn = this.cfg.combatTurnSpeed * this.cfg.dt;
     unit.heading = Math.abs(turn) <= maxTurn + EPS ? heading : unit.heading + Math.sign(turn) * maxTurn;
+    return true;
+  }
+
+  /** 移動の向きを変えるとき、1 ステップで回れる角度 */
+  private maxMoveTurn(): number {
+    return this.cfg.moveTurnSpeed * this.cfg.dt;
+  }
+
+  /** 今の向きから heading まで回る角度（-π〜π） */
+  private turnAngle(unit: UnitState, heading: number): number {
+    const difference = heading - unit.heading;
+    return Math.atan2(Math.sin(difference), Math.cos(difference));
+  }
+
+  /** delta の向きへ進むには、このステップで回り切れないほど向きを変える必要があるか */
+  private needsTurn(unit: UnitState, delta: Vec): boolean {
+    return Math.abs(this.turnAngle(unit, headingOf(delta, unit.side))) > this.maxMoveTurn() + EPS;
+  }
+
+  /**
+   * 移動の向きへ旋回する。このステップで回り切れなければ、その場で 1 ステップ分だけ回り、true を返す（このステップは進まない）。
+   * 回り切れる小さな向きの変化は、進むときに向きを合わせる（moveUnit）。
+   */
+  private turnBeforeMove(unit: UnitState, delta: Vec): boolean {
+    if (!this.needsTurn(unit, delta)) return false;
+    unit.heading += Math.sign(this.turnAngle(unit, headingOf(delta, unit.side))) * this.maxMoveTurn();
     return true;
   }
 
@@ -574,7 +599,12 @@ export class Simulation {
     for (const unit of order) {
       if (this.engagedEnemies(unit).length > 0) continue;
       const delta = this.movement(unit, step, this.time);
-      if (delta) moves.push({ unit, delta, remaining: step });
+      if (!delta) continue;
+      // 回り込みの途中で、まだ同じ味方にふさがれている部隊は、行き先へ向き直らずに回り込みを続ける
+      // （向き直ると、回り込む向きとの間を行き来して進めなくなる）
+      const detouring = unit.detour !== null && unit.detour.blocker.alive && this.blockedByAlly(unit, delta, unit.detour.blocker);
+      // 向きを大きく変える部隊は、その場で回り終えてから進む（回っている間は、動く予定のない部隊として扱う）
+      if (detouring || !this.turnBeforeMove(unit, delta)) moves.push({ unit, delta, remaining: step });
     }
     this.stepPlan.clear();
     for (const { unit, delta } of moves) this.stepPlan.set(unit, { start: { ...unit.pos }, delta });
@@ -602,7 +632,8 @@ export class Simulation {
           if (unit.target) continue;
         }
         const delta = this.movement(unit, remaining, this.time);
-        if (delta) {
+        // 経由点で向きを大きく変えるときは、このステップはそこで止まり、次のステップから回る
+        if (delta && !this.needsTurn(unit, delta)) {
           next.push({ unit, delta, remaining });
           continues ||= reachedWaypoint;
         }
@@ -666,8 +697,7 @@ export class Simulation {
 
     const clearance = this.cfg.allyCollisionDistance;
     const blocker = this.units.find((ally) =>
-      ally !== unit && ally.alive && ally.side === unit.side && dist(unit.pos, ally.pos) <= clearance + EPS &&
-      maxFractionOutsideCircle(unit.pos, move.delta, ally.pos, clearance, EPS) === 0);
+      ally !== unit && ally.alive && ally.side === unit.side && this.blockedByAlly(unit, move.delta, ally));
     if (!blocker) return;
 
     if (!unit.target && dist(destination, blocker.pos) < clearance - EPS) {
@@ -705,6 +735,8 @@ export class Simulation {
       const firstFraction = this.allowedFraction(unit, tangent, blocker);
       if (firstFraction * halfStep <= EPS) continue;
       unit.detour = { blocker, direction };
+      // 回り込む向きへ大きく向きを変えるときは、その場で回り終えてから回り込む
+      if (this.turnBeforeMove(unit, tangent)) return;
       this.moveUnit(unit, scale(tangent, firstFraction));
       if (firstFraction < 1 || this.atGoal(unit) || this.engagedEnemies(unit).length > 0) return;
       const sin = direction * Math.sin(angle);
@@ -718,6 +750,12 @@ export class Simulation {
       this.moveUnit(unit, scale(last, lastFraction));
       return;
     }
+  }
+
+  /** 味方 ally に接していて、delta の向きへ少しも進めないか */
+  private blockedByAlly(unit: UnitState, delta: Vec, ally: UnitState): boolean {
+    const clearance = this.cfg.allyCollisionDistance;
+    return dist(unit.pos, ally.pos) <= clearance + EPS && maxFractionOutsideCircle(unit.pos, delta, ally.pos, clearance, EPS) === 0;
   }
 
   /**
