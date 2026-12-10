@@ -119,6 +119,19 @@ canvas {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
+/* 軍ごとの、部隊の追加・削除のボタンと、プリセットの読み込み */
+.army-actions,
+.army-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.army-preset select {
+  flex: 1;
+  min-width: 0;
+}
 .unit-grid button {
   display: flex;
   align-items: center;
@@ -139,10 +152,6 @@ canvas {
   border-color: #d64b79;
   background: #fff0f4;
 }
-.panel .enemy-preset {
-  margin: 0 0 8px;
-  font-size: 13px;
-}
 .unit-grid .swatch {
   flex: 0 0 7px;
   width: 7px;
@@ -162,21 +171,31 @@ canvas {
   gap: 5px;
   font-size: 13px;
 }
+/* 戦闘のルール（両軍に共通。タブの外に常に出す） */
 .match-settings {
   display: grid;
   gap: 10px;
+  margin-top: 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid #d4dfe5;
+  border-bottom: 1px solid #d4dfe5;
   font-size: 13px;
 }
-.match-settings[hidden] {
-  display: none;
+.match-settings h3,
+.unit-panel .army-heading {
+  margin: 0;
+  font-size: 14px;
+}
+.unit-panel .army-heading {
+  margin-top: 12px;
 }
 .match-ripple input {
   vertical-align: middle;
   max-width: 100%;
 }
+/* 設定の欄の最上段：戦闘開始・初期状態に戻す */
 .setup-actions {
-  margin-top: 12px;
-  border-top: 1px solid #d4dfe5;
+  padding-top: 4px;
 }
 .panel p {
   margin: 4px 0;
