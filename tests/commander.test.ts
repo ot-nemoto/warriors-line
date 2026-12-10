@@ -881,24 +881,24 @@ describe('個性「守り」', () => {
   });
 });
 
-describe('個性「守り」の段階「競争」：本陣への競争の見積もり（#104）', () => {
-  const RACE: TraitSetup = { protect: 'race' };
-  /** 守りが「競争」で、ほかの個性 extra を持つ部隊の個性 */
-  const race = (extra: TraitSetup = {}) => resolveTraits({ ...RACE, ...extra });
-  // 自軍の本陣（5, 0）から 4 マス、敵の本陣（5, 10）へ 6 マスの位置にいる、守りが「競争」の押し通す槍隊
+describe('個性「守り」の段階「迎撃」：本陣への競争の見積もり（#104）', () => {
+  const INTERCEPT: TraitSetup = { protect: 'intercept' };
+  /** 守りが「迎撃」で、ほかの個性 extra を持つ部隊の個性 */
+  const intercept = (extra: TraitSetup = {}) => resolveTraits({ ...INTERCEPT, ...extra });
+  // 自軍の本陣（5, 0）から 4 マス、敵の本陣（5, 10）へ 6 マスの位置にいる、守りが「迎撃」の押し通す槍隊
   const self: UnitView = {
     id: 'P:s', side: 'player', type: 'spear', pos: { x: 5, y: 4 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
-    traits: race(),
+    traits: intercept(),
   };
-  // 味方も、指定がなければ守りが「競争」の部隊
+  // 味方も、指定がなければ守りが「迎撃」の部隊
   const ally = (id: string, x: number, y: number, extra: Partial<UnitView> = {}): UnitView => ({ ...self, id: `P:${id}`, pos: { x, y }, ...extra });
   // 敵は、自軍の本陣の側（下）を向いて進んでいる
   const enemy = (id: string, x: number, y: number, extra: Partial<UnitView> = {}): UnitView =>
     ({ ...self, id: `E:${id}`, side: 'enemy', pos: { x, y }, heading: -Math.PI / 2, moving: true, ...extra });
-  // 自分の個性は、守りが「競争」に base を重ねたもの（守りを外すときは base に protect: 'none' を入れる）
+  // 自分の個性は、守りが「迎撃」に base を重ねたもの（守りを外すときは base に protect: 'none' を入れる）
   const decide = (others: UnitView[], { base = {}, me = self, time = 5, current }: { base?: TraitSetup; me?: UnitView; time?: number; current?: { intent: OrderIntent; aim: string } } = {}) =>
     general.decide(battlefieldViewFor(me, [me, ...others], {
-      time, fieldSize: 10, sightRadius: 1.5, traits: race(base), insightRange: 0,
+      time, fieldSize: 10, sightRadius: 1.5, traits: intercept(base), insightRange: 0,
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: current?.intent, currentAim: current?.aim,
     }));
   const choice = (others: UnitView[], options?: Parameters<typeof decide>[1]) => {
@@ -926,15 +926,15 @@ describe('個性「守り」の段階「競争」：本陣への競争の見積�
   });
 
   it('敵の本陣へ向かわない味方（持ち場が本陣の前・時機を待っている）は、先に着けるとみなさない', () => {
-    expect(choice([runner, ally('lead', 5, 8, { traits: race(POST) })])).toEqual(['defend', 'E:run']);
-    expect(choice([runner, ally('lead', 5, 8, { traits: race(WAIT), aim: 'wait' })])).toEqual(['defend', 'E:run']);
-    // 守りが「競争」でない味方も、敵の本陣へ向かっていれば、先に着けるとみなす
+    expect(choice([runner, ally('lead', 5, 8, { traits: intercept(POST) })])).toEqual(['defend', 'E:run']);
+    expect(choice([runner, ally('lead', 5, 8, { traits: intercept(WAIT), aim: 'wait' })])).toEqual(['defend', 'E:run']);
+    // 守りが「迎撃」でない味方も、敵の本陣へ向かっていれば、先に着けるとみなす
     expect(choice([runner, ally('lead', 5, 8, { traits: resolveTraits({}) })])).toEqual(['raid', false]);
   });
 
   it('自軍の本陣への道の上に味方がいる敵は止めに行かない（進む途中で味方と出会う）。持ち場が本陣の前の味方は数えない', () => {
     expect(choice([runner, ally('block', 3.5, 2.5)])).toEqual(['raid', false]);
-    expect(choice([runner, ally('block', 3.5, 2.5, { traits: race(POST) })])).toEqual(['defend', 'E:run']);
+    expect(choice([runner, ally('block', 3.5, 2.5, { traits: intercept(POST) })])).toEqual(['defend', 'E:run']);
   });
 
   it('止まっている敵や、自軍の本陣の側を向いていない敵は、本陣へ向かってこないので止めに行かない', () => {
@@ -968,17 +968,17 @@ describe('個性「守り」の段階「競争」：本陣への競争の見積�
   });
 
   // 時機を待っている味方は、向かってくる敵が 3 マスまで近づくと動き出すので、ここでは確かめない（開戦時のテストで確かめる）
-  it('一番近い味方が止めに行かない部隊（守りが「競争」でない・持ち場が本陣の前・交戦中）なら、次に近い部隊が止めに行く', () => {
-    for (const extra of [{ traits: resolveTraits({}) }, { traits: resolveTraits({ protect: 'p3' }) }, { traits: race(POST) }, { engaged: true }]) {
+  it('一番近い味方が止めに行かない部隊（守りが「迎撃」でない・持ち場が本陣の前・交戦中）なら、次に近い部隊が止めに行く', () => {
+    for (const extra of [{ traits: resolveTraits({}) }, { traits: resolveTraits({ protect: 'p3' }) }, { traits: intercept(POST) }, { engaged: true }]) {
       expect(choice([runner, ally('near', 4, 5.2, extra), guard])).toEqual(['defend', 'E:run']);
     }
-    // 避ける部隊も、守りが「競争」なら止めに行く
-    expect(choice([runner, ally('near', 4, 5.2, { traits: race(AVOID) }), guard])).toEqual(['raid', false]);
+    // 避ける部隊も、守りが「迎撃」なら止めに行く
+    expect(choice([runner, ally('near', 4, 5.2, { traits: intercept(AVOID) }), guard])).toEqual(['raid', false]);
   });
 
   it('開戦時（まだ狙いがない）でも、待ちのある味方は、きっかけが起きるまで敵の本陣へ向かう部隊に数えない', () => {
     // 敵の本陣の近くで、道の空いた、待ちのある味方（向かってくる敵からは 3 マスより遠いので、きっかけは起きていない）
-    const waiter = ally('lead', 5, 8, { traits: race(WAIT) });
+    const waiter = ally('lead', 5, 8, { traits: intercept(WAIT) });
     expect(choice([runner, waiter], { time: 0 })).toEqual(['defend', 'E:run']);
     // きっかけ（30 秒）が起きたら、敵の本陣へ向かう部隊として数える
     expect(choice([runner, waiter], { time: WAIT_PATIENCE })).toEqual(['raid', false]);
@@ -1025,25 +1025,25 @@ describe('個性「守り」の段階「競争」：本陣への競争の見積�
     expect(choice([runner, ally('lead', 5, 6)], { current: chasing('E:run') })).toEqual(['raid', false]);
   });
 
-  it('守りが「競争」でない部隊・持ち場が本陣の前の部隊・時機を待っている部隊・交戦中の部隊は止めに行かない', () => {
+  it('守りが「迎撃」でない部隊・持ち場が本陣の前の部隊・時機を待っている部隊・交戦中の部隊は止めに行かない', () => {
     for (const protect of ['none', 'p1', 'p2', 'p3'] as const) expect(choice([runner], { base: { protect } })).toEqual(['raid', false]);
     expect(decide([runner], { base: POST })?.aim).toBe('post');
     expect(decide([runner], { base: WAIT, time: 0 })?.aim).toBe('wait');
     expect(choice([runner], { me: { ...self, engaged: true } })).toEqual(['raid', false]);
-    // 避ける部隊も、守りが「競争」なら止めに行く（個性として付けたときだけ動くので、除く理由がない）
+    // 避ける部隊も、守りが「迎撃」なら止めに行く（個性として付けたときだけ動くので、除く理由がない）
     expect(choice([runner], { base: AVOID })).toEqual(['defend', 'E:run']);
   });
 
-  it('「競争」は、3 と同じ範囲（5 マス）で、本陣に迫った敵を止めに戻る', () => {
+  it('「迎撃」は、3 と同じ範囲（5 マス）で、本陣に迫った敵を止めに戻る', () => {
     // 自軍の本陣から 1 マスの自分と、本陣から 4.5 マスで止まっている敵（走る敵ではないので、競争の見積もりでは止めに行かない）
     const me: UnitView = { ...self, pos: { x: 5, y: 1 } };
     const inside = enemy('in', 5, 4.5, { moving: false });
-    for (const protect of ['p3', 'race'] as const) expect(choice([inside], { me, base: { protect } })).toEqual(['defend', 'E:in']);
+    for (const protect of ['p3', 'intercept'] as const) expect(choice([inside], { me, base: { protect } })).toEqual(['defend', 'E:in']);
     // 2 の範囲（4 マス）では戻らない
     expect(choice([inside], { me, base: { protect: 'p2' } })).toEqual(['raid', false]);
   });
 
-  it('実際の対戦（初期配置の軍 対 分散型）で、守りが「競争」の軍は、守る範囲の外の敵も止めに行く', () => {
+  it('実際の対戦（初期配置の軍 対 分散型）で、守りが「迎撃」の軍は、守る範囲の外の敵も止めに行く', () => {
     // 止めに行く指示のうち、その時点で自軍の本陣から守る範囲（5 マス）より遠い敵へ向かう指示（範囲の守りでは出ない）
     const farDefends = (traits: TraitSetup) => {
       const units = defaultPlan().army.units.map((unit) => ({ ...unit, traits }));
@@ -1053,19 +1053,19 @@ describe('個性「守り」の段階「競争」：本陣への競争の見積�
         const target = ev.intent.target;
         const frame = r.frames.find((f) => f.time >= ev.time - 1e-9);
         const enemy = frame?.units.find((unit) => unit.id === target);
-        return enemy !== undefined && Math.hypot(enemy.x - 5, enemy.y) > PROTECT_RANGE.race;
+        return enemy !== undefined && Math.hypot(enemy.x - 5, enemy.y) > PROTECT_RANGE.intercept;
       }).length;
     };
-    expect(farDefends(RACE)).toBeGreaterThan(0);
+    expect(farDefends(INTERCEPT)).toBeGreaterThan(0);
     expect(farDefends({ protect: 'p3' })).toBe(0);
     expect(farDefends({})).toBe(0);
   });
 
-  it('守る範囲の中の敵を止めに戻る部隊は、走る敵の担当にしない（ほかの「競争」の部隊が止めに行く）', () => {
+  it('守る範囲の中の敵を止めに戻る部隊は、走る敵の担当にしない（ほかの「迎撃」の部隊が止めに行く）', () => {
     // 左下の自分は、本陣から 4.5 マスで止まっている敵（範囲の守りで戻る相手）を受け持つ
     const me: UnitView = { ...self, pos: { x: 1, y: 0.5 } };
     const inside = enemy('in', 5, 4.5, { moving: false });
-    // 左端から自軍の本陣へ向かう走る敵。自分のほうが「競争」の味方 y より近いが、自分は範囲の中の敵で手がふさがっているので、y が止めに行く
+    // 左端から自軍の本陣へ向かう走る敵。自分のほうが「迎撃」の味方 y より近いが、自分は範囲の中の敵で手がふさがっているので、y が止めに行く
     // （自分を担当にすると、自分は範囲の中の敵を選び、y は担当がいるとみなして、走る敵を誰も止めなくなる）
     const left = enemy('left', 0.5, 5.1);
     const y = ally('y', 8, 4);

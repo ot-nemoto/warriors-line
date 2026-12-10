@@ -16,7 +16,7 @@ export function traitLevelNote(id: TraitId, level: string, cfg: GameConfig): str
   if (id === 'support' && level !== 'none') return `届く範囲 ${fmt(SUPPORT_REACH[level as keyof typeof SUPPORT_REACH])} マス`;
   if (id === 'protect' && level !== 'none') {
     const range = `守る範囲 ${fmt(PROTECT_RANGE[level as keyof typeof PROTECT_RANGE])} マス`;
-    return level === 'race' ? `${range}・本陣への競争` : range;
+    return level === 'intercept' ? `${range}・先に着きそうな敵を迎え撃つ` : range;
   }
   return '';
 }
