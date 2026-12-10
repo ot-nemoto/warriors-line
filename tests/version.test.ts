@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bump,
   decide,
+  displayVersion,
   latest,
   parse,
   mergedIn,
@@ -85,5 +86,20 @@ describe('リリースの版（scripts/version.ts）', () => {
   it('リリース PR の本文の「バージョン:」が、ラベルより優先される', () => {
     const release = pr(20, 'master', [], '- バージョン: v1.0.0');
     expect(show(releaseVersion([0, 1, 0], [pr(10, 'develop', ['fix'])], release))).toBe('v1.0.0');
+  });
+
+  it('表示する版: develop は次に出す予定の版に -dev を付け、「バージョン:」は見ない', () => {
+    const release = pr(20, 'master', [], 'バージョン: v1.0.0');
+    expect(displayVersion([0, 1, 0], [pr(10, 'develop', ['enhancement'])], undefined, true)).toBe('v0.2.0-dev');
+    expect(displayVersion([0, 1, 0], [pr(10, 'develop', ['fix'])], release, true)).toBe('v0.1.1-dev');
+    expect(displayVersion([0, 1, 0], [], undefined, true)).toBe('v0.1.1-dev');
+    expect(displayVersion(undefined, [], undefined, true)).toBe('v0.1.0-dev');
+  });
+
+  it('表示する版: 本番・プレビューはリリースの版。取り込んだ PR も指定もなければ前のリリースの版', () => {
+    expect(displayVersion([0, 1, 0], [pr(10, 'develop', ['enhancement'])], undefined, false)).toBe('v0.2.0');
+    expect(displayVersion([0, 1, 0], [pr(10, 'develop', ['fix'])], pr(20, 'master', [], 'バージョン: v1.0.0'), false)).toBe('v1.0.0');
+    expect(displayVersion([0, 1, 0], [], undefined, false)).toBe('v0.1.0');
+    expect(displayVersion(undefined, [], undefined, false)).toBe('v0.0.0');
   });
 });
