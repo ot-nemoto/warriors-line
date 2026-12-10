@@ -33,6 +33,23 @@ npm run build    # 静的ファイルを dist/ に出力（dist/index.html を�
 
   段階ごとの違いは、画面の「仕様・動作の確認」で確かめられます。前の版で選んだ武将の型は、同じ動きになる個性に読み替えて読み込みます（`docs/decisions/0008-no-commander-types.md`）。
 
+## 公開
+
+GitHub Actions（`.github/workflows/deploy.yml`）で、型チェック・テスト・ビルドを行い、通ったものを Cloudflare Pages に公開します（`docs/decisions/0010-cloudflare-pages.md`）。
+
+| ブランチ | 公開先 |
+| --- | --- |
+| master | `https://<プロジェクト>.pages.dev/`（本番） |
+| develop | `https://develop.<プロジェクト>.pages.dev/` |
+| master 宛ての PR（同じリポジトリから） | `https://pr-<番号>.<プロジェクト>.pages.dev/` |
+
+- ふだんの変更は develop に PR でマージします。本番（master）に出すときは、develop から master への PR を作ってマージします。
+- 公開には、リポジトリの次の設定が要ります（Variable がなければ公開は飛ばし、型チェック・テスト・ビルドだけ行います）。
+  - Secret `CLOUDFLARE_API_TOKEN`：Cloudflare Pages を編集できる API トークン
+  - Secret `CLOUDFLARE_ACCOUNT_ID`：Cloudflare のアカウント ID
+  - Variable `CLOUDFLARE_PAGES_PROJECT`：Cloudflare Pages のプロジェクト名
+- Cloudflare Pages のプロジェクトは Direct Upload で作り、本番ブランチを master にしておきます（違うと公開を止めます）。
+
 ## 構成
 
 - `src/core/` … 戦闘シミュレーションのコア（描画に依存しない。画面なしで実行可能）
