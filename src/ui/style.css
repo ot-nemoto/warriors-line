@@ -119,6 +119,13 @@ canvas {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
+/* 試すモードの、部隊の追加・削除のボタン */
+.trial-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
 .unit-grid button {
   display: flex;
   align-items: center;

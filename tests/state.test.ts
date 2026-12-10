@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPreset } from '../src/data/presets';
 import { GENERAL_ID } from '../src/data/commanders';
-import { defaultPlan, enemyArmyFor, loadPlan, normalizePlan, normalizeTraits } from '../src/ui/state';
+import { makeConfig, runBattle, validateArmy } from '../src/core';
+import { COMMANDERS } from '../src/data/commanders';
+import {
+  armiesFor, defaultPlan, enemyArmyFor, freeDeployPoint, isTrial, loadPlan, newUnitId, normalizePlan, normalizeTraits, setMatchKind,
+} from '../src/ui/state';
 
 describe('敵の部隊', () => {
   it('敵はプリセットのまま（プリセットの個性で動く）。プリセット自体は変わらない', () => {
@@ -133,5 +137,111 @@ describe('保存した作戦の読み込み', () => {
     const units = loadPlan().army.units;
     expect(units[0].traits).toEqual({ caution: 'low' });
     expect('traits' in units[1]).toBe(false);
+  });
+});
+
+describe('試すモード（#106）', () => {
+  const stubStorage = (items: Record<string, string>) =>
+    vi.stubGlobal('localStorage', { getItem: (key: string) => items[key] ?? null, setItem: () => undefined });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('初めて試すモードにすると、今の味方の編制と、選んでいる敵プリセットを写して始める。正式な対戦に戻すと、元の作戦で戦う', () => {
+    const plan = defaultPlan();
+    plan.presetId = 'spread';
+    setMatchKind(plan, 'trial');
+    expect(isTrial(plan)).toBe(true);
+    expect(armiesFor(plan)).toEqual({ player: plan.army, enemy: getPreset('spread').army });
+    // 試すモードで部隊を減らしても、正式な対戦の作戦とプリセットは変わらない
+    plan.trial!.player.units.splice(1);
+    plan.trial!.enemy.units.splice(1);
+    expect(plan.army.units).toHaveLength(10);
+    expect(getPreset('spread').army.units).toHaveLength(10);
+    expect(armiesFor(plan).player.units).toHaveLength(1);
+    setMatchKind(plan, 'match');
+    expect(isTrial(plan)).toBe(false);
+    expect(armiesFor(plan)).toEqual({ player: plan.army, enemy: getPreset('spread').army });
+    // もう一度試すモードにすると、前の試すモードの編制のまま
+    setMatchKind(plan, 'trial');
+    expect(armiesFor(plan).player.units).toHaveLength(1);
+  });
+
+  it('対戦に使う編制は写しなので、対戦しても保存した編制は変わらない', () => {
+    const plan = defaultPlan();
+    setMatchKind(plan, 'trial');
+    const armies = armiesFor(plan);
+    armies.player.units[0].pos = { x: 0, y: 0 };
+    expect(plan.trial!.player.units[0].pos).not.toEqual({ x: 0, y: 0 });
+  });
+
+  it('1 対 1 でも対戦できる', () => {
+    const plan = defaultPlan();
+    setMatchKind(plan, 'trial');
+    plan.trial!.player.units.splice(1);
+    plan.trial!.enemy.units.splice(1);
+    const setup = armiesFor(plan);
+    const cfg = makeConfig();
+    expect(validateArmy(setup.player, 'player', cfg, COMMANDERS)).toEqual([]);
+    expect(validateArmy(setup.enemy, 'enemy', cfg, COMMANDERS)).toEqual([]);
+    const result = runBattle(setup, cfg, COMMANDERS);
+    expect(result.winner).toBeDefined();
+    expect(result.frames.length).toBeGreaterThan(1);
+  });
+
+  it('足す部隊の ID は、使われていない一番小さい番号', () => {
+    expect(newUnitId({ units: [] })).toBe('u1');
+    const units = defaultPlan().army.units;
+    expect(newUnitId({ units })).toBe('u11');
+    expect(newUnitId({ units: units.filter((unit) => unit.id !== 'u3') })).toBe('u3');
+  });
+
+  it('足す部隊の位置は、配置範囲の中で、どの部隊とも重ならない。空きがなければ undefined', () => {
+    const cfg = makeConfig();
+    expect(freeDeployPoint({ units: [] }, 'player', cfg)).toEqual({ x: 0.5, y: 0.5 });
+    expect(freeDeployPoint({ units: [] }, 'enemy', cfg)).toEqual({ x: 0.5, y: 9.5 });
+    const army = defaultPlan().army;
+    for (const side of ['player', 'enemy'] as const) {
+      const units = side === 'player' ? army.units : getPreset('standard').army.units;
+      const point = freeDeployPoint({ units }, side, cfg)!;
+      const added = { units: [...units, { ...units[0], id: 'new', pos: point }] };
+      expect(validateArmy(added, side, cfg, COMMANDERS)).toEqual([]);
+    }
+    // 配置範囲（10 × 3 マス）を 30 部隊で埋めると、空きはない
+    const full = { units: Array.from({ length: 30 }, (_, i) => ({ ...army.units[0], id: `f${i}`, pos: { x: (i % 10) + 0.5, y: Math.floor(i / 10) + 0.5 } })) };
+    expect(freeDeployPoint(full, 'player', cfg)).toBeUndefined();
+  });
+
+  it('試すモードの編制を保存して読み込める。部隊の形は正式な対戦と同じようにそろえる', () => {
+    const plan = defaultPlan();
+    setMatchKind(plan, 'trial');
+    plan.trial!.enemy.units[0] = { ...plan.trial!.enemy.units[0], path: [{ x: 1, y: 1 }], commanderId: 'waiter', traits: { matchup: 'm1', nothing: 'x' } as never };
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
+    const loaded = loadPlan();
+    expect(isTrial(loaded)).toBe(true);
+    const enemy = loaded.trial!.enemy.units[0];
+    expect(enemy.path).toEqual([]);
+    expect(enemy.commanderId).toBe(GENERAL_ID);
+    expect(enemy.traits).toEqual({ waiting: 'cue', matchup: 'm1' });
+  });
+
+  it('形の崩れた試すモードの編制は捨て、正式な対戦の作戦で読み込む', () => {
+    for (const trial of [null, {}, { player: { units: [] }, enemy: { units: [] } }, { player: defaultPlan().army, enemy: { units: [{ id: 'e' }] } }]) {
+      const plan = { ...defaultPlan(), kind: 'trial', trial };
+      stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
+      const loaded = loadPlan();
+      expect(isTrial(loaded)).toBe(false);
+      expect(loaded).not.toHaveProperty('trial');
+      expect(loaded).not.toHaveProperty('kind');
+      expect(loaded.army.units).toHaveLength(10);
+    }
+  });
+
+  it('試すモードの編制が残っていても、正式な対戦のままなら、正式な対戦で読み込む', () => {
+    const plan = defaultPlan();
+    setMatchKind(plan, 'trial');
+    setMatchKind(plan, 'match');
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
+    const loaded = loadPlan();
+    expect(isTrial(loaded)).toBe(false);
+    expect(loaded.trial?.player.units).toHaveLength(10);
   });
 });

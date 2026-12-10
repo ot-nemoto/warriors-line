@@ -4,16 +4,16 @@ import { dist, initialHeading } from '../core/geometry';
 import { runBattle, type BattleEvent } from '../core/simulation';
 import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
-import { deployRange, validateArmyForMatch } from '../core/validate';
+import { deployRange, validateArmy, validateArmyForMatch } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
 import { aimLabel } from '../data/aims';
-import { COMMANDERS, traitInEffect, traitMark } from '../data/commanders';
+import { COMMANDERS, GENERAL_ID, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawBattleAlert, drawBattleRipple, drawInsightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
 import { showRules, traitLevelNote } from './rules';
 import {
-  configFor, defaultPlan, enemyArmyFor, FIELD_LINE_KEYS, loadFieldLines, loadPlan, saveFieldLines, savePlan,
-  type FieldLineVisibility, type PlayerPlan,
+  armiesFor, configFor, defaultPlan, enemyArmyFor, FIELD_LINE_KEYS, freeDeployPoint, isTrial, loadFieldLines, loadPlan, newUnitId,
+  saveFieldLines, savePlan, setMatchKind, type FieldLineVisibility, type MatchKind, type PlayerPlan,
 } from './state';
 
 const app = document.getElementById('app')!;
@@ -74,7 +74,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const cfg = configFor(plan);
   const view = new View(cfg);
-  const selected = new Set(plan.army.units.slice(0, 1).map((unit) => unit.id));
+  /** 設定画面で編集する味方の編制（試すモードなら、試すモードの編制） */
+  const playerArmy = () => (isTrial(plan) ? plan.trial.player : plan.army);
+  const selected = new Set(playerArmy().units.slice(0, 1).map((unit) => unit.id));
   const setupTabs = { orders: '部隊指示', enemy: '敵部隊', match: '対戦設定' };
   type SetupTab = keyof typeof setupTabs;
   const tabKeys = Object.keys(setupTabs) as SetupTab[];
@@ -83,6 +85,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   let drag:
     | null
     | { kind: 'move'; last: Vec }
+    | { kind: 'enemyMove'; last: Vec }
     | { kind: 'box'; from: Vec; to: Vec; enemy?: UnitSetup } = null;
   const setupListeners = new AbortController();
   let errors: string[] = [];
@@ -110,6 +113,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
           </div>
           <div id="setup-enemy" role="tabpanel" aria-labelledby="tab-enemy" hidden></div>
           <div id="setup-match" class="match-settings" role="tabpanel" aria-labelledby="tab-match" hidden>
+            <label>対戦の種類
+              <select id="match-kind">
+                <option value="match">正式な対戦</option>
+                <option value="trial">試す（部隊の数と敵の編制を自由に変える）</option>
+              </select>
+            </label>
+            <p class="small" id="match-kind-note"></p>
             <label>敵プリセット
               <select id="preset">${PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
             </label>
@@ -155,13 +165,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   window.addEventListener('resize', draw, { signal: setupListeners.signal });
 
   const enemyPreset = () => getPreset(plan.presetId);
-  const enemyUnits = () => enemyArmyFor(plan).units;
+  const enemyUnits = () => (isTrial(plan) ? plan.trial.enemy.units : enemyArmyFor(plan).units);
   const enemySelection = (units: UnitSetup[]) => units.find((unit) => unit.id === selectedEnemyId) ?? units[0];
   const hitUnit = (p: Vec, units: UnitSetup[]) =>
     [...units].reverse().find((unit) => dist(unit.pos, p) <= cfg.unitDiameter / 2);
-  const unitAt = (p: Vec) => hitUnit(p, plan.army.units);
+  const unitAt = (p: Vec) => hitUnit(p, playerArmy().units);
   const enemyAt = (p: Vec) => hitUnit(p, enemyUnits());
-  const selectedUnits = () => plan.army.units.filter((unit) => selected.has(unit.id));
+  const selectedUnits = () => playerArmy().units.filter((unit) => selected.has(unit.id));
 
   function selectUnit(unit: UnitSetup): void {
     drag = null;
@@ -188,7 +198,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const enemies = enemyUnits();
     const inspectedEnemy = activeTab === 'enemy' ? enemySelection(enemies) : undefined;
     for (const u of enemies) drawUnitRanges(ctx, view, u.pos, fieldLines);
-    for (const u of plan.army.units) drawUnitRanges(ctx, view, u.pos, fieldLines);
+    for (const u of playerArmy().units) drawUnitRanges(ctx, view, u.pos, fieldLines);
     if (fieldLines.insight) {
       if (inspectedEnemy) drawInsightRange(ctx, view, inspectedEnemy.pos, insightRangeOf(inspectedEnemy, cfg));
       if (activeTab !== 'enemy') for (const u of selectedUnits()) drawInsightRange(ctx, view, u.pos, insightRangeOf(u, cfg));
@@ -199,7 +209,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         commanderMark: commanderMark(u),
       });
     }
-    for (const u of plan.army.units) {
+    for (const u of playerArmy().units) {
       drawUnit(ctx, view, u.pos, startHeading(u, 'player'), 'player', u.type, cfg.unitStrength, {
         selected: activeTab !== 'enemy' && selected.has(u.id),
         commanderMark: commanderMark(u),
@@ -213,13 +223,14 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
       ctx.setLineDash([]);
     }
-    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると兵種と個性を確認できます。';
+    hint.textContent = isTrial(plan)
+      ? '試すモード：味方・敵ともドラッグで配置を移動できます。Shift＋クリックか、枠で囲むと複数の味方を選べます。敵部隊をタップすると兵種と個性を変えられます。'
+      : '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると兵種と個性を確認できます。';
   }
 
-  /** 選択中の部隊をまとめて delta だけ動かす（配置範囲内に収め、重なるなら動かさない） */
-  function tryMoveSelected(delta: Vec): void {
-    const { yMin, yMax } = deployRange('player', cfg);
-    const sel = selectedUnits();
+  /** 部隊 sel をまとめて delta だけ動かす（side の配置範囲内に収め、同じ軍のほかの部隊 others と重なるなら動かさない） */
+  function tryMove(sel: UnitSetup[], others: UnitSetup[], side: Side, delta: Vec): void {
+    const { yMin, yMax } = deployRange(side, cfg);
     let dx = delta.x;
     let dy = delta.y;
     for (const u of sel) {
@@ -227,11 +238,20 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       dy = Math.min(Math.max(dy, yMin - u.pos.y), yMax - u.pos.y);
     }
     const moved = sel.map((u) => ({ x: u.pos.x + dx, y: u.pos.y + dy }));
-    const others = plan.army.units.filter((u) => !selected.has(u.id));
     for (const p of moved)
       for (const o of others)
         if (Math.hypot(p.x - o.pos.x, p.y - o.pos.y) < cfg.unitDiameter - EPS) return;
     sel.forEach((u, i) => (u.pos = moved[i]));
+  }
+
+  /** 選択中の味方の部隊をまとめて delta だけ動かす */
+  const tryMoveSelected = (delta: Vec) => tryMove(selectedUnits(), playerArmy().units.filter((u) => !selected.has(u.id)), 'player', delta);
+
+  /** 試すモードで、選んでいる敵の部隊を delta だけ動かす */
+  function tryMoveEnemy(delta: Vec): void {
+    const units = enemyUnits();
+    const unit = enemySelection(units);
+    if (unit) tryMove([unit], units.filter((other) => other !== unit), 'enemy', delta);
   }
 
   const fieldPoint = (ev: PointerEvent): Vec => {
@@ -256,6 +276,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         selected.add(u.id);
       }
       drag = selected.has(u.id) ? { kind: 'move', last: p } : null;
+    } else if (enemy && isTrial(plan)) {
+      selectEnemy(enemy);
+      drag = { kind: 'enemyMove', last: p };
     } else {
       if (!ev.shiftKey && !enemy) selected.clear();
       drag = { kind: 'box', from: p, to: p, enemy };
@@ -268,6 +291,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const p = fieldPoint(ev);
     if (drag.kind === 'move') {
       tryMoveSelected({ x: p.x - drag.last.x, y: p.y - drag.last.y });
+      drag.last = p;
+    } else if (drag.kind === 'enemyMove') {
+      tryMoveEnemy({ x: p.x - drag.last.x, y: p.y - drag.last.y });
       drag.last = p;
     } else {
       drag.to = p;
@@ -286,7 +312,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     } else if (drag.kind === 'box') {
       const x0 = Math.min(drag.from.x, drag.to.x), x1 = Math.max(drag.from.x, drag.to.x);
       const y0 = Math.min(drag.from.y, drag.to.y), y1 = Math.max(drag.from.y, drag.to.y);
-      for (const u of plan.army.units)
+      for (const u of playerArmy().units)
         if (u.pos.x >= x0 && u.pos.x <= x1 && u.pos.y >= y0 && u.pos.y <= y1) selected.add(u.id);
       if (selected.size) activeTab = 'orders';
     }
@@ -321,16 +347,47 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   function renderUnitControls(): void {
     const units = selectedUnits();
-    const target = units.length === 1 ? unitLabel(units[0], plan.army.units.indexOf(units[0])) : `${units.length} 部隊`;
+    const army = playerArmy().units;
+    const target = units.length === 1 ? unitLabel(units[0], army.indexOf(units[0])) : `${units.length} 部隊`;
     unitControls.innerHTML = `
-      ${unitGrid(plan.army.units, 'player', (friendly) => selected.has(friendly.id))}
+      ${unitGrid(army, 'player', (friendly) => selected.has(friendly.id))}
+      ${isTrial(plan) ? trialActions('player', units.length > 0 && units.length < army.length) : ''}
       ${units.length ? `<div class="unit-properties">
         <p class="small unit-target">${esc(target)}を選択中${units.length > 1 ? '（まとめて変えられます）' : ''}</p>
-        <div><label for="unit-type">兵種</label> <select id="unit-type">
-          ${options((Object.keys(TYPE_NAME) as UnitType[]).map((type) => [type, TYPE_NAME[type]]), sharedValue(units, (unit) => unit.type))}
-        </select></div>
-        ${traitControls(units)}
+        ${typeControl(units, 'unit')}
+        ${traitControls(units, 'unit')}
       </div>` : '<p class="small">部隊を選ぶと、兵種・個性を変えられます。</p>'}`;
+  }
+
+  /** 兵種の選択欄。prefix は、味方（unit）と敵（enemy）の欄で id を分けるため */
+  function typeControl(units: UnitSetup[], prefix: string): string {
+    return `<div><label for="${prefix}-type">兵種</label> <select id="${prefix}-type" data-unit-type>
+      ${options((Object.keys(TYPE_NAME) as UnitType[]).map((type) => [type, TYPE_NAME[type]]), sharedValue(units, (unit) => unit.type))}
+    </select></div>`;
+  }
+
+  /** 試すモードの、部隊の追加・削除（敵はプリセットからの読み込みも）のボタン */
+  function trialActions(side: Side, canRemove: boolean): string {
+    const label = side === 'enemy' ? '敵の部隊' : '部隊';
+    return `<div class="trial-actions">
+      <button type="button" data-trial-action="add">${label}を追加</button>
+      <button type="button" data-trial-action="remove"${canRemove ? '' : ' disabled'}>選んだ${label}を削除</button>
+      ${side === 'enemy' ? '<button type="button" data-trial-action="preset">プリセットから読み込む</button>' : ''}
+    </div>`;
+  }
+
+  /** 試すモードで、side の軍に部隊を足す（配置範囲の空いた位置に槍隊を置く）。空きがなければ足さずに知らせる */
+  function addTrialUnit(side: Side): UnitSetup | undefined {
+    if (!isTrial(plan)) return undefined;
+    const army = plan.trial[side];
+    const pos = freeDeployPoint(army, side, cfg);
+    if (!pos) {
+      errors = ['配置範囲に空きがないので、部隊を追加できません。'];
+      return undefined;
+    }
+    const unit: UnitSetup = { id: newUnitId(army), type: 'spear', pos, path: [], reaction: 'advance', commanderId: GENERAL_ID };
+    army.units.push(unit);
+    return unit;
   }
 
   /** 部隊の個性の段階（指定がなければ既定の段階） */
@@ -357,7 +414,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効くかどうかの注記を添える */
-  function traitControls(units: UnitSetup[]): string {
+  function traitControls(units: UnitSetup[], prefix: string): string {
     return `<fieldset class="trait-controls">
       <legend>個性</legend>
       ${TRAIT_IDS.map((id) => {
@@ -365,8 +422,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         const current = sharedValue(units, (unit) => traitLevelOf(unit, id));
         const { inactive, note } = traitApplicability(units, id);
         return `<div class="trait-control${inactive ? ' is-inactive' : ''}">
-          <label for="unit-trait-${id}">${esc(trait.name)}</label>
-          <select id="unit-trait-${id}" data-trait="${id}">
+          <label for="${prefix}-trait-${id}">${esc(trait.name)}</label>
+          <select id="${prefix}-trait-${id}" data-trait="${id}">
             ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}`]), current)}
           </select>
           ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
@@ -389,6 +446,18 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const preset = enemyPreset();
     const units = enemyUnits();
     const unit = enemySelection(units);
+    if (isTrial(plan)) {
+      enemyControls.innerHTML = `
+        <p class="small">試すモード：敵の部隊も、配置・兵種・個性を変えられます。「プリセットから読み込む」で、対戦設定で選んだプリセット（${esc(preset.name)}）に戻せます。</p>
+        ${unitGrid(units, 'enemy', (enemy) => enemy === unit)}
+        ${trialActions('enemy', units.length > 1)}
+        ${unit ? `<div class="unit-properties">
+          <p class="small unit-target">${esc(unitLabel(unit, units.indexOf(unit)))}を選択中</p>
+          ${typeControl([unit], 'enemy')}
+          ${traitControls([unit], 'enemy')}
+        </div>` : ''}`;
+      return;
+    }
     enemyControls.innerHTML = `
       <p class="enemy-preset">敵プリセット <strong>${esc(preset.name)}</strong></p>
       <p class="small">${esc(preset.description)}</p>
@@ -443,9 +512,28 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   });
 
   unitControls.addEventListener('click', (ev) => {
+    const action = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-trial-action]')?.dataset.trialAction;
+    if (action && isTrial(plan)) {
+      const army = plan.trial.player;
+      if (action === 'add') {
+        const unit = addTrialUnit('player');
+        if (unit) selectUnit(unit);
+      } else if (action === 'remove' && selected.size < army.units.length) {
+        army.units = army.units.filter((unit) => !selected.has(unit.id));
+        selected.clear();
+        selected.add(army.units[0].id);
+      }
+      const keep = errors;
+      commit();
+      if (keep.length) {
+        errors = keep;
+        renderPanel();
+      }
+      return;
+    }
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
     if (!button) return;
-    const unit = plan.army.units[Number(button.dataset.selectUnit)];
+    const unit = playerArmy().units[Number(button.dataset.selectUnit)];
     // Shift を押しながらなら選択に加える・外す
     if ((ev as MouseEvent).shiftKey) {
       if (selected.has(unit.id)) selected.delete(unit.id);
@@ -461,7 +549,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const control = ev.target;
     const units = selectedUnits();
     if (!(control instanceof HTMLSelectElement) || !units.length || !control.value) return;
-    if (control.id === 'unit-type') for (const unit of units) unit.type = control.value as UnitType;
+    if (control.dataset.unitType !== undefined) for (const unit of units) unit.type = control.value as UnitType;
     else if (control.dataset.trait !== undefined && Object.hasOwn(TRAITS, control.dataset.trait)) {
       const id = control.dataset.trait as TraitId;
       if (!Object.hasOwn(TRAITS[id].levels, control.value)) return;
@@ -471,6 +559,30 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     unitControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
   });
   enemyControls.addEventListener('click', (ev) => {
+    const action = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-trial-action]')?.dataset.trialAction;
+    if (action && isTrial(plan)) {
+      const army = plan.trial.enemy;
+      if (action === 'add') {
+        const unit = addTrialUnit('enemy');
+        if (unit) selectEnemy(unit);
+      } else if (action === 'remove' && army.units.length > 1) {
+        const unit = enemySelection(army.units);
+        army.units = army.units.filter((other) => other !== unit);
+        selectedEnemyId = undefined;
+      } else if (action === 'preset') {
+        if (!confirm(`敵の部隊を、プリセット（${enemyPreset().name}）に戻しますか？`)) return;
+        plan.trial.enemy = enemyArmyFor(plan);
+        selectedEnemyId = undefined;
+      }
+      activeTab = 'enemy';
+      const keep = errors;
+      commit();
+      if (keep.length) {
+        errors = keep;
+        renderPanel();
+      }
+      return;
+    }
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
     if (!button) return;
     selectEnemy(enemyUnits()[Number(button.dataset.selectUnit)]);
@@ -479,16 +591,44 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     enemyControls.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
   });
 
+  enemyControls.addEventListener('change', (ev) => {
+    const control = ev.target;
+    const unit = enemySelection(enemyUnits());
+    if (!isTrial(plan) || !(control instanceof HTMLSelectElement) || !unit || !control.value) return;
+    if (control.dataset.unitType !== undefined) unit.type = control.value as UnitType;
+    else if (control.dataset.trait !== undefined && Object.hasOwn(TRAITS, control.dataset.trait)) {
+      const id = control.dataset.trait as TraitId;
+      if (!Object.hasOwn(TRAITS[id].levels, control.value)) return;
+      unit.traits = { ...unit.traits, [id]: control.value };
+    } else return;
+    commit();
+    enemyControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
+  });
+
+  const matchKind = panel.querySelector<HTMLSelectElement>('#match-kind')!;
+  const matchKindNote = panel.querySelector<HTMLElement>('#match-kind-note')!;
   const preset = panel.querySelector<HTMLSelectElement>('#preset')!;
   const damage = panel.querySelector<HTMLSelectElement>('#dmg')!;
   const rippleRadius = panel.querySelector<HTMLInputElement>('#ripple-radius')!;
   const rippleValue = panel.querySelector<HTMLOutputElement>('#ripple-radius-value')!;
   function renderMatchSettings(): void {
+    matchKind.value = isTrial(plan) ? 'trial' : 'match';
+    matchKindNote.textContent = isTrial(plan)
+      ? '試すモードでは、両軍とも 1 部隊以上なら何部隊でも戦えます。敵の部隊も変えられます。正式な対戦の作戦はそのまま残ります。'
+      : `正式な対戦では、味方は ${cfg.unitsPerSide} 部隊で、敵は選んだプリセットのまま戦います。`;
     preset.value = plan.presetId;
     damage.value = plan.damageMode;
     rippleRadius.value = String(configFor(plan).battleRippleRadius);
     rippleValue.value = `${rippleRadius.value} マス`;
   }
+  matchKind.addEventListener('change', () => {
+    setMatchKind(plan, matchKind.value as MatchKind);
+    selected.clear();
+    selected.add(playerArmy().units[0].id);
+    selectedEnemyId = undefined;
+    renderMatchSettings();
+    commit();
+  });
   preset.addEventListener('change', () => {
     plan.presetId = preset.value;
     selectedEnemyId = undefined;
@@ -505,7 +645,14 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   rippleRadius.addEventListener('change', () => savePlan(plan));
 
   panel.querySelector('#start')!.addEventListener('click', () => {
-    errors = validateArmyForMatch(plan.army, 'player', configFor(plan), COMMANDERS);
+    errors = isTrial(plan)
+      ? [
+        ...(plan.trial.player.units.length ? [] : ['味方の部隊が 1 部隊もありません。']),
+        ...(plan.trial.enemy.units.length ? [] : ['敵の部隊が 1 部隊もありません。']),
+        ...validateArmy(plan.trial.player, 'player', configFor(plan), COMMANDERS),
+        ...validateArmy(plan.trial.enemy, 'enemy', configFor(plan), COMMANDERS).map((error) => `敵：${error}`),
+      ]
+      : validateArmyForMatch(plan.army, 'player', configFor(plan), COMMANDERS);
     if (errors.length) {
       renderPanel();
       return;
@@ -518,7 +665,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (!confirm('部隊の配置と個性、対戦設定を初期状態に戻しますか？')) return;
     plan = defaultPlan();
     selectedEnemyId = undefined;
-    selectUnit(plan.army.units[0]);
+    selectUnit(playerArmy().units[0]);
     renderMatchSettings();
     commit();
   });
@@ -636,10 +783,10 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
 function createReplay() {
   const cfg = configFor(plan);
   const enemy = getPreset(plan.presetId);
-  const setup = { player: structuredClone(plan.army), enemy: enemyArmyFor(plan) };
+  const setup = armiesFor(plan);
   const result = runBattle(setup, cfg, COMMANDERS);
   const history = createBattleHistory(setup, historyEvents(result), cfg.dt);
-  return { cfg, setup, enemyName: enemy.name, result, history };
+  return { cfg, setup, enemyName: isTrial(plan) ? '試す（自由な編制）' : enemy.name, result, history };
 }
 
 function showBattle(replay = createReplay(), selection?: { step: number; unit: string }): void {
