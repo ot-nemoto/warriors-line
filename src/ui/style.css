@@ -152,10 +152,6 @@ canvas {
   border-color: #d64b79;
   background: #fff0f4;
 }
-.panel .enemy-preset {
-  margin: 0 0 8px;
-  font-size: 13px;
-}
 .unit-grid .swatch {
   flex: 0 0 7px;
   width: 7px;
@@ -180,8 +176,6 @@ canvas {
   display: grid;
   gap: 10px;
   margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid #d5dde6;
   font-size: 13px;
 }
 .match-settings h3 {

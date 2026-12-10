@@ -78,14 +78,12 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const SIDE_NAME: Record<Side, string> = { player: '味方（青）', enemy: '敵（赤）' };
   /** タブは、軍ごとに 1 つ（戦闘のルールは、タブの外に常に出す） */
   const setupTabs: Record<Side, string> = { player: '味方部隊', enemy: '敵部隊' };
-  type SetupTab = Side;
-  const tabKeys = SIDES;
   /** 軍 side の編制。青と赤は、同じ処理で同じように変えられる（docs/decisions/0009-free-armies.md） */
   const armyOf = (side: Side) => (side === 'player' ? plan.army : plan.enemy);
   const firstUnit = (side: Side) => new Set(armyOf(side).units.slice(0, 1).map((unit) => unit.id));
   /** 軍ごとの、選択中の部隊の ID（タブを切り替えても残る） */
   const selected: Record<Side, Set<string>> = { player: firstUnit('player'), enemy: firstUnit('enemy') };
-  let activeTab: SetupTab = 'player';
+  let activeTab: Side = 'player';
   let drag:
     | null
     | { kind: 'move'; side: Side; last: Vec }
@@ -107,10 +105,10 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       </div>
       <div class="panel" id="panel">
         <section class="unit-panel">
-          <h2>部隊ごとの指示</h2>
-          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
+          <h2>対戦の準備</h2>
+          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・個性と、戦闘のルールです。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
           <div class="setup-tabs" role="tablist" aria-label="対戦準備">
-            ${tabKeys.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
+            ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
           </div>
           ${SIDES.map((side) => `<div id="setup-${side}" class="army-controls" data-side="${side}" role="tabpanel" aria-labelledby="tab-${side}" hidden></div>`).join('')}
@@ -368,7 +366,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   function renderPanel(): void {
-    for (const key of tabKeys) {
+    for (const key of SIDES) {
       const active = activeTab === key;
       const tab = panel.querySelector<HTMLButtonElement>(`#tab-${key}`)!;
       tab.setAttribute('aria-selected', String(active));
@@ -381,7 +379,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       : '';
   }
 
-  function switchTab(tab: SetupTab): void {
+  function switchTab(tab: Side): void {
     activeTab = tab;
     drag = null;
     renderPanel();
@@ -392,21 +390,21 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const tablist = panel.querySelector('[role="tablist"]')!;
   tablist.addEventListener('click', (ev) => {
     const tab = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-setup-tab]');
-    if (tab) switchTab(tab.dataset.setupTab as SetupTab);
+    if (tab) switchTab(tab.dataset.setupTab as Side);
   });
   tablist.addEventListener('keydown', (event) => {
     const ev = event as KeyboardEvent;
-    const index = tabKeys.indexOf(activeTab);
+    const index = SIDES.indexOf(activeTab);
     let next: number;
     switch (ev.key) {
-      case 'ArrowLeft': next = (index + tabKeys.length - 1) % tabKeys.length; break;
-      case 'ArrowRight': next = (index + 1) % tabKeys.length; break;
+      case 'ArrowLeft': next = (index + SIDES.length - 1) % SIDES.length; break;
+      case 'ArrowRight': next = (index + 1) % SIDES.length; break;
       case 'Home': next = 0; break;
-      case 'End': next = tabKeys.length - 1; break;
+      case 'End': next = SIDES.length - 1; break;
       default: return;
     }
     ev.preventDefault();
-    switchTab(tabKeys[next]);
+    switchTab(SIDES[next]);
   });
 
   const NO_ROOM = '配置範囲に空きがないので、部隊を追加できません。';
