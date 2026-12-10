@@ -198,12 +198,19 @@ export function normalizePlan(plan: PlayerPlan): PlayerPlan {
   return plan;
 }
 
-/** 保存した試すモードの片方の軍が、読み込める形か（1 部隊以上で、どの部隊にも位置と経路がある） */
+/** 試すモードの部隊に使える兵種 */
+const UNIT_TYPES: readonly UnitType[] = ['spear', 'cavalry', 'archer'];
+
+/**
+ * 保存した試すモードの片方の軍が、読み込める形か。
+ * 1 部隊以上で、どの部隊にも ID（同じ軍の中で重ならない）・兵種・位置・経路がある
+ */
 function validTrialArmy(army: unknown): army is ArmySetup {
   const units = (army as ArmySetup | undefined)?.units;
   return Array.isArray(units) && units.length > 0 && units.every((unit) =>
-    typeof unit === 'object' && unit !== null && typeof unit.id === 'string' && Array.isArray(unit.path) &&
-    typeof unit.pos?.x === 'number' && typeof unit.pos?.y === 'number');
+    typeof unit === 'object' && unit !== null && typeof unit.id === 'string' && UNIT_TYPES.includes(unit.type) &&
+    Array.isArray(unit.path) && typeof unit.pos?.x === 'number' && typeof unit.pos?.y === 'number') &&
+    new Set(units.map((unit) => unit.id)).size === units.length;
 }
 
 /** 部隊を、今の画面で扱える形にそろえる（normalizePlan の説明を参照） */

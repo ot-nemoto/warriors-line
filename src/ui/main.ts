@@ -376,19 +376,34 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     </div>`;
   }
 
-  /** 試すモードで、side の軍に部隊を足す（配置範囲の空いた位置に槍隊を置く）。空きがなければ足さずに知らせる */
+  /** 試すモードで、side の軍に部隊を足す（配置範囲の空いた位置に槍隊を置く）。空きがなければ足さずに undefined を返す */
   function addTrialUnit(side: Side): UnitSetup | undefined {
     if (!isTrial(plan)) return undefined;
     const army = plan.trial[side];
     const pos = freeDeployPoint(army, side, cfg);
-    if (!pos) {
-      errors = ['配置範囲に空きがないので、部隊を追加できません。'];
-      return undefined;
-    }
+    if (!pos) return undefined;
     const unit: UnitSetup = { id: newUnitId(army), type: 'spear', pos, path: [], reaction: 'advance', commanderId: GENERAL_ID };
     army.units.push(unit);
     return unit;
   }
+
+  /**
+   * 試すモードのボタンを押したあとに、作戦を保存して画面を作り直す。
+   * 今回の操作で出たエラー（message）だけを出し（前の操作のエラーは消す。#107 のレビュー）、
+   * 押したボタン（押せなくなっていれば、同じ欄の「追加」）にフォーカスを戻す（作り直すとフォーカスが外れるため）
+   */
+  function finishTrialAction(container: HTMLElement, action: string, message?: string): void {
+    commit();
+    if (message) {
+      errors = [message];
+      renderPanel();
+    }
+    const button = container.querySelector<HTMLButtonElement>(`[data-trial-action="${action}"]:not(:disabled)`)
+      ?? container.querySelector<HTMLButtonElement>('[data-trial-action="add"]');
+    button?.focus({ preventScroll: true });
+  }
+
+  const NO_ROOM = '配置範囲に空きがないので、部隊を追加できません。';
 
   /** 部隊の個性の段階（指定がなければ既定の段階） */
   const traitLevelOf = <T extends TraitId>(unit: UnitSetup, id: T): TraitLevel<T> => resolveTraits(unit.traits)[id];
@@ -515,20 +530,17 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const action = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-trial-action]')?.dataset.trialAction;
     if (action && isTrial(plan)) {
       const army = plan.trial.player;
+      let message: string | undefined;
       if (action === 'add') {
         const unit = addTrialUnit('player');
         if (unit) selectUnit(unit);
+        else message = NO_ROOM;
       } else if (action === 'remove' && selected.size < army.units.length) {
         army.units = army.units.filter((unit) => !selected.has(unit.id));
         selected.clear();
         selected.add(army.units[0].id);
       }
-      const keep = errors;
-      commit();
-      if (keep.length) {
-        errors = keep;
-        renderPanel();
-      }
+      finishTrialAction(unitControls, action, message);
       return;
     }
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
@@ -562,9 +574,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const action = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-trial-action]')?.dataset.trialAction;
     if (action && isTrial(plan)) {
       const army = plan.trial.enemy;
+      let message: string | undefined;
       if (action === 'add') {
         const unit = addTrialUnit('enemy');
         if (unit) selectEnemy(unit);
+        else message = NO_ROOM;
       } else if (action === 'remove' && army.units.length > 1) {
         const unit = enemySelection(army.units);
         army.units = army.units.filter((other) => other !== unit);
@@ -575,12 +589,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         selectedEnemyId = undefined;
       }
       activeTab = 'enemy';
-      const keep = errors;
-      commit();
-      if (keep.length) {
-        errors = keep;
-        renderPanel();
-      }
+      finishTrialAction(enemyControls, action, message);
       return;
     }
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
@@ -662,7 +671,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     showBattle();
   });
   panel.querySelector('#reset')!.addEventListener('click', () => {
-    if (!confirm('部隊の配置と個性、対戦設定を初期状態に戻しますか？')) return;
+    if (!confirm('部隊の配置と個性、対戦設定を初期状態に戻しますか？（試すモードの編制も消えます）')) return;
     plan = defaultPlan();
     selectedEnemyId = undefined;
     selectUnit(playerArmy().units[0]);

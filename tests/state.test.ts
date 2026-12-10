@@ -224,7 +224,14 @@ describe('試すモード（#106）', () => {
   });
 
   it('形の崩れた試すモードの編制は捨て、正式な対戦の作戦で読み込む', () => {
-    for (const trial of [null, {}, { player: { units: [] }, enemy: { units: [] } }, { player: defaultPlan().army, enemy: { units: [{ id: 'e' }] } }]) {
+    const army = defaultPlan().army;
+    const broken = [
+      null, {}, { player: { units: [] }, enemy: { units: [] } }, { player: army, enemy: { units: [{ id: 'e' }] } },
+      // 知らない兵種・同じ軍の中で ID が重なる（#107 のレビュー）
+      { player: army, enemy: { units: [{ ...army.units[0], type: 'foo' }] } },
+      { player: { units: [army.units[0], { ...army.units[1], id: army.units[0].id }] }, enemy: army },
+    ];
+    for (const trial of broken) {
       const plan = { ...defaultPlan(), kind: 'trial', trial };
       stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
       const loaded = loadPlan();
