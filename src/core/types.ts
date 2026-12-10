@@ -2,8 +2,11 @@ import type { TraitSetup } from './traits';
 
 export type Side = 'player' | 'enemy';
 export type UnitType = 'spear' | 'cavalry' | 'archer';
-/** 敵発見時の反応：進む／止まる／引く */
-export type Reaction = 'advance' | 'hold' | 'retreat';
+/**
+ * 敵発見時の反応：進む／止まる／引く／通り抜ける。
+ * 通り抜ける（pass）は、索敵範囲の敵のうち、経路の進む先をふさぐ敵（そのまま進むと接触する敵）にだけ向かい、ほかの敵は無視して経路を進む
+ */
+export type Reaction = 'advance' | 'hold' | 'retreat' | 'pass';
 
 export interface Vec {
   x: number;

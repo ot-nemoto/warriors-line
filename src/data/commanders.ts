@@ -14,7 +14,7 @@ import { AIM_SCORE, AIM_PRIORITY, chooseAim, MATCHUP_REACH, PROTECT_RANGE, SUPPO
 /**
  * 狙い「相性の良い敵を攻める」（個性「相性」）：距離から「ずらす幅 × 相性」を引いた見かけの距離が一番近い敵が、
  * 兵種の相性で有利な敵なら、その敵へまっすぐ向かう（有利な敵は近く、不利な敵は遠くに見る。同じなら先に並んでいる敵）。
- * 一番近く見える敵が有利でなければ選べず、本陣へ向かう（途中で出会った敵とは戦う）。相性を見ない段階と、敵がいないときも選べない
+ * 一番近く見える敵が有利でなければ選べず、本陣へ向かう（途中で道をふさぐ敵とは戦う）。相性を見ない段階と、敵がいないときも選べない
  */
 function strikeFavoured(view: BattlefieldView): AimCandidate | undefined {
   const reach = MATCHUP_REACH[view.traits.matchup];
@@ -97,9 +97,58 @@ function protectGoal(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'defend', score, order: { intent: { kind: 'attack', target: best.enemy.id }, path: [best.enemy.pos], reaction: 'advance' } };
 }
 
-/** 個性「戦い方」が「押し通す」部隊の、狙い「敵の本陣を目指す」での向かい方：敵の本陣へまっすぐ向かい、索敵範囲に入った敵とは戦う */
+/** 読みのある、押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心） */
+const PUSH_DETOUR_XS = Array.from({ length: 10 }, (_, i) => i + 0.5);
+/**
+ * 読みのある、押し通す部隊が選ぶ経由点の道の、まっすぐの道より長くてよい分（マス）。
+ * 大きく回り込むと、敵の本陣に着くのが遅れ、本陣を目指す敵との競争に負ける（#101 の診断で、1.5 マスでは読みのない部隊より勝ちが減った）
+ */
+const PUSH_DETOUR_MAX_EXTRA = 0.5;
+/** 押し通す部隊が、選んだ経由点を通り過ぎたとみなす、経由点の高さとの差 */
+const PUSH_DETOUR_REACHED = 0.05;
+
+/**
+ * 個性「戦い方」が「押し通す」部隊の、狙い「敵の本陣を目指す」での向かい方：敵の本陣へ向かい、道をふさぐ敵とだけ戦う（反応「通り抜ける」）。
+ * 横や後ろの敵には向かわない（本陣へ向かうほうが早いのに、寄り道しないため。#101）。
+ * 個性「読み」があれば、読みの範囲の敵で本陣へのまっすぐの道がふさがれていないかを見る（避ける部隊と同じ routeBlocked）。
+ * - 敵の本陣の周り（中心から索敵範囲以内）の敵は、どこから入っても避けられないので、道をふさぐ敵に数えない
+ * - まっすぐの道が空いていれば、まっすぐ向かう（選んでいた経由点があっても）
+ * - ふさがれていれば、選んでいた経由点が、まだ先にあり、ふさがれていなければ、そのまま進む
+ * - そうでなければ、手前のふさぐ敵から順に、その高さで横にずらした経由点を通る道のうち、ふさがれていない一番短い道を探す
+ *   （まっすぐの道より PUSH_DETOUR_MAX_EXTRA を超えて長い道は選ばない）。どの敵の高さでも見つからなければ、まっすぐ押し通す
+ */
 function rushGoal(view: BattlefieldView): AimCandidate['order'] {
-  return { intent: { kind: 'goal' }, path: [view.enemyGoal], reaction: 'advance' };
+  const { self, enemyGoal } = view;
+  const direct: AimCandidate['order'] = { intent: { kind: 'goal' }, path: [enemyGoal], reaction: 'pass' };
+  if (view.insightRange <= 0) return direct;
+  const avoidable: BattlefieldView = { ...view, enemies: view.enemies.filter((enemy) => dist(enemy.pos, enemyGoal) > view.sightRadius) };
+  if (!routeBlocked(avoidable, [enemyGoal])) return direct;
+  const forward = Math.sign(enemyGoal.y - self.pos.y) || 1;
+  const ahead = (point: Vec) => (point.y - self.pos.y) * forward > PUSH_DETOUR_REACHED;
+  const detour = (point: Vec): AimCandidate['order'] => ({ intent: { kind: 'move', point }, path: [point, enemyGoal], reaction: 'pass' });
+  const current = view.currentIntent;
+  if (current?.kind === 'move' && view.currentAim === 'raid' && ahead(current.point) && !routeBlocked(avoidable, [current.point, enemyGoal])) {
+    return detour(current.point);
+  }
+  const blockers = avoidable.enemies
+    .filter((enemy) => {
+      if (dist(self.pos, enemy.pos) > view.insightRange || !ahead(enemy.pos)) return false;
+      const { distance, t } = segmentDistance(enemy.pos, self.pos, enemyGoal);
+      return distance <= view.sightRadius && t > 0;
+    })
+    .sort((a, b) => dist(self.pos, a.pos) - dist(self.pos, b.pos));
+  const limit = dist(self.pos, enemyGoal) + PUSH_DETOUR_MAX_EXTRA;
+  for (const blocker of blockers) {
+    let best: { point: Vec; length: number } | undefined;
+    for (const x of PUSH_DETOUR_XS) {
+      const point = { x, y: blocker.pos.y };
+      const length = dist(self.pos, point) + dist(point, enemyGoal);
+      if (length > limit || routeBlocked(avoidable, [point, enemyGoal])) continue;
+      if (!best || length < best.length - EPS) best = { point, length };
+    }
+    if (best) return detour(best.point);
+  }
+  return direct;
 }
 
 /** 個性「待ち」の部隊が動き出す、敵との中心間の距離 */
@@ -293,12 +342,14 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 持ち場が「本陣の前」の部隊は、戦い方を使わない（本陣の前にとどまる）
- * - 読み・慎重さは、今は戦い方が「避ける」部隊だけで効く
+ * - 読みは、持ち場が「前へ出る」部隊で効く（避ける部隊は端の道、押し通す部隊は空いた道を選ぶ。#101）
+ * - 慎重さは、戦い方が「避ける」部隊だけで効く（敵から引くのは避ける部隊だけ）
  */
 export function traitInEffect(traits: Traits, id: TraitId): boolean {
   const holdsPost = traits.post === 'base';
   if (id === 'stance') return !holdsPost;
-  if (id === 'insight' || id === 'caution') return !holdsPost && traits.stance === 'avoid';
+  if (id === 'insight') return !holdsPost;
+  if (id === 'caution') return !holdsPost && traits.stance === 'avoid';
   return true;
 }
 
