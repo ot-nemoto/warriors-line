@@ -357,6 +357,12 @@ export class Simulation {
       strength: u.strength,
       engaged: this.engagedEnemies(u).length > 0,
       contacted: this.contacted.has(u.id),
+      // 武将が自軍の部隊の動きを合わせられるように、味方の部隊にだけ個性と今の指示を見せる（#104）
+      ...(u.side === viewer && {
+        traits: u.traits,
+        ...(u.orderAim !== undefined && { aim: u.orderAim }),
+        ...(u.orderIntent?.kind === 'attack' && { target: u.orderIntent.target }),
+      }),
     };
   }
 

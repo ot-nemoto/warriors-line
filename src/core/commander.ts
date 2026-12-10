@@ -15,6 +15,12 @@ export interface UnitView {
   engaged: boolean;
   /** 開戦から一度でも接敵したか */
   contacted: boolean;
+  /** 味方の部隊だけ：部隊の個性（敵の部隊では見せない） */
+  traits?: Traits;
+  /** 味方の部隊だけ：いま出ている指示の、武将が選んだ狙いの id */
+  aim?: string;
+  /** 味方の部隊だけ：いま出ている指示が敵へ向かう指示（attack）なら、その敵の id */
+  target?: string;
 }
 
 /**

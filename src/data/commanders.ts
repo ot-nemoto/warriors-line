@@ -105,41 +105,64 @@ const INTERCEPT_KEEP = 1;
 
 /**
  * 押し通す部隊の、狙い「自軍の本陣を守る」（本陣への競争の見積もり。#104）：
- * 自軍の本陣に一番早く着きそうな敵が、味方の誰よりも先に着きそうなら、その敵を止めに行く。
- * - 見積もりは距離で比べる（進む速さはどの部隊も同じ）。味方は、交戦中でない部隊（自分を含む）のうち、
- *   敵の本陣までのまっすぐの道が空いている部隊（道から索敵範囲以内に、自分より先の敵がいない）の、敵の本陣までの一番短い距離。
- *   道をふさがれた部隊は、本陣の前の守りなどに止められて先に着けないことが多いので数えない（#104 の診断で、数えると読みのある軍で勝ちが減った）。
- *   空いた道の部隊がいなければ、味方は着けないとみなす。
- *   敵は、交戦中でない敵の、自軍の本陣までの距離（交戦中の敵は、もう誰かが止めている）
- * - 自分の道の上にいる敵（道から索敵範囲以内で、自分より先）は止めに行かない（本陣へ向かう途中で出会うので、反応「通り抜ける」に任せる）
- * - 止めに行くのは、自分のほうがその敵より自軍の本陣に近い（間に入れる）ときだけ。すれ違ったあとは追っても間に合わない
- * - 間に入れる、交戦中でない味方（自分を含む）のうち、その敵に一番近い部隊だけが行く（全員が戻ると攻める部隊がいなくなるため）。
- *   同じ距離なら先に並んでいる部隊
- * - 止めに行っている間は、見積もりが INTERCEPT_KEEP まで逆になっても続ける
- * 点数は基本の狙いと同じ（同じ点数なら、優先順で基本の狙いより先に選ぶ）。持ち場が「本陣の前」の部隊・避ける部隊・交戦中の部隊・
- * 時機を待っている部隊は選ばない（それぞれの個性の動きを変えないため）
+ * 自軍の本陣へ、味方の誰よりも先に着きそうな敵（走る敵）を、すれ違う前に止めに行く。
+ * - 見積もりは距離で比べる（進む速さはどの部隊も同じ）。
+ *   - 味方の側：敵の本陣へ向かっている部隊（交戦中でなく、持ち場が「本陣の前」でなく、時機を待っていない。自分を含む）のうち、
+ *     敵の本陣へのまっすぐの道が空いている部隊（道から索敵範囲以内に、先の敵がいない）の、敵の本陣までの一番短い距離。
+ *     道をふさがれた部隊は、本陣の前の守りなどに止められて先に着けないことが多いので数えない（#104 の診断で、数えると読みのある軍で勝ちが減った）。
+ *     空いた道の部隊がいなければ、味方は着けないとみなす。
+ *   - 敵の側：交戦中でない敵の、自軍の本陣までの距離（交戦中の敵は、もう誰かが止めている）。
+ *     自軍の本陣へのまっすぐの道の上（道から索敵範囲以内で、先）に味方（持ち場が「本陣の前」の部隊を除く）がいる敵は数えない
+ *     （進む途中で味方と出会うため。数えると、開戦時はどの味方の道もふさがれているので、全部隊が敵へ向かってしまう。#105 のレビュー対応で分かった）。
+ *     持ち場が「本陣の前」の部隊は、本陣の前で待つので、どの敵の道の上にもいるように見えるが、止めきれないことが多い（#104 の調査）ので除く。
+ *     味方の誰かが止めに行っている敵は、道の上に味方がいても、見積もりが INTERCEPT_KEEP まで逆になっても、走る敵とみなす
+ * - 止めに行けるのは、押し通す部隊（持ち場が「本陣の前」でなく、時機を待っておらず、交戦中でない。自分を含む）だけ。
+ *   走る敵を、自軍の本陣に近い順に、止めに行ける部隊へ 1 体ずつ割り当て、自分に割り当てられた敵を止めに行く（全員が戻ると攻める部隊がいなくなるため）。
+ *   - すでに止めに行っている部隊は、その敵より自軍の本陣に近い（すれ違う前）間は、その敵の担当を続ける（担当が入れ替わって、行ったり来たりしないため。#105 のレビュー）
+ *   - ほかの敵には、間に入れる（その敵より自軍の本陣に近い）部隊のうち、その敵に一番近い部隊を割り当てる。同じ距離なら先に並んでいる部隊。
+ *     その部隊の、敵の本陣へのまっすぐの道の上の敵（道から索敵範囲以内で、先にいる敵）は割り当てない（進む途中で出会うので、反応「通り抜ける」に任せる）
+ * 点数は基本の狙いと同じで、優先順が先頭なので、基本の狙い・援護・相性より先に選ぶ（本陣を取られると負けるため）。
+ * 避ける部隊・持ち場が「本陣の前」の部隊・時機を待っている部隊・交戦中の部隊は選ばない（それぞれの個性の動きを変えないため）
  */
 function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
-  const { self, ownGoal, enemyGoal } = view;
+  const { self, ownGoal, enemyGoal, sightRadius } = view;
   if (view.traits.post === 'base' || view.traits.stance === 'avoid' || self.engaged || waitForCue(view)) return undefined;
-  const free = [self, ...view.allies.filter((ally) => !ally.engaged)];
-  const ours = Math.min(...free.filter((unit) => !view.enemies.some((enemy) => nearRoute(enemy.pos, unit.pos, [enemyGoal], view.sightRadius)))
-    .map((unit) => dist(unit.pos, enemyGoal)));
-  const road = rushGoal(view).path;
-  const current = view.currentAim === 'defend' && view.currentIntent?.kind === 'attack' ? view.currentIntent.target : undefined;
-  let best: { enemy: UnitView; toGoal: number } | undefined;
-  for (const enemy of view.enemies) {
-    if (enemy.engaged || nearRoute(enemy.pos, self.pos, road, view.sightRadius)) continue;
-    const toGoal = dist(enemy.pos, ownGoal);
-    const margin = enemy.id === current ? INTERCEPT_KEEP : 0;
-    if (toGoal >= ours + margin || dist(self.pos, ownGoal) >= toGoal) continue;
-    if (!best || toGoal < best.toGoal) best = { enemy, toGoal };
+  const current = view.currentIntent?.kind === 'attack' ? view.currentIntent.target : undefined;
+  // 自分の今の様子は、view.self ではなく view の current* と traits で見る（武将を呼ぶ側が self に入れないこともあるため）
+  const me: UnitView = { ...self, traits: view.traits, aim: view.currentAim, target: current };
+  const units = [me, ...view.allies.filter((ally) => !ally.engaged)];
+  const marching = units.filter((unit) => unit.traits?.post !== 'base' && unit.aim !== 'wait');
+  const interceptors = marching.filter((unit) => unit.traits?.stance !== 'avoid');
+  const onRoad = (unit: UnitView, enemy: UnitView) => nearRoute(enemy.pos, unit.pos, [enemyGoal], sightRadius);
+  const ours = Math.min(...marching.filter((unit) => !view.enemies.some((enemy) => onRoad(unit, enemy))).map((unit) => dist(unit.pos, enemyGoal)));
+  const chasers = (enemy: UnitView) => interceptors.filter((unit) => unit.aim === 'defend' && unit.target === enemy.id);
+  const toGoal = (enemy: UnitView) => dist(enemy.pos, ownGoal);
+  const between = (unit: UnitView, enemy: UnitView) => dist(unit.pos, ownGoal) < toGoal(enemy);
+  const guards = [me, ...view.allies].filter((unit) => unit.traits?.post !== 'base');
+  const clear = (enemy: UnitView) => !guards.some((unit) => nearRoute(unit.pos, enemy.pos, [ownGoal], sightRadius));
+  const runners = view.enemies
+    .filter((enemy) => !enemy.engaged && (chasers(enemy).length > 0 || clear(enemy)) && toGoal(enemy) < ours + (chasers(enemy).length > 0 ? INTERCEPT_KEEP : 0))
+    .sort((a, b) => toGoal(a) - toGoal(b));
+  const assigned = new Map<string, UnitView>();
+  const busy = new Set<string>();
+  for (const enemy of runners) {
+    const keeper = nearestUnit(enemy.pos, chasers(enemy).filter((unit) => !busy.has(unit.id) && between(unit, enemy)));
+    if (keeper) {
+      assigned.set(keeper.id, enemy);
+      busy.add(keeper.id);
+    }
   }
-  if (!best) return undefined;
-  const { enemy, toGoal } = best;
-  const interceptor = nearestUnit(enemy.pos, free.filter((unit) => dist(unit.pos, ownGoal) < toGoal));
-  if (interceptor?.id !== self.id) return undefined;
-  return { aim: 'defend', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: enemy.id }, path: [enemy.pos], reaction: 'advance' } };
+  for (const enemy of runners) {
+    if ([...assigned.values()].includes(enemy)) continue;
+    const unit = nearestUnit(enemy.pos, interceptors.filter((unit) => !busy.has(unit.id) && between(unit, enemy) && !onRoad(unit, enemy)));
+    if (unit) {
+      assigned.set(unit.id, enemy);
+      busy.add(unit.id);
+    }
+  }
+  const target = assigned.get(self.id);
+  if (!target) return undefined;
+  return { aim: 'defend', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' } };
 }
 
 /** 読みのある、押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心） */
