@@ -5,6 +5,8 @@ name: CI and deploy (Cloudflare Pages)
 # - PR を作った・更新したとき: ci。同じリポジトリから master 宛ての PR なら、プレビュー（pr-<番号>）も公開する
 # - master・develop に push されたとき: ci が通ったら公開する
 # - 手動: 選んだブランチで ci を走らせ、master・develop のときだけ公開する
+# - master 宛ての PR（リリース PR）: release-check で、マージしたときの版を確かめる（#112）。決められなければ失敗し、
+#   プレビューも公開しない
 # 公開先: master は本番（https://<project>.pages.dev/）、develop は https://develop.<project>.pages.dev/、
 # PR は https://pr-<番号>.<project>.pages.dev/。
 # 要る設定: Secrets CLOUDFLARE_API_TOKEN・CLOUDFLARE_ACCOUNT_ID と、Variable CLOUDFLARE_PAGES_PROJECT。
@@ -12,6 +14,8 @@ name: CI and deploy (Cloudflare Pages)
 
 on:
   pull_request:
+    # 本文の「バージョン:」を書き換えたときも、版を確かめ直す（edited。#112）
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [master, develop]
   workflow_dispatch:
@@ -84,9 +88,42 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # マージしたときの版を確かめる（scripts/version.ts。#112）。リリースタグ（release-tag.yml）と同じ決め方
+  release-check:
+    if: github.event_name == 'pull_request' && github.base_ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 前のリリース（タグ）からの歴史が要るので、すべて取る
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check the release version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          version=$(npx tsx scripts/version.ts --release --pr "$PR_NUMBER")
+          echo "この PR をマージすると $version としてリリースします。"
+          echo "### この PR をマージすると $version としてリリースします" >> "$GITHUB_STEP_SUMMARY"
+
   deploy:
-    needs: ci
-    if: needs.ci.outputs.branch != ''
+    needs: [ci, release-check]
+    # release-check は master 宛ての PR だけで走る。ほかの公開では、飛ばされたこと（skipped）を失敗として扱わない
+    if: >-
+      ${{ always() && !cancelled() && needs.ci.result == 'success' && needs.ci.outputs.branch != ''
+          && (needs.release-check.result == 'success' || needs.release-check.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # 同じ公開先の公開は順番に行う（途中で止めない）
