@@ -8,7 +8,9 @@ name: CI and deploy (Cloudflare Pages)
 # 公開先: master は本番（https://<project>.pages.dev/）、develop は https://develop.<project>.pages.dev/、
 # PR は https://pr-<番号>.<project>.pages.dev/。
 # 要る設定: Secrets CLOUDFLARE_API_TOKEN・CLOUDFLARE_ACCOUNT_ID と、Variable CLOUDFLARE_PAGES_PROJECT。
-# Variable がなければ公開は飛ばす（ci だけ走る）。Cloudflare Pages のプロジェクトの本番ブランチは master にしておくこと。
+# Variable がなければ公開は飛ばす（ci だけ走る）。
+# 公開するときは、ビルドの前に画面に出す版を scripts/version.ts で決める（#116）。本番はリリースの版（v0.1.0）、
+# develop は次に出す予定の版に -dev（v0.2.0-dev）、master 宛ての PR のプレビューはマージしたときの版。Cloudflare Pages のプロジェクトの本番ブランチは master にしておくこと。
 
 on:
   pull_request:
@@ -61,8 +63,10 @@ jobs:
           fi
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
+      # 版を決めるには、前のリリース（タグ）からの歴史が要るので、すべて取る
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@v5
@@ -73,7 +77,41 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+      # 画面に出す版（#116）。公開しないときは dev のまま。
+      # プレビューは、版を決められなければ止める（Release check と同じ）。
+      # master・develop は、決められなくても（API の一時的な失敗など）公開を止めない。master は最新のタグ、develop は dev を出す
+      - id: version
+        if: steps.target.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          case "$BRANCH" in
+            pr-*) version=$(npx tsx scripts/version.ts --pr "${BRANCH#pr-}") ;;
+            develop)
+              if ! version=$(npx tsx scripts/version.ts --dev); then
+                echo "::warning::表示する版を決められなかったので dev を表示します"
+                version=dev
+              fi
+              ;;
+            *)
+              if ! version=$(npx tsx scripts/version.ts); then
+                # scripts/version.ts と同じく vX.Y.Z の形のタグだけを見る
+                version=$(git tag --list 'v*' --sort=-v:refname | grep -m 1 -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
+                echo "::warning::表示する版を決められなかったので、最新のタグ（${version:-dev}）を表示します"
+                version=${version:-dev}
+              fi
+              ;;
+          esac
+          echo "表示する版: $version"
+          echo "表示する版: $version" >> "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - run: npm run build
+        env:
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
 
       - id: upload
         if: steps.target.outputs.branch != ''
