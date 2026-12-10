@@ -252,8 +252,10 @@ describe('武将', () => {
     };
     const ranges = makeConfig().insightRange;
     const enemyAt = (id: string, x: number, y: number): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y } });
+    // 敵の本陣に着く直前の味方（本陣への競争に勝てるので、向かってくる敵を止めに行く狙いを選ばない。#104）
+    const leader: UnitView = { ...self, id: 'P:leader', pos: { x: 5, y: 9.9 } };
     const decide = (insight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self, current?: { intent: OrderIntent; aim: string }) =>
-      general.decide(battlefieldViewFor(me, [me, ...enemies], {
+      general.decide(battlefieldViewFor(me, [me, leader, ...enemies], {
         time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight }), insightRange: ranges[insight],
         goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: current?.intent, currentAim: current?.aim,
       }));
@@ -629,7 +631,8 @@ describe('武将の狙い', () => {
       used.set(name, new Set(aims.map(String)));
       for (const aim of aims) expect(general.aims).toContain(aim);
     }
-    expect(used.get('個性なし')).toEqual(new Set(['raid']));
+    // 押し通す部隊は、本陣への競争に負けそうなとき、向かってくる敵を止めに行く（#104）
+    expect(used.get('個性なし')).toEqual(new Set(['raid', 'defend']));
     expect(used.get('待ちあり')).toEqual(new Set(['wait', 'raid']));
     expect(used.get('避ける')).toEqual(new Set(['raid']));
     expect(used.get('持ち場が本陣の前')).toEqual(new Set(['post']));
@@ -813,8 +816,10 @@ describe('個性「守り」', () => {
   };
   const enemy = (id: string, x: number, y: number): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y } });
   type Level = 'none' | 'p1' | 'p2' | 'p3';
+  // 敵の本陣に着く直前の味方（本陣への競争に勝てるので、押し通す部隊が向かってくる敵を止めに行く狙いを選ばない。#104）
+  const leader: UnitView = { ...self, id: 'P:leader', pos: { x: 5, y: 9.9 } };
   const decide = (base: TraitSetup, level: Level, enemies: UnitView[], me: UnitView = self, time = 40) =>
-    general.decide(battlefieldViewFor(me, [me, ...enemies], {
+    general.decide(battlefieldViewFor(me, [me, leader, ...enemies], {
       time, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...base, protect: level }), insightRange: 0,
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     }));
@@ -878,5 +883,75 @@ describe('個性「守り」', () => {
 
   it('守りは、どの個性の組み合わせの部隊にも効く', () => {
     for (const base of [{}, WAIT, AVOID, POST]) expect(choice(base, 'p3', [front, flank])).toEqual(['defend', 'E:flank']);
+  });
+});
+
+describe('押し通す部隊の、本陣への競争の見積もり（#104）', () => {
+  // 自軍の本陣（5, 0）から 4 マス、敵の本陣（5, 10）へ 6 マスの位置にいる、押し通す槍隊
+  const self: UnitView = {
+    id: 'P:s', side: 'player', type: 'spear', pos: { x: 5, y: 4 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
+  };
+  const ally = (id: string, x: number, y: number): UnitView => ({ ...self, id: `P:${id}`, pos: { x, y } });
+  const enemy = (id: string, x: number, y: number): UnitView => ({ ...self, id: `E:${id}`, side: 'enemy', pos: { x, y } });
+  const decide = (others: UnitView[], { base = {}, me = self, time = 5, current }: { base?: TraitSetup; me?: UnitView; time?: number; current?: { intent: OrderIntent; aim: string } } = {}) =>
+    general.decide(battlefieldViewFor(me, [me, ...others], {
+      time, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(base), insightRange: 0,
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: current?.intent, currentAim: current?.aim,
+    }));
+  const choice = (others: UnitView[], options?: Parameters<typeof decide>[1]) => {
+    const order = decide(others, options);
+    return [order?.aim, order?.intent.kind === 'attack' && order.intent.target];
+  };
+  // 左から自軍の本陣へ向かう敵（本陣まで 5.83 マス。自分が敵の本陣に着く 6 マスより近い）
+  const runner = enemy('run', 2, 5);
+
+  it('向かってくる敵が味方より先に自軍の本陣に着きそうで、まだすれ違う前なら、その敵を止めに行く', () => {
+    expect(decide([runner])).toEqual({ aim: 'defend', intent: { kind: 'attack', target: 'E:run' }, path: [{ x: 2, y: 5 }], reaction: 'advance' });
+  });
+
+  it('道の空いた味方のほうが先に敵の本陣に着きそうなら、止めに行かず、敵の本陣を目指す', () => {
+    expect(choice([runner, ally('lead', 5, 8)])).toEqual(['raid', false]);
+  });
+
+  it('道をふさがれた味方は、先に着けるとみなさない', () => {
+    // 敵の本陣の前の守り（5, 9）が、味方（5, 8）の道をふさいでいる
+    expect(choice([runner, ally('lead', 5, 8), enemy('guard', 5, 9)])).toEqual(['defend', 'E:run']);
+  });
+
+  it('すれ違ったあと（自分のほうが自軍の本陣から遠い）の敵は止めに行かない', () => {
+    expect(choice([enemy('run', 3, 2)])).toEqual(['raid', false]);
+    // すれ違った敵のほうが本陣に近くても、まだ間に入れる敵を止めに行く
+    expect(choice([enemy('past', 3, 2), runner])).toEqual(['defend', 'E:run']);
+  });
+
+  it('自分の道の上の敵は止めに行かない（進む途中で出会うので、反応「通り抜ける」に任せる）', () => {
+    expect(decide([enemy('run', 5, 7)])).toEqual({ aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'pass' });
+  });
+
+  it('交戦中の敵は止めに行かない', () => {
+    expect(choice([{ ...runner, engaged: true }])).toEqual(['raid', false]);
+  });
+
+  it('間に入れる味方のうち、その敵に一番近い部隊だけが止めに行く', () => {
+    const near = ally('near', 3.5, 3.5);
+    expect(choice([runner, near])).toEqual(['raid', false]);
+    expect(choice([runner, self], { me: near })).toEqual(['defend', 'E:run']);
+  });
+
+  it('止めに行っている間は、見積もりが少し逆になっても止めに行き続ける', () => {
+    // 道の空いた味方が敵の本陣まで 5.41 マス（向かってくる敵の 5.83 マスより短い）
+    const lead = ally('lead', 8, 5.5);
+    expect(choice([runner, lead])).toEqual(['raid', false]);
+    const current = { intent: { kind: 'attack', target: 'E:run' } as OrderIntent, aim: 'defend' };
+    expect(choice([runner, lead], { current })).toEqual(['defend', 'E:run']);
+    // 差が INTERCEPT_KEEP（1 マス）を超えたら、本陣を目指す
+    expect(choice([runner, ally('lead', 5, 6)], { current })).toEqual(['raid', false]);
+  });
+
+  it('避ける部隊・持ち場が本陣の前の部隊・時機を待っている部隊・交戦中の部隊は止めに行かない', () => {
+    expect(choice([runner], { base: AVOID })).toEqual(['raid', false]);
+    expect(decide([runner], { base: POST })?.aim).toBe('post');
+    expect(decide([runner], { base: WAIT, time: 0 })?.aim).toBe('wait');
+    expect(choice([runner], { me: { ...self, engaged: true } })).toEqual(['raid', false]);
   });
 });

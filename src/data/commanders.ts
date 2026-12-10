@@ -97,6 +97,51 @@ function protectGoal(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'defend', score, order: { intent: { kind: 'attack', target: best.enemy.id }, path: [best.enemy.pos], reaction: 'advance' } };
 }
 
+/**
+ * 押し通す部隊が、向かってくる敵を止めに行っている間、競争の見積もりが逆になっても止めに行き続ける幅（マス）。
+ * 部隊が動くたびに見積もりが少しずつ変わるので、ちょうど同じくらいのときに、止めに行くのと本陣へ向かうのを行ったり来たりしないため
+ */
+const INTERCEPT_KEEP = 1;
+
+/**
+ * 押し通す部隊の、狙い「自軍の本陣を守る」（本陣への競争の見積もり。#104）：
+ * 自軍の本陣に一番早く着きそうな敵が、味方の誰よりも先に着きそうなら、その敵を止めに行く。
+ * - 見積もりは距離で比べる（進む速さはどの部隊も同じ）。味方は、交戦中でない部隊（自分を含む）のうち、
+ *   敵の本陣までのまっすぐの道が空いている部隊（道から索敵範囲以内に、自分より先の敵がいない）の、敵の本陣までの一番短い距離。
+ *   道をふさがれた部隊は、本陣の前の守りなどに止められて先に着けないことが多いので数えない（#104 の診断で、数えると読みのある軍で勝ちが減った）。
+ *   空いた道の部隊がいなければ、味方は着けないとみなす。
+ *   敵は、交戦中でない敵の、自軍の本陣までの距離（交戦中の敵は、もう誰かが止めている）
+ * - 自分の道の上にいる敵（道から索敵範囲以内で、自分より先）は止めに行かない（本陣へ向かう途中で出会うので、反応「通り抜ける」に任せる）
+ * - 止めに行くのは、自分のほうがその敵より自軍の本陣に近い（間に入れる）ときだけ。すれ違ったあとは追っても間に合わない
+ * - 間に入れる、交戦中でない味方（自分を含む）のうち、その敵に一番近い部隊だけが行く（全員が戻ると攻める部隊がいなくなるため）。
+ *   同じ距離なら先に並んでいる部隊
+ * - 止めに行っている間は、見積もりが INTERCEPT_KEEP まで逆になっても続ける
+ * 点数は基本の狙いと同じ（同じ点数なら、優先順で基本の狙いより先に選ぶ）。持ち場が「本陣の前」の部隊・避ける部隊・交戦中の部隊・
+ * 時機を待っている部隊は選ばない（それぞれの個性の動きを変えないため）
+ */
+function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
+  const { self, ownGoal, enemyGoal } = view;
+  if (view.traits.post === 'base' || view.traits.stance === 'avoid' || self.engaged || waitForCue(view)) return undefined;
+  const free = [self, ...view.allies.filter((ally) => !ally.engaged)];
+  const ours = Math.min(...free.filter((unit) => !view.enemies.some((enemy) => nearRoute(enemy.pos, unit.pos, [enemyGoal], view.sightRadius)))
+    .map((unit) => dist(unit.pos, enemyGoal)));
+  const road = rushGoal(view).path;
+  const current = view.currentAim === 'defend' && view.currentIntent?.kind === 'attack' ? view.currentIntent.target : undefined;
+  let best: { enemy: UnitView; toGoal: number } | undefined;
+  for (const enemy of view.enemies) {
+    if (enemy.engaged || nearRoute(enemy.pos, self.pos, road, view.sightRadius)) continue;
+    const toGoal = dist(enemy.pos, ownGoal);
+    const margin = enemy.id === current ? INTERCEPT_KEEP : 0;
+    if (toGoal >= ours + margin || dist(self.pos, ownGoal) >= toGoal) continue;
+    if (!best || toGoal < best.toGoal) best = { enemy, toGoal };
+  }
+  if (!best) return undefined;
+  const { enemy, toGoal } = best;
+  const interceptor = nearestUnit(enemy.pos, free.filter((unit) => dist(unit.pos, ownGoal) < toGoal));
+  if (interceptor?.id !== self.id) return undefined;
+  return { aim: 'defend', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: enemy.id }, path: [enemy.pos], reaction: 'advance' } };
+}
+
 /** 読みのある、押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心） */
 const PUSH_DETOUR_XS = Array.from({ length: 10 }, (_, i) => i + 0.5);
 /**
@@ -196,6 +241,17 @@ function segmentDistance(p: Vec, a: Vec, b: Vec): { distance: number; t: number 
   return { distance: dist(p, { x: a.x + dx * clamped, y: a.y + dy * clamped }), t };
 }
 
+/** from から route の地点を順にたどる道から、point が width 以内にあるか。最初の区間では、from より後ろ（t <= 0）は数えない */
+function nearRoute(point: Vec, from: Vec, route: readonly Vec[], width: number): boolean {
+  let start = from;
+  for (const [i, to] of route.entries()) {
+    const { distance, t } = segmentDistance(point, start, to);
+    if (distance <= width && (i > 0 || t > 0)) return true;
+    start = to;
+  }
+  return false;
+}
+
 /**
  * 自分の位置から route の地点を順にたどる道が、詰まりそうか。
  * 読みの範囲の中に見えている敵のうち、道から索敵範囲以内にいる敵がいれば詰まりそうとみなす
@@ -204,16 +260,7 @@ function segmentDistance(p: Vec, a: Vec, b: Vec): { distance: number; t: number 
 function routeBlocked(view: BattlefieldView, route: readonly Vec[]): boolean {
   const { self, insightRange, sightRadius } = view;
   const seen = view.enemies.filter((enemy) => dist(self.pos, enemy.pos) <= insightRange);
-  let from = self.pos;
-  for (const [i, to] of route.entries()) {
-    const start = from;
-    if (seen.some((enemy) => {
-      const { distance, t } = segmentDistance(enemy.pos, start, to);
-      return distance <= sightRadius && (i > 0 || t > 0);
-    })) return true;
-    from = to;
-  }
-  return false;
+  return seen.some((enemy) => nearRoute(enemy.pos, self.pos, route, sightRadius));
 }
 
 /**
@@ -329,7 +376,7 @@ const general: Commander = {
   name: '武将',
   description: '敵の本陣を目指す。部隊の動き方は、部隊の個性で決まる。',
   aims: AIM_PRIORITY,
-  decide: (view) => chooseAim([protectGoal(view), waitForCue(view), supportAlly(view), strikeFavoured(view), baseAim(view)], AIM_PRIORITY),
+  decide: (view) => chooseAim([protectGoal(view), interceptRunner(view), waitForCue(view), supportAlly(view), strikeFavoured(view), baseAim(view)], AIM_PRIORITY),
 };
 
 /** 全部隊に付ける武将の id */
