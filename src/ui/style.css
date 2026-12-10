@@ -175,13 +175,18 @@ canvas {
   gap: 5px;
   font-size: 13px;
 }
+/* 戦闘のルール（両軍に共通。タブの外に常に出す） */
 .match-settings {
   display: grid;
   gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #d5dde6;
   font-size: 13px;
 }
-.match-settings[hidden] {
-  display: none;
+.match-settings h3 {
+  margin: 0;
+  font-size: 14px;
 }
 .match-ripple input {
   vertical-align: middle;

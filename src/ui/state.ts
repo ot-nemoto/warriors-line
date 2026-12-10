@@ -6,7 +6,7 @@ import { GENERAL_ID } from '../data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../data/presets';
 
 /**
- * 設定画面で決める、両軍の編制・配置・個性と、対戦設定。
+ * 設定画面で決める、両軍の編制・配置・個性と、戦闘のルール。
  * このゲームは検証のための試作なので、青（味方）と赤（敵）を同じように、部隊の数も含めて自由に変えられる（docs/decisions/0009-free-armies.md）
  */
 export interface PlayerPlan {

@@ -76,17 +76,16 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const view = new View(cfg);
   const SIDES: readonly Side[] = ['player', 'enemy'];
   const SIDE_NAME: Record<Side, string> = { player: '味方（青）', enemy: '敵（赤）' };
-  const setupTabs = { player: '味方部隊', enemy: '敵部隊', match: '対戦設定' };
-  type SetupTab = keyof typeof setupTabs;
-  const tabKeys = Object.keys(setupTabs) as SetupTab[];
+  /** タブは、軍ごとに 1 つ（戦闘のルールは、タブの外に常に出す） */
+  const setupTabs: Record<Side, string> = { player: '味方部隊', enemy: '敵部隊' };
+  type SetupTab = Side;
+  const tabKeys = SIDES;
   /** 軍 side の編制。青と赤は、同じ処理で同じように変えられる（docs/decisions/0009-free-armies.md） */
   const armyOf = (side: Side) => (side === 'player' ? plan.army : plan.enemy);
   const firstUnit = (side: Side) => new Set(armyOf(side).units.slice(0, 1).map((unit) => unit.id));
   /** 軍ごとの、選択中の部隊の ID（タブを切り替えても残る） */
   const selected: Record<Side, Set<string>> = { player: firstUnit('player'), enemy: firstUnit('enemy') };
   let activeTab: SetupTab = 'player';
-  /** 今操作している軍（対戦設定のタブでは、どちらでもない） */
-  const activeSide = (): Side | undefined => (activeTab === 'match' ? undefined : activeTab);
   let drag:
     | null
     | { kind: 'move'; side: Side; last: Vec }
@@ -115,7 +114,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
           </div>
           ${SIDES.map((side) => `<div id="setup-${side}" class="army-controls" data-side="${side}" role="tabpanel" aria-labelledby="tab-${side}" hidden></div>`).join('')}
-          <div id="setup-match" class="match-settings" role="tabpanel" aria-labelledby="tab-match" hidden>
+          <div class="match-settings">
+            <h3>戦闘のルール</h3>
             <label>ダメージ方式
               <select id="dmg">
                 <option value="all">接敵中の全員へ</option>
@@ -177,9 +177,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   function draw(): void {
     drawField(ctx, view, ['player', 'enemy']);
-    const side = activeSide();
+    const side = activeTab;
     for (const s of SIDES) for (const u of armyOf(s).units) drawUnitRanges(ctx, view, u.pos, fieldLines);
-    if (fieldLines.insight && side) for (const u of selectedUnits(side)) drawInsightRange(ctx, view, u.pos, insightRangeOf(u, cfg));
+    if (fieldLines.insight) for (const u of selectedUnits(side)) drawInsightRange(ctx, view, u.pos, insightRangeOf(u, cfg));
     for (const s of ['enemy', 'player'] as const) {
       for (const u of armyOf(s).units) {
         drawUnit(ctx, view, u.pos, startHeading(u, s), s, u.type, cfg.unitStrength, {
@@ -531,7 +531,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     showBattle();
   });
   panel.querySelector('#reset')!.addEventListener('click', () => {
-    if (!confirm('両軍の部隊の配置と個性、対戦設定を初期状態に戻しますか？')) return;
+    if (!confirm('両軍の部隊の配置と個性、戦闘のルールを初期状態に戻しますか？')) return;
     plan = defaultPlan();
     for (const side of SIDES) {
       selected[side] = firstUnit(side);
