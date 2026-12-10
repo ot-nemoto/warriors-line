@@ -15,6 +15,11 @@
  *
  * --pr はリリース PR の番号（master 宛ての PR の release-check で使う）。省くと、REV までのコミットのうち
  * master 宛ての PR のマージコミットを、リリース PR とする。PR の情報は gh api で取る（GH_TOKEN が要る）。
+ *
+ * 取り込んだ PR は、閉じた PR の一覧（API）の merge_commit_sha と、範囲のコミットを突き合わせて探す。
+ * マージの方法（マージコミット・Squash・Rebase）によらず見つけられ、API の呼び出しも一覧のページ数で済む
+ * （warriors-road はコミットの件名から探すが、Rebase でマージした PR を見落とすため変えた。#113 のレビュー）。
+ * 前のリリースは、REV の祖先にあるタグのうち、いちばん大きい版（手で別のブランチに付けたタグを拾わない）。
  */
 
 import { spawnSync } from 'node:child_process';
@@ -35,9 +40,6 @@ export class VersionError extends Error {}
 const TAG = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 // 「バージョン:」の行。箇条書き（- ）や太字（**）が付いていても読む
 const SPEC = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?バージョン[ \t]*(?:\*\*|__)?[ \t]*[:：][ \t]*(?:\*\*|__)?/;
-// マージコミット（Merge pull request #N from …）と、Squash のコミット（… (#N)）から PR の番号を取る。
-// 件名だけでは Issue の番号や PR の中のコミットも拾うので、PR のマージコミットがそのコミットかを API で確かめる
-const PR_SUBJECT = /^Merge pull request #([0-9]+) |\(#([0-9]+)\)$/;
 export const RELEASE_BASE = 'master';
 
 export function parse(tag: string): Version | undefined {
@@ -80,8 +82,10 @@ export function specified(body: string | null | undefined): string | undefined {
     const m = SPEC.exec(line);
     if (m) found.push(line.slice(m[0].length).trim().replace(/^[*_`]+|[*_`]+$/g, '').trim());
   }
-  if (found.length > 1) throw new VersionError('本文に「バージョン:」の行が 2 つ以上あります。1 つにしてください');
-  return found[0];
+  // 値が空の行（テンプレートの「バージョン: 」など）は、指定なしとして扱う
+  const values = found.filter((v) => v !== '');
+  if (values.length > 1) throw new VersionError('本文に「バージョン:」の行が 2 つ以上あります。1 つにしてください');
+  return values[0];
 }
 
 /** リリースの版。labels は前のリリースのあとに取り込んだ PR ごとのラベル。 */
@@ -98,14 +102,12 @@ export function decide(last: Version | undefined, labels: string[][], spec: stri
   return bump(last, labels);
 }
 
-/** 「<sha> <件名>」の行から、PR のマージコミットらしいものを [sha, 番号] で返す。 */
-export function prCandidates(log: string[]): [string, number][] {
-  const found: [string, number][] = [];
-  for (const line of log) {
-    const space = line.indexOf(' ');
-    if (space < 0) continue;
-    const m = PR_SUBJECT.exec(line.slice(space + 1));
-    if (m) found.push([line.slice(0, space), Number(m[1] ?? m[2])]);
+/** 範囲のコミット（shas）を merge_commit_sha に持つ PR。閉じた PR の一覧（closed）から選ぶ。 */
+export function mergedIn(shas: string[], closed: PullRequest[]): PullRequest[] {
+  const inRange = new Set(shas);
+  const found: PullRequest[] = [];
+  for (const p of closed) {
+    if (p.merge_commit_sha && inRange.has(p.merge_commit_sha) && !found.some((f) => f.number === p.number)) found.push(p);
   }
   return found;
 }
@@ -148,15 +150,17 @@ function fetchPr(number: number): PullRequest | undefined {
   return JSON.parse(r.stdout) as PullRequest;
 }
 
-/** 範囲のコミットのうち、PR のマージコミットであるもの。 */
-function mergedPrs(log: string[]): PullRequest[] {
-  const prs: PullRequest[] = [];
-  for (const [sha, number] of prCandidates(log)) {
-    if (prs.some((p) => p.number === number)) continue;
-    const pr = fetchPr(number);
-    if (pr && pr.merge_commit_sha === sha) prs.push(pr);
-  }
-  return prs;
+/** マージされた PR の一覧（閉じた PR のうち merged_at があるもの）。 */
+function fetchMergedPrs(): PullRequest[] {
+  const r = run('gh', [
+    'api',
+    '--paginate',
+    'repos/{owner}/{repo}/pulls?state=closed&per_page=100',
+    '--jq',
+    '.[] | select(.merged_at != null) | {number, base: .base.ref, labels: [.labels[].name], body, merge_commit_sha}',
+  ]);
+  if (r.status !== 0) throw new Error(`マージされた PR の一覧を取得できませんでした: ${r.stderr.trim()}`);
+  return lines(r.stdout).map((l) => JSON.parse(l) as PullRequest);
 }
 
 function lines(text: string): string[] {
@@ -190,7 +194,7 @@ function main(argv: string[]): number {
     return 2;
   }
 
-  const last = latest(lines(git('tag', '--list', 'v*')));
+  const last = latest(lines(git('tag', '--list', 'v*', '--merged', rev)));
   // すでにリリースした（タグの付いた）コミットは、その版
   const own = latest(lines(git('tag', '--list', 'v*', '--points-at', rev)));
   if (own) {
@@ -199,7 +203,7 @@ function main(argv: string[]): number {
   }
 
   const span = last ? `${show(last)}..${rev}` : rev;
-  const prs = mergedPrs(lines(git('log', '--format=%H %s', span)));
+  const prs = mergedIn(lines(git('log', '--format=%H', span)), fetchMergedPrs());
   const releasePr = pr !== undefined ? fetchPr(pr) : prs.find((p) => p.base === RELEASE_BASE);
   if (pr !== undefined && !releasePr) {
     console.error(`::error::PR #${pr} が見つかりません`);

@@ -4,7 +4,7 @@ import {
   decide,
   latest,
   parse,
-  prCandidates,
+  mergedIn,
   releaseVersion,
   show,
   specified,
@@ -48,6 +48,11 @@ describe('リリースの版（scripts/version.ts）', () => {
     expect(specified(null)).toBeUndefined();
   });
 
+  it('値が空の「バージョン:」は、指定なしとして扱う', () => {
+    expect(specified('バージョン: \nほか')).toBeUndefined();
+    expect(specified('バージョン:\nバージョン: v1.0.0')).toBe('v1.0.0');
+  });
+
   it('「バージョン:」が 2 行あれば止める', () => {
     expect(() => specified('バージョン: v1.0.0\nバージョン: v1.1.0')).toThrow(VersionError);
   });
@@ -63,18 +68,11 @@ describe('リリースの版（scripts/version.ts）', () => {
     expect(() => decide([0, 1, 0], [], undefined)).toThrow(/取り込んだ PR がありません/);
   });
 
-  it('マージコミットと Squash の件名から PR の番号を取る', () => {
-    expect(
-      prCandidates([
-        'aaa Merge pull request #12 from ot-nemoto/fix/1-x',
-        'bbb 設定画面を直す (#34)',
-        'ccc ふつうのコミット Refs #5',
-        'ddd',
-      ]),
-    ).toEqual([
-      ['aaa', 12],
-      ['bbb', 34],
-    ]);
+  it('範囲のコミットを merge_commit_sha に持つ PR を選ぶ（マージの方法によらない）', () => {
+    const closed = [pr(12, 'develop', ['fix']), pr(34, 'develop', ['enhancement']), pr(56, 'develop', ['ci'])];
+    // sha12 はマージコミット、sha34 は Squash や Rebase のコミット（件名に PR の番号がなくてもよい）。sha56 は範囲の外
+    expect(mergedIn(['sha12', 'other', 'sha34'], closed).map((p) => p.number)).toEqual([12, 34]);
+    expect(mergedIn(['sha12'], [...closed, { ...pr(78, 'develop', []), merge_commit_sha: null }]).map((p) => p.number)).toEqual([12]);
   });
 
   it('リリース PR と master 宛ての PR のラベルは数えない', () => {

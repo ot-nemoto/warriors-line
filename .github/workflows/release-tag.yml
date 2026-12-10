@@ -5,6 +5,7 @@ name: Tag release
 # 版は scripts/version.ts で決める（前のリリースのあとに取り込んだ PR のラベルか、リリース PR の本文の「バージョン:」）。
 # 本文は GitHub が自動で作るリリースノート。
 # リリース PR のマージでない push（master を直接直したときなど）では何もしない。
+# リリース PR がマージコミットでマージされていなければ（Squash・Rebase）、タグを作らずに失敗する。
 # 同じ版でやり直しても、タグとリリースがあれば何もしない。同じタグが別のコミットに付いていたら止める。
 
 on:
@@ -50,6 +51,14 @@ jobs:
           if [ "$release" = 0 ]; then
             echo "リリース PR のマージではないので、タグを作りません。"
             exit 0
+          fi
+
+          # 版は、リリース PR が develop から取り込んだ PR で決めるので、マージコミット（親が 2 つ）でなければ止める。
+          # Squash・Rebase でマージすると、master の歴史に develop の PR のマージが入らず、版を決められない
+          parents=$(git rev-list --parents -n 1 "$GITHUB_SHA" | wc -w)
+          if [ "$parents" -ne 3 ]; then
+            echo "::error::リリース PR がマージコミットでマージされていないので、タグを作りません。master へは「Create a merge commit」でマージしてください"
+            exit 1
           fi
 
           tag=$(npx tsx scripts/version.ts --release)
