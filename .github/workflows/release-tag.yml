@@ -1,0 +1,87 @@
+name: Tag release
+
+# master に push されたら（リリース PR をマージしたら）、そのコミットにタグを付け、GitHub のリリースを作る（#112）。
+# warriors-road の release-tag.yml にならった（理由は docs/decisions/0011-release-tags.md）。
+# 版は scripts/version.ts で決める（前のリリースのあとに取り込んだ PR のラベルか、リリース PR の本文の「バージョン:」）。
+# 本文は GitHub が自動で作るリリースノート。
+# リリース PR のマージでない push（master を直接直したときなど）では何もしない。
+# リリース PR がマージコミットでマージされていなければ（Squash・Rebase）、タグを作らずに失敗する。
+# 同じ版でやり直しても、タグとリリースがあれば何もしない。同じタグが別のコミットに付いていたら止める。
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # 前のリリース（タグ）からの歴史が要るので、すべて取る
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # リリース PR（master 宛て）のマージでなければ何もしない（master を直接直したときなど）
+          release=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.base.ref == "master" and .merge_commit_sha == env.GITHUB_SHA)] | length')
+          if [ "$release" = 0 ]; then
+            echo "リリース PR のマージではないので、タグを作りません。"
+            exit 0
+          fi
+
+          # 版は、リリース PR が develop から取り込んだ PR で決めるので、マージコミット（親が 2 つ）でなければ止める。
+          # Squash・Rebase でマージすると、master の歴史に develop の PR のマージが入らず、版を決められない
+          parents=$(git rev-list --parents -n 1 "$GITHUB_SHA" | wc -w)
+          if [ "$parents" -ne 3 ]; then
+            echo "::error::リリース PR がマージコミットでマージされていないので、タグを作りません。master へは「Create a merge commit」でマージしてください"
+            exit 1
+          fi
+
+          tag=$(npx tsx scripts/version.ts --release)
+
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          if [ -n "$existing" ]; then
+            # 注釈付きタグでも比べられるように、タグが指すコミットで比べる
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
+            if [ "$commit" != "$GITHUB_SHA" ]; then
+              echo "::error::タグ $tag は別のコミット（$commit）に付いています。リリース PR の本文の「バージョン:」を確かめてください"
+              exit 1
+            fi
+          fi
+
+          if gh release view "$tag" --json tagName > /dev/null 2>&1; then
+            echo "$tag のリリースはすでにあります。"
+            exit 0
+          fi
+          if [ -n "$existing" ]; then
+            gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
+          echo "$tag のタグとリリースを作りました。"
+          echo "### $tag のタグとリリースを作りました" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,50 @@
+name: Release check
+
+# master 宛ての PR（リリース PR）で、マージしたときの版を確かめる（scripts/version.ts。#112）。
+# リリースタグ（release-tag.yml）と同じ決め方。決められなければ失敗する。
+# 本文の「バージョン:」を書き換えたときも確かめ直す（edited）。edited で走るのはこのワークフローだけにする
+# （型チェック・テスト・公開を、タイトルや本文の編集のたびに走らせないため）。
+# master へは、マージコミットでマージすること（Squash・Rebase だと release-tag がタグを作らずに止まる）。
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: release-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 前のリリース（タグ）からの歴史が要るので、すべて取る
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check the release version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          version=$(npx tsx scripts/version.ts --release --pr "$PR_NUMBER")
+          echo "この PR をマージすると $version としてリリースします（マージコミットでマージしてください）。"
+          echo "### この PR をマージすると $version としてリリースします" >> "$GITHUB_STEP_SUMMARY"
+          echo "master へは「Create a merge commit」でマージしてください（Squash・Rebase だとタグを作りません）。" >> "$GITHUB_STEP_SUMMARY"
