@@ -47,6 +47,7 @@ GitHub Actions（`.github/workflows/deploy.yml`）で、型チェック・テス
 - develop から master への PR（リリース PR）をマージすると、そのコミットにタグ（`vX.Y.Z`）が付き、GitHub のリリース（自動のリリースノート）ができます（`.github/workflows/release-tag.yml`。`docs/decisions/0011-release-tags.md`）。
   - 版は、前のリリースのあとに develop に取り込んだ PR のラベルで決まります。`enhancement` の PR があればマイナー（v0.1.0 → v0.2.0）、なければリビジョン（v0.1.0 → v0.1.1）を上げます。最初は v0.1.0 です。
   - 別の版にしたいときは、リリース PR の本文に `バージョン: v1.0.0` の 1 行を書きます（前のリリースより大きい版だけ）。
+- 画面の一番下に、見ている版が出ます（#116）。本番はリリースの版（`v0.1.0`）、develop は次に出す予定の版に `-dev`（`v0.2.0-dev`）、master 宛ての PR のプレビューはマージしたときの版、手元（`npm run dev`・版を渡さない `npm run build`）は `dev` です。ビルドのときに環境変数 `VITE_APP_VERSION` で渡します。
   - リリース PR は「Create a merge commit」でマージします（Squash・Rebase だとタグを作らずに失敗します）。
   - リリース PR の Checks（release-check）に、マージしたときの版が出ます。手元では `npx tsx scripts/version.ts --release --pr <PR番号>` で確かめられます（`gh` のログインが要ります）。
 - 公開には、リポジトリの次の設定が要ります（Variable がなければ公開は飛ばし、型チェック・テスト・ビルドだけ行います）。
