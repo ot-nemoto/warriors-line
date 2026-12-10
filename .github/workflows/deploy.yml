@@ -1,0 +1,143 @@
+name: CI and deploy (Cloudflare Pages)
+
+# 型チェック・テスト・ビルド（ci）と、Cloudflare Pages への公開（deploy）をまとめたワークフロー（#110）。
+# warriors-road の pages.yml から Cloudflare Pages の部分だけを持ってきた（理由は docs/decisions/0010-cloudflare-pages.md）。
+# - PR を作った・更新したとき: ci。同じリポジトリから master 宛ての PR なら、プレビュー（pr-<番号>）も公開する
+# - master・develop に push されたとき: ci が通ったら公開する
+# - 手動: 選んだブランチで ci を走らせ、master・develop のときだけ公開する
+# 公開先: master は本番（https://<project>.pages.dev/）、develop は https://develop.<project>.pages.dev/、
+# PR は https://pr-<番号>.<project>.pages.dev/。
+# 要る設定: Secrets CLOUDFLARE_API_TOKEN・CLOUDFLARE_ACCOUNT_ID と、Variable CLOUDFLARE_PAGES_PROJECT。
+# Variable がなければ公開は飛ばす（ci だけ走る）。Cloudflare Pages のプロジェクトの本番ブランチは master にしておくこと。
+
+on:
+  pull_request:
+  push:
+    branches: [master, develop]
+  workflow_dispatch:
+
+# PR は同じ PR の古い実行を取り消す。それ以外は取り消さない（コミットごとに ci の結果を残す）
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      branch: ${{ steps.target.outputs.branch }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      # 公開先を決める。空なら公開しない
+      - id: target
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          branch=''
+          if [ "$EVENT" = pull_request ]; then
+            if [ "$BASE_REF" = master ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+              branch="pr-$PR_NUMBER"
+            fi
+          elif [[ "$GITHUB_REF" == refs/heads/master || "$GITHUB_REF" == refs/heads/develop ]]; then
+            branch="$GITHUB_REF_NAME"
+          fi
+          if [ -z "$PROJECT" ]; then
+            branch=''
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - id: upload
+        if: steps.target.outputs.branch != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: cloudflare-${{ steps.target.outputs.branch }}-${{ github.run_attempt }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: ci
+    if: needs.ci.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 同じ公開先の公開は順番に行う（途中で止めない）
+    concurrency:
+      group: cloudflare-pages-${{ needs.ci.outputs.branch }}
+      cancel-in-progress: false
+    steps:
+      # PR のコードはチェックアウトせず、ビルド済みのファイルだけを公開する（トークンを PR のコードに渡さない）
+      - uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ needs.ci.outputs.artifact }}
+          path: pages-output
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Publish to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.ci.outputs.branch }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -s pages-output/index.html
+          # ビルドしたあとでブランチ・PR が進んでいたら、古いものは公開しない
+          # （PR は GitHub が作るマージ後のコミット（merge_commit_sha）をビルドしている）
+          case "$BRANCH" in
+            pr-*)
+              current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${BRANCH#pr-}" --jq 'select(.state == "open") | .merge_commit_sha')
+              url="https://$BRANCH.$PROJECT.pages.dev/"
+              ;;
+            master|develop)
+              current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+              url="https://$PROJECT.pages.dev/"
+              if [ "$BRANCH" = develop ]; then
+                url="https://develop.$PROJECT.pages.dev/"
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+          if [ "$current" != "$SHA" ]; then
+            echo "$BRANCH は更新済みなので、このビルドの公開を省きます。"
+            exit 0
+          fi
+          : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID を設定してください}"
+          : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN を設定してください}"
+          production_branch=$(curl --fail --silent --show-error \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT" \
+            | jq -er '.result.production_branch')
+          if [ "$production_branch" != master ]; then
+            echo "Cloudflare Pages の本番ブランチを master に設定してください。"
+            exit 1
+          fi
+          npx --yes wrangler@4.168.0 pages deploy pages-output --project-name "$PROJECT" --branch "$BRANCH" --commit-hash "$SHA"
+          printf -- '- %s [%s](%s)\n' "$BRANCH" "$url" "$url" >> "$GITHUB_STEP_SUMMARY"
