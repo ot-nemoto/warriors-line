@@ -112,6 +112,8 @@ const INTERCEPT_KEEP = 1;
  *     道をふさがれた部隊は、本陣の前の守りなどに止められて先に着けないことが多いので数えない（#104 の診断で、数えると読みのある軍で勝ちが減った）。
  *     空いた道の部隊がいなければ、味方は着けないとみなす。
  *   - 敵の側：交戦中でない敵の、自軍の本陣までの距離（交戦中の敵は、もう誰かが止めている）。
+ *     経路を進んでいて、自軍の本陣が向きの側（向きと、本陣への向きのなす角が 90 度未満）にある敵だけを数える
+ *     （止まっている守りや待っている敵は、本陣へ向かってこない。#105 のレビュー）。
  *     自軍の本陣へのまっすぐの道の上（道から索敵範囲以内で、先）に味方（持ち場が「本陣の前」の部隊を除く）がいる敵は数えない
  *     （進む途中で味方と出会うため。数えると、開戦時はどの味方の道もふさがれているので、全部隊が敵へ向かってしまう。#105 のレビュー対応で分かった）。
  *     持ち場が「本陣の前」の部隊は、本陣の前で待つので、どの敵の道の上にもいるように見えるが、止めきれないことが多い（#104 の調査）ので除く。
@@ -119,7 +121,8 @@ const INTERCEPT_KEEP = 1;
  * - 止めに行けるのは、押し通す部隊（持ち場が「本陣の前」でなく、時機を待っておらず、交戦中でない。自分を含む）だけ。
  *   走る敵を、自軍の本陣に近い順に、止めに行ける部隊へ 1 体ずつ割り当て、自分に割り当てられた敵を止めに行く（全員が戻ると攻める部隊がいなくなるため）。
  *   - すでに止めに行っている部隊は、その敵より自軍の本陣に近い（すれ違う前）間は、その敵の担当を続ける（担当が入れ替わって、行ったり来たりしないため。#105 のレビュー）
- *   - ほかの敵には、間に入れる（その敵より自軍の本陣に近い）部隊のうち、その敵に一番近い部隊を割り当てる。同じ距離なら先に並んでいる部隊。
+ *   - ほかの敵には、間に入れる（その敵より自軍の本陣に近い）部隊のうち、その敵に一番近い部隊を割り当てる。
+ *     同じ距離なら id の順で先の部隊（どの部隊が計算しても、同じ割り当てになるように）。
  *     その部隊の、敵の本陣へのまっすぐの道の上の敵（道から索敵範囲以内で、先にいる敵）は割り当てない（進む途中で出会うので、反応「通り抜ける」に任せる）
  * 点数は基本の狙いと同じで、優先順が先頭なので、基本の狙い・援護・相性より先に選ぶ（本陣を取られると負けるため）。
  * 避ける部隊・持ち場が「本陣の前」の部隊・時機を待っている部隊・交戦中の部隊は選ばない（それぞれの個性の動きを変えないため）
@@ -130,8 +133,10 @@ function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
   const current = view.currentIntent?.kind === 'attack' ? view.currentIntent.target : undefined;
   // 自分の今の様子は、view.self ではなく view の current* と traits で見る（武将を呼ぶ側が self に入れないこともあるため）
   const me: UnitView = { ...self, traits: view.traits, aim: view.currentAim, target: current };
-  const units = [me, ...view.allies.filter((ally) => !ally.engaged)];
-  const marching = units.filter((unit) => unit.traits?.post !== 'base' && unit.aim !== 'wait');
+  // 同じ距離のときに、どの部隊が計算しても同じ部隊を選ぶように、id の順に並べる（#105 のレビュー）
+  const byId = (a: UnitView, b: UnitView) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const units = [me, ...view.allies.filter((ally) => !ally.engaged)].sort(byId);
+  const marching = units.filter((unit) => unit.traits?.post !== 'base' && !stillWaiting(view, unit, unit.traits, unit.aim));
   const interceptors = marching.filter((unit) => unit.traits?.stance !== 'avoid');
   const onRoad = (unit: UnitView, enemy: UnitView) => nearRoute(enemy.pos, unit.pos, [enemyGoal], sightRadius);
   const ours = Math.min(...marching.filter((unit) => !view.enemies.some((enemy) => onRoad(unit, enemy))).map((unit) => dist(unit.pos, enemyGoal)));
@@ -140,8 +145,11 @@ function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
   const between = (unit: UnitView, enemy: UnitView) => dist(unit.pos, ownGoal) < toGoal(enemy);
   const guards = [me, ...view.allies].filter((unit) => unit.traits?.post !== 'base');
   const clear = (enemy: UnitView) => !guards.some((unit) => nearRoute(unit.pos, enemy.pos, [ownGoal], sightRadius));
+  // 進んでいて、自軍の本陣の側を向いている敵だけを数える（止まっている守りや、待っている敵は、本陣へ向かってこない。#105 のレビュー）
+  const approaching = (enemy: UnitView) =>
+    enemy.moving !== false && Math.cos(enemy.heading) * (ownGoal.x - enemy.pos.x) + Math.sin(enemy.heading) * (ownGoal.y - enemy.pos.y) > 0;
   const runners = view.enemies
-    .filter((enemy) => !enemy.engaged && (chasers(enemy).length > 0 || clear(enemy)) && toGoal(enemy) < ours + (chasers(enemy).length > 0 ? INTERCEPT_KEEP : 0))
+    .filter((enemy) => !enemy.engaged && approaching(enemy) && (chasers(enemy).length > 0 || clear(enemy)) && toGoal(enemy) < ours + (chasers(enemy).length > 0 ? INTERCEPT_KEEP : 0))
     .sort((a, b) => toGoal(a) - toGoal(b));
   const assigned = new Map<string, UnitView>();
   const busy = new Set<string>();
@@ -229,13 +237,21 @@ export const WAIT_PATIENCE = 30;
  * きっかけが起きたら選べない。一度ほかの狙いで動き出したら、きっかけ（接敵した味方や近づいた敵）が消えても待ちに戻らない
  */
 function waitForCue(view: BattlefieldView): AimCandidate | undefined {
-  if (view.traits.waiting !== 'cue') return undefined;
-  if (view.currentAim !== undefined && view.currentAim !== 'wait') return undefined;
-  const allyContacted = view.self.contacted || view.allies.some((ally) => ally.contacted);
-  const enemyNear = view.enemies.some((enemy) => dist(view.self.pos, enemy.pos) <= WAIT_ALERT_DISTANCE);
-  const waitedEnough = view.time >= WAIT_PATIENCE;
-  if (allyContacted || enemyNear || waitedEnough) return undefined;
+  if (!stillWaiting(view, view.self, view.traits, view.currentAim)) return undefined;
   return { aim: 'wait', score: AIM_SCORE.base, order: { intent: { kind: 'hold' }, path: [], reaction: 'hold' } };
+}
+
+/**
+ * 部隊 unit（自分か味方）が、狙い「時機を待つ」で待ち続けるか。個性「待ち」があり、まだ動き出しておらず（狙いがないか「時機を待つ」）、
+ * きっかけ（味方の接敵・敵の接近・一定の時間）が起きていなければ待つ。味方の部隊の判断を見積もるときにも使う（#105 のレビュー）
+ */
+function stillWaiting(view: BattlefieldView, unit: UnitView, traits: Partial<Traits> | undefined, aim: string | undefined): boolean {
+  if (traits?.waiting !== 'cue') return false;
+  if (aim !== undefined && aim !== 'wait') return false;
+  const allyContacted = [view.self, ...view.allies].some((ally) => ally.contacted);
+  const enemyNear = view.enemies.some((enemy) => dist(unit.pos, enemy.pos) <= WAIT_ALERT_DISTANCE);
+  const waitedEnough = view.time >= WAIT_PATIENCE;
+  return !(allyContacted || enemyNear || waitedEnough);
 }
 
 /** 避ける部隊（個性「戦い方」）が進む、戦場の端からの距離 */

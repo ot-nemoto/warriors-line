@@ -895,7 +895,9 @@ describe('押し通す部隊の、本陣への競争の見積もり（#104）', 
     id: 'P:s', side: 'player', type: 'spear', pos: { x: 5, y: 4 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
   };
   const ally = (id: string, x: number, y: number, extra: Partial<UnitView> = {}): UnitView => ({ ...self, id: `P:${id}`, pos: { x, y }, ...extra });
-  const enemy = (id: string, x: number, y: number): UnitView => ({ ...self, id: `E:${id}`, side: 'enemy', pos: { x, y } });
+  // 敵は、自軍の本陣の側（下）を向いて進んでいる
+  const enemy = (id: string, x: number, y: number, extra: Partial<UnitView> = {}): UnitView =>
+    ({ ...self, id: `E:${id}`, side: 'enemy', pos: { x, y }, heading: -Math.PI / 2, moving: true, ...extra });
   const decide = (others: UnitView[], { base = {}, me = self, time = 5, current }: { base?: TraitSetup; me?: UnitView; time?: number; current?: { intent: OrderIntent; aim: string } } = {}) =>
     general.decide(battlefieldViewFor(me, [me, ...others], {
       time, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(base), insightRange: 0,
@@ -927,12 +929,20 @@ describe('押し通す部隊の、本陣への競争の見積もり（#104）', 
 
   it('敵の本陣へ向かわない味方（持ち場が本陣の前・時機を待っている）は、先に着けるとみなさない', () => {
     expect(choice([runner, ally('lead', 5, 8, { traits: resolveTraits(POST) })])).toEqual(['defend', 'E:run']);
-    expect(choice([runner, ally('lead', 5, 8, { aim: 'wait' })])).toEqual(['defend', 'E:run']);
+    expect(choice([runner, ally('lead', 5, 8, { traits: resolveTraits(WAIT), aim: 'wait' })])).toEqual(['defend', 'E:run']);
   });
 
   it('自軍の本陣への道の上に味方がいる敵は止めに行かない（進む途中で味方と出会う）。持ち場が本陣の前の味方は数えない', () => {
     expect(choice([runner, ally('block', 3.5, 2.5)])).toEqual(['raid', false]);
     expect(choice([runner, ally('block', 3.5, 2.5, { traits: resolveTraits(POST) })])).toEqual(['defend', 'E:run']);
+  });
+
+  it('止まっている敵や、自軍の本陣の側を向いていない敵は、本陣へ向かってこないので止めに行かない', () => {
+    expect(choice([enemy('run', 2, 5, { moving: false })])).toEqual(['raid', false]);
+    expect(choice([enemy('run', 2, 5, { heading: Math.PI / 2 })])).toEqual(['raid', false]);
+    // 横向き（右へ進む）でも、自軍の本陣が向きの側（右下）にあれば、向かってくるとみなす
+    expect(choice([enemy('run', 2, 5, { heading: 0 })])).toEqual(['defend', 'E:run']);
+    expect(choice([enemy('run', 2, 5, { heading: Math.PI })])).toEqual(['raid', false]);
   });
 
   it('すれ違ったあと（自分のほうが自軍の本陣から遠い）の敵は止めに行かない', () => {
@@ -957,10 +967,29 @@ describe('押し通す部隊の、本陣への競争の見積もり（#104）', 
     expect(choice([runner, self, guard], { me: near })).toEqual(['defend', 'E:run']);
   });
 
-  it('一番近い味方が止めに行かない部隊（避ける・持ち場が本陣の前・時機を待っている・交戦中）なら、次に近い部隊が止めに行く', () => {
-    for (const extra of [{ traits: resolveTraits(AVOID) }, { traits: resolveTraits(POST) }, { aim: 'wait' }, { engaged: true }]) {
+  // 時機を待っている味方は、向かってくる敵が 3 マスまで近づくと動き出すので、ここでは確かめない（開戦時のテストで確かめる）
+  it('一番近い味方が止めに行かない部隊（避ける・持ち場が本陣の前・交戦中）なら、次に近い部隊が止めに行く', () => {
+    for (const extra of [{ traits: resolveTraits(AVOID) }, { traits: resolveTraits(POST) }, { engaged: true }]) {
       expect(choice([runner, ally('near', 4, 5.2, extra), guard])).toEqual(['defend', 'E:run']);
     }
+  });
+
+  it('開戦時（まだ狙いがない）でも、待ちのある味方は、きっかけが起きるまで敵の本陣へ向かう部隊に数えない', () => {
+    // 敵の本陣の近くで、道の空いた、待ちのある味方（向かってくる敵からは 3 マスより遠いので、きっかけは起きていない）
+    const waiter = ally('lead', 5, 8, { traits: resolveTraits(WAIT) });
+    expect(choice([runner, waiter], { time: 0 })).toEqual(['defend', 'E:run']);
+    // きっかけ（30 秒）が起きたら、敵の本陣へ向かう部隊として数える
+    expect(choice([runner, waiter], { time: WAIT_PATIENCE })).toEqual(['raid', false]);
+  });
+
+  it('同じ距離の部隊が 2 つあれば、どちらが判断しても、id の順で先の部隊が止めに行く', () => {
+    // 左右対称の 2 部隊と、その真ん中の上から向かってくる 2 体の敵
+    const a = ally('a', 3, 4);
+    const b = ally('b', 7, 4);
+    const front = enemy('front', 5, 5);
+    const back = enemy('back', 5, 5.2);
+    expect(choice([b, front, back, guard], { me: a })).toEqual(['defend', 'E:front']);
+    expect(choice([a, front, back, guard], { me: b })).toEqual(['defend', 'E:back']);
   });
 
   it('向かってくる敵が 2 体なら、自軍の本陣に近い敵から順に、別々の部隊が止めに行く', () => {
@@ -998,6 +1027,12 @@ describe('押し通す部隊の、本陣への競争の見積もり（#104）', 
     expect(decide([runner], { base: POST })?.aim).toBe('post');
     expect(decide([runner], { base: WAIT, time: 0 })?.aim).toBe('wait');
     expect(choice([runner], { me: { ...self, engaged: true } })).toEqual(['raid', false]);
+  });
+
+  it('実際の対戦（初期配置の個性なしの軍 対 分散型）で、止めに行く指示が出る', () => {
+    const units = defaultPlan().army.units.map((unit) => ({ ...unit, traits: {} }));
+    const r = runBattle({ player: { units }, enemy: getPreset('spread').army }, makeConfig(), COMMANDERS);
+    expect(r.events.some((ev) => ev.kind === 'order' && ev.unit.startsWith('P:') && ev.aim === 'defend')).toBe(true);
   });
 
   it('援護・相性の狙いより先に選ぶ（本陣を取られると負けるため）', () => {
