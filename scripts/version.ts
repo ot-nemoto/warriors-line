@@ -12,6 +12,10 @@
  * - npx tsx scripts/version.ts --release [--pr N] [--rev REV]
  *   リリースの版。取り込んだ PR も版の指定もなければ止める。
  *   すでにタグの付いたコミット（REV）なら、その版を出す
+ * - npx tsx scripts/version.ts [--pr N] [--rev REV]
+ *   本番・master 宛ての PR のプレビューに表示する版（#116）。取り込んだ PR も版の指定もなければ、前のリリースの版
+ * - npx tsx scripts/version.ts --dev [--rev REV]
+ *   develop に表示する版（#116）。次に出す予定の版に -dev を付ける（v0.1.5-dev）。本番と見分けられるように、いつも付ける
  *
  * --pr はリリース PR の番号（master 宛ての PR の release-check で使う）。省くと、REV までのコミットのうち
  * master 宛ての PR のマージコミットを、リリース PR とする。PR の情報は gh api で取る（GH_TOKEN が要る）。
@@ -20,6 +24,7 @@
  * マージの方法（マージコミット・Squash・Rebase）によらず見つけられ、API の呼び出しも一覧のページ数で済む
  * （warriors-road はコミットの件名から探すが、Rebase でマージした PR を見落とすため変えた。#113 のレビュー）。
  * 前のリリースは、REV の祖先にあるタグのうち、いちばん大きい版（手で別のブランチに付けたタグを拾わない）。
+ * ただし --dev は、すべてのタグから選ぶ。リリースのタグは master のマージコミットに付くので、develop の祖先にはならないため。
  */
 
 import { spawnSync } from 'node:child_process';
@@ -123,6 +128,25 @@ export function releaseVersion(last: Version | undefined, prs: PullRequest[], re
   return decide(last, labels, specified(release?.body));
 }
 
+/**
+ * 画面に表示する版。dev は、次に出す予定の版に -dev を付ける（「バージョン:」は見ない）。
+ * dev でなく、取り込んだ PR も版の指定もなければ、前のリリースの版（なければ v0.0.0）。
+ */
+export function displayVersion(
+  last: Version | undefined,
+  prs: PullRequest[],
+  release: PullRequest | undefined,
+  dev: boolean,
+): string {
+  const labels = prs
+    .filter((p) => p.base !== RELEASE_BASE && (!release || p.number !== release.number))
+    .map((p) => p.labels);
+  if (dev) return `${show(bump(last, labels))}-dev`;
+  const spec = specified(release?.body);
+  if (spec === undefined && labels.length === 0) return show(last ?? [0, 0, 0]);
+  return show(decide(last, labels, spec));
+}
+
 function run(cmd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
   const r = spawnSync(cmd, args, { encoding: 'utf8' });
   if (r.error) throw r.error;
@@ -169,11 +193,13 @@ function lines(text: string): string[] {
 
 function main(argv: string[]): number {
   let release = false;
+  let dev = false;
   let pr: number | undefined;
   let rev = 'HEAD';
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--release') release = true;
+    else if (a === '--dev') dev = true;
     else if (a === '--pr') pr = Number(argv[++i]);
     else if (a === '--rev') rev = argv[++i] ?? '';
     else {
@@ -181,8 +207,8 @@ function main(argv: string[]): number {
       return 2;
     }
   }
-  if (!release) {
-    console.error('--release を付けてください（今はリリースの版を決めることだけができます）');
+  if (release && dev) {
+    console.error('--release と --dev は一緒に使えません');
     return 2;
   }
   if (pr !== undefined && !(Number.isInteger(pr) && pr > 0)) {
@@ -194,9 +220,9 @@ function main(argv: string[]): number {
     return 2;
   }
 
-  const last = latest(lines(git('tag', '--list', 'v*', '--merged', rev)));
+  const last = latest(lines(git('tag', '--list', 'v*', ...(dev ? [] : ['--merged', rev]))));
   // すでにリリースした（タグの付いた）コミットは、その版
-  const own = latest(lines(git('tag', '--list', 'v*', '--points-at', rev)));
+  const own = dev ? undefined : latest(lines(git('tag', '--list', 'v*', '--points-at', rev)));
   if (own) {
     console.log(show(own));
     return 0;
@@ -210,10 +236,10 @@ function main(argv: string[]): number {
     return 1;
   }
   try {
-    console.log(show(releaseVersion(last, prs, releasePr)));
+    console.log(release ? show(releaseVersion(last, prs, releasePr)) : displayVersion(last, prs, releasePr, dev));
   } catch (e) {
     if (e instanceof VersionError) {
-      console.error(`::error::${e.message}`);
+      console.error(release ? `::error::${e.message}` : e.message);
       return 1;
     }
     throw e;
