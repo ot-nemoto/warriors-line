@@ -164,7 +164,7 @@ canvas {
   gap: 8px 14px;
   padding-top: 12px;
 }
-.unit-properties > div,
+.unit-properties > div:not(.setting-row),
 .match-settings > label {
   display: flex;
   align-items: center;
@@ -305,12 +305,6 @@ table.score tr.e td:first-child {
   font-size: 13px;
 }
 .trait-controls legend { padding: 0 4px; }
-.trait-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-}
 .trait-control .trait-applies {
   flex-basis: 100%;
   margin: 0;
@@ -318,6 +312,7 @@ table.score tr.e td:first-child {
 }
 .trait-control.is-inactive .setting-name,
 .trait-control.is-inactive .segmented,
+.trait-control.is-inactive .segment-mixed,
 .trait-control.is-inactive .trait-description,
 .enemy-traits .is-inactive {
   opacity: 0.55;
@@ -328,6 +323,7 @@ table.score tr.e td:first-child {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 6px;
+  font-size: 13px;
 }
 .setting-name {
   min-width: 3.5em;

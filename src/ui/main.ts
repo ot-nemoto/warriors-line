@@ -301,7 +301,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   /** セグメントボタンの 1 つの選択肢 */
-  interface Segment { value: string; label: string; title: string; isDefault?: boolean }
+  interface Segment { value: string; label: string; title?: string; isDefault?: boolean }
 
   /**
    * 兵種・個性の段階を選ぶセグメントボタン（全選択肢を横に並べ、選んだものを強調する）。
@@ -314,10 +314,12 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       const focusable = checked || (current === undefined && index === 0);
       return `<button type="button" role="radio" class="segment${isDefault ? ' is-default' : ''}"
         data-field="${esc(field)}" data-value="${esc(value)}" aria-checked="${checked}" tabindex="${focusable ? 0 : -1}"
-        title="${esc(title)}">${esc(label)}</button>`;
+        ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</button>`;
     }).join('');
-    return `<div class="segmented" role="radiogroup" aria-labelledby="${labelId}">${buttons}</div>
-      ${current === undefined ? '<span class="small segment-mixed">部隊ごとに異なる</span>' : ''}`;
+    // 値がそろっていないことは、スクリーンリーダーにも伝える（aria-describedby）
+    const mixed = current === undefined;
+    return `<div class="segmented" role="radiogroup" aria-labelledby="${labelId}"${mixed ? ` aria-describedby="${labelId}-mixed"` : ''}>${buttons}</div>
+      ${mixed ? `<span class="small segment-mixed" id="${labelId}-mixed">部隊ごとに異なる</span>` : ''}`;
   }
 
   /** 軍 side のタブの中身：部隊の一覧・追加と削除・プリセットの読み込み・選んだ部隊の兵種と個性 */
@@ -340,7 +342,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ${units.length ? `<div class="unit-properties">
         <p class="small unit-target">${esc(target)}を選択中${units.length > 1 ? '（まとめて変えられます）' : ''}</p>
         <div class="setting-row"><span class="setting-name" id="${side}-type">兵種</span>
-          ${segmented(`${side}-type`, 'type', (Object.keys(TYPE_NAME) as UnitType[]).map((type) => ({ value: type, label: TYPE_NAME[type], title: TYPE_NAME[type] })), sharedValue(units, (unit) => unit.type))}
+          ${segmented(`${side}-type`, 'type', (Object.keys(TYPE_NAME) as UnitType[]).map((type) => ({ value: type, label: TYPE_NAME[type] })), sharedValue(units, (unit) => unit.type))}
         </div>
         ${traitControls(units, side)}
       </div>` : '<p class="small">部隊を選ぶと、兵種・個性を変えられます。</p>'}`;
@@ -387,7 +389,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
           <span class="setting-name" id="${prefix}-trait-${id}">${esc(trait.name)}</span>
           ${segmented(`${prefix}-trait-${id}`, id, levels, current)}
           ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
-          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
+          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}${traitLevelNote(id, current, cfg) ? `（${esc(traitLevelNote(id, current, cfg))}）` : ''}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
         </div>`;
       }).join('')}
     </fieldset>`;
@@ -532,7 +534,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     container.addEventListener('keydown', (event) => {
       const ev = event as KeyboardEvent;
       const segment = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-field][data-value]');
-      if (!segment) return;
+      // Alt＋← などのブラウザの操作は、そのままにする
+      if (!segment || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[ev.key];
       if (step === undefined) return;
       ev.preventDefault();
