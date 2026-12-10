@@ -3,55 +3,38 @@ import { TRAITS, TRAIT_IDS, type TraitId, type TraitSetup } from '../core/traits
 import type { ArmySetup, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange } from '../core/validate';
 import { GENERAL_ID } from '../data/commanders';
-import { getPreset, PRESETS } from '../data/presets';
+import { getPreset, mirrorArmy, PRESETS } from '../data/presets';
 
-/** 対戦の種類。正式な対戦（部隊数は規定どおり、敵はプリセットのまま）か、試す（両軍の部隊の数と敵の編制を自由に変える）か */
-export type MatchKind = 'match' | 'trial';
-
-/** 試すモードの両軍の編制（正式な対戦の作戦とは別に持つ。docs/decisions/0009-trial-mode.md） */
-export interface TrialArmies {
-  player: ArmySetup;
-  enemy: ArmySetup;
-}
-
-/** プレイヤーの編制・配置・個性と、対戦設定 */
+/**
+ * 設定画面で決める、両軍の編制・配置・個性と、対戦設定。
+ * このゲームは検証のための試作なので、青（味方）と赤（敵）を同じように、部隊の数も含めて自由に変えられる（docs/decisions/0009-free-armies.md）
+ */
 export interface PlayerPlan {
+  /** 青（味方）の編制 */
   army: ArmySetup;
+  /** 赤（敵）の編制。前の版の保存データにはない（読み込むときに、選んでいたプリセットの写しにする） */
+  enemy: ArmySetup;
+  /** 最後に選んだプリセット（「プリセットから読み込む」の選択欄の初めの値） */
   presetId: string;
   damageMode: DamageMode;
   battleRippleRadius?: number;
-  /** 対戦の種類（指定がなければ正式な対戦） */
-  kind?: MatchKind;
-  /** 試すモードの編制。初めて試すモードにしたときに作る */
-  trial?: TrialArmies;
-}
-
-/** 敵の部隊：選んだプリセットのまま使う */
-export function enemyArmyFor(plan: PlayerPlan): ArmySetup {
-  return structuredClone(getPreset(plan.presetId).army);
-}
-
-/** 試すモードか */
-export function isTrial(plan: PlayerPlan): plan is PlayerPlan & { kind: 'trial'; trial: TrialArmies } {
-  return plan.kind === 'trial' && plan.trial !== undefined;
 }
 
 /**
- * 対戦の種類を切り替える。初めて試すモードにしたときは、今の味方の編制と、選んでいる敵プリセットを写して、試すモードの編制を作る
- * （試すモードで部隊を減らしても、正式な対戦の作戦は変わらない）
+ * プリセットの編制の写し。赤にはそのまま置き、青には上下を反転して自軍の側に置く
+ * （プリセットは赤の配置として作ってある。鏡像の対戦と同じ mirrorArmy を使う）
  */
-export function setMatchKind(plan: PlayerPlan, kind: MatchKind): void {
-  if (kind === 'trial' && !plan.trial) plan.trial = { player: structuredClone(plan.army), enemy: enemyArmyFor(plan) };
-  plan.kind = kind;
+export function presetArmy(presetId: string, side: Side, fieldSize = DEFAULT_CONFIG.fieldSize): ArmySetup {
+  const army = structuredClone(getPreset(presetId).army);
+  return side === 'enemy' ? army : mirrorArmy(army, fieldSize);
 }
 
-/** 対戦に使う両軍の編制（写し） */
+/** 対戦に使う両軍の編制（写し。対戦しても作戦は変わらない） */
 export function armiesFor(plan: PlayerPlan): { player: ArmySetup; enemy: ArmySetup } {
-  if (isTrial(plan)) return structuredClone(plan.trial);
-  return { player: structuredClone(plan.army), enemy: enemyArmyFor(plan) };
+  return { player: structuredClone(plan.army), enemy: structuredClone(plan.enemy) };
 }
 
-/** 試すモードで部隊を足すときの新しい部隊 ID（u1, u2, … のうち、使われていない一番小さい番号） */
+/** 部隊を足すときの新しい部隊 ID（u1, u2, … のうち、使われていない一番小さい番号） */
 export function newUnitId(army: ArmySetup): string {
   const ids = new Set(army.units.map((unit) => unit.id));
   let n = 1;
@@ -59,11 +42,11 @@ export function newUnitId(army: ArmySetup): string {
   return `u${n}`;
 }
 
-/** 試すモードで部隊を足す位置を探す刻み（マス） */
+/** 部隊を足す位置を探す刻み（マス） */
 const FREE_POINT_STEP = 0.25;
 
 /**
- * 試すモードで部隊を足す位置。配置範囲の中（部隊がはみ出さない範囲）を、自軍の本陣に近い列から順に、左から FREE_POINT_STEP 刻みで探し、
+ * 部隊を足す位置。配置範囲の中（部隊がはみ出さない範囲）を、自軍の本陣に近い列から順に、左から FREE_POINT_STEP 刻みで探し、
  * どの部隊とも重ならない最初の位置を返す。空きがなければ undefined
  */
 export function freeDeployPoint(army: ArmySetup, side: Side, cfg: GameConfig): Vec | undefined {
@@ -140,7 +123,7 @@ const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, { traits: TraitSetup; dro
   guard: { traits: { post: 'base' }, dropped: ['matchup', 'support'] },
 };
 
-/** 初期状態：槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通す） */
+/** 初期状態：青は槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通す）。赤は最初のプリセット */
 export function defaultPlan(): PlayerPlan {
   const types: UnitType[] = ['spear', 'spear', 'spear', 'spear', 'cavalry', 'cavalry', 'cavalry', 'archer', 'archer', 'archer'];
   const units: UnitSetup[] = types.map((type, i) => ({
@@ -151,7 +134,7 @@ export function defaultPlan(): PlayerPlan {
     reaction: 'advance',
     commanderId: GENERAL_ID,
   }));
-  return { army: { units }, presetId: PRESETS[0].id, damageMode: 'all' };
+  return { army: { units }, enemy: presetArmy(PRESETS[0].id, 'enemy'), presetId: PRESETS[0].id, damageMode: 'all' };
 }
 
 /**
@@ -170,7 +153,8 @@ export function normalizeTraits(saved: unknown): TraitSetup | undefined {
 /** 最初の版（v1）の保存データ：部隊の配置と兵種だけを引き継ぐ（経路と反応は、武将が決めるので使わない） */
 function migratePlan(plan: LegacyPlan): PlayerPlan {
   const units = plan.army.units.map((unit): UnitSetup => ({ ...unit, path: [], reaction: 'advance' }));
-  return normalizePlan({ ...plan, army: { units } });
+  // 赤の編制は持たないので、normalizePlan が選んでいたプリセットの写しにする
+  return normalizePlan({ ...plan, army: { units } } as PlayerPlan);
 }
 
 /**
@@ -179,33 +163,28 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
  * - 前の版の武将の型は、同じ動きになる個性に読み替える（LEGACY_COMMANDER_TRAITS）。保存した個性があれば、そちらを優先する。
  *   ただし、その型では効かなかった個性は捨てる
  * - 個性は、今ある個性と段階の指定だけを残す（normalizeTraits）
- * - 前の版の、敵の部隊に付けた武将（enemyCommanders）は捨てる（敵はプリセットのまま使う）
- * - 試すモードの編制も、同じように部隊の形をそろえる。形が崩れていれば試すモードの編制を捨て、正式な対戦に戻す
+ * - 前の版の、敵の部隊に付けた武将（enemyCommanders）は捨てる
+ * - 赤の編制も、同じように部隊の形をそろえる。赤の編制がない（前の版）か、形が崩れていれば、選んでいたプリセットの写しにする
+ * - 知らないプリセットを選んでいたら、最初のプリセットにする
  */
 export function normalizePlan(plan: PlayerPlan): PlayerPlan {
   normalizeUnits(plan.army.units);
   delete (plan as PlayerPlan & { enemyCommanders?: unknown }).enemyCommanders;
-  // 試すモードの編制は、形が崩れていれば捨てる（正式な対戦の作戦は残す）
-  if (plan.trial !== undefined) {
-    if (validTrialArmy(plan.trial?.player) && validTrialArmy(plan.trial?.enemy)) {
-      normalizeUnits(plan.trial.player.units);
-      normalizeUnits(plan.trial.enemy.units);
-    } else {
-      delete plan.trial;
-    }
-  }
-  if (plan.kind !== 'trial' || !plan.trial) delete plan.kind;
+  if (!PRESETS.some((preset) => preset.id === plan.presetId)) plan.presetId = PRESETS[0].id;
+  // 赤の編制がない（前の版）か、形が崩れていれば、選んでいたプリセットの写しにする
+  if (validArmy(plan.enemy)) normalizeUnits(plan.enemy.units);
+  else plan.enemy = presetArmy(plan.presetId, 'enemy');
   return plan;
 }
 
-/** 試すモードの部隊に使える兵種 */
+/** 部隊に使える兵種 */
 const UNIT_TYPES: readonly UnitType[] = ['spear', 'cavalry', 'archer'];
 
 /**
- * 保存した試すモードの片方の軍が、読み込める形か。
+ * 保存した軍が、読み込める形か。
  * 1 部隊以上で、どの部隊にも ID（同じ軍の中で重ならない）・兵種・位置・経路がある
  */
-function validTrialArmy(army: unknown): army is ArmySetup {
+function validArmy(army: unknown): army is ArmySetup {
   const units = (army as ArmySetup | undefined)?.units;
   return Array.isArray(units) && units.length > 0 && units.every((unit) =>
     typeof unit === 'object' && unit !== null && typeof unit.id === 'string' && UNIT_TYPES.includes(unit.type) &&
