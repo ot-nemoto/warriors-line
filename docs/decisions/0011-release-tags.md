@@ -1,0 +1,26 @@
+# リリース PR をマージしたら、タグと GitHub のリリースを作る
+
+- 状態: 採用
+- 関連: #112、#110（Cloudflare Pages への公開。`0010-cloudflare-pages.md`）
+
+## 背景
+
+本番（master）には、develop から master への PR（リリース PR）で出す（#110）。どの版をいつ出したかを残すため、warriors-road（`.github/workflows/release-tag.yml`・`tools/version.py`）と同じように、リリースごとにタグとリリースを作りたい（ユーザーの依頼）。
+
+## 判断
+
+- **版はタグ（`vX.Y.Z`）だけで持つ。** `package.json` の version や VERSION ファイルは使わない（書き換えのコミットが要らないように）。
+- **版の決め方は warriors-road と同じにする。**
+  - 前のリリース（いちばん大きい版のタグ）のあとに develop に取り込んだ PR のラベルで決める。`enhancement` があればマイナー、なければリビジョンを上げる。タグがなければ v0.1.0。
+  - リリース PR の本文に「バージョン: vX.Y.Z」があれば、その版にする（前のリリースより大きいことだけ確かめる）。
+  - 取り込んだ PR を、コミットの件名（`Merge pull request #N` か `(#N)`）で探し、API でその PR のマージコミットかを確かめる。
+- **版を決める道具は TypeScript（`scripts/version.ts`）にする。** warriors-road は Python（`tools/version.py`）だが、このリポジトリは Node だけで動いているので、Python とそのテストを増やさない。決め方の部分は純粋な関数にして、vitest でテストする（`tests/version.test.ts`）。
+- **タグを作るのは、master 宛ての PR のマージコミットへの push だけ。** master を直接直したときや、ブランチを作ったとき（#110 で develop の先端から作った master）は作らない。同じタグが別のコミットに付いていたら止める。
+- **リリース PR で版を確かめる（release-check）。** 決められなければ失敗し、プレビューも公開しない（warriors-road と同じ）。本文の「バージョン:」を書き換えたときも確かめ直す。
+
+## 持ってこなかったもの
+
+- サイトへの版の表示（warriors-road は本番に v0.1.5、開発に v0.1.5-dev を表示している）。
+- master へは PR からしか入れない Ruleset（warriors-road の #317）。
+
+どちらも、要るようになったら Issue を立てて考える。
