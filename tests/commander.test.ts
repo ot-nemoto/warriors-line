@@ -15,7 +15,7 @@ import {
   type OrderIntent,
   type UnitView,
 } from '../src/core';
-import { aimLabel, AIMS, chooseAim, type AimCandidate, type AimId } from '../src/data/aims';
+import { aimLabel, AIMS, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from '../src/data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect, WAIT_PATIENCE } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
 import { defaultPlan } from '../src/ui/state';
@@ -1030,7 +1030,7 @@ describe('個性「守り」の段階「競争」：本陣への競争の見積�
     expect(decide([runner], { base: POST })?.aim).toBe('post');
     expect(decide([runner], { base: WAIT, time: 0 })?.aim).toBe('wait');
     expect(choice([runner], { me: { ...self, engaged: true } })).toEqual(['raid', false]);
-    // 避ける部隊は、守りが「競争」なら止めに行く（個性として付けたときだけ動くので）
+    // 避ける部隊も、守りが「競争」なら止めに行く（個性として付けたときだけ動くので、除く理由がない）
     expect(choice([runner], { base: AVOID })).toEqual(['defend', 'E:run']);
   });
 
@@ -1043,14 +1043,34 @@ describe('個性「守り」の段階「競争」：本陣への競争の見積�
     expect(choice([inside], { me, base: { protect: 'p2' } })).toEqual(['raid', false]);
   });
 
-  it('実際の対戦（初期配置の軍 対 分散型）で、守りが「競争」の軍にだけ、止めに行く指示が出る', () => {
-    const defends = (traits: TraitSetup) => {
+  it('実際の対戦（初期配置の軍 対 分散型）で、守りが「競争」の軍は、守る範囲の外の敵も止めに行く', () => {
+    // 止めに行く指示のうち、その時点で自軍の本陣から守る範囲（5 マス）より遠い敵へ向かう指示（範囲の守りでは出ない）
+    const farDefends = (traits: TraitSetup) => {
       const units = defaultPlan().army.units.map((unit) => ({ ...unit, traits }));
       const r = runBattle({ player: { units }, enemy: getPreset('spread').army }, makeConfig(), COMMANDERS);
-      return r.events.some((ev) => ev.kind === 'order' && ev.unit.startsWith('P:') && ev.aim === 'defend');
+      return r.events.filter((ev) => {
+        if (ev.kind !== 'order' || !ev.unit.startsWith('P:') || ev.aim !== 'defend' || ev.intent.kind !== 'attack') return false;
+        const target = ev.intent.target;
+        const frame = r.frames.find((f) => f.time >= ev.time - 1e-9);
+        const enemy = frame?.units.find((unit) => unit.id === target);
+        return enemy !== undefined && Math.hypot(enemy.x - 5, enemy.y) > PROTECT_RANGE.race;
+      }).length;
     };
-    expect(defends(RACE)).toBe(true);
-    expect(defends({})).toBe(false);
+    expect(farDefends(RACE)).toBeGreaterThan(0);
+    expect(farDefends({ protect: 'p3' })).toBe(0);
+    expect(farDefends({})).toBe(0);
+  });
+
+  it('守る範囲の中の敵を止めに戻る部隊は、走る敵の担当にしない（ほかの「競争」の部隊が止めに行く）', () => {
+    // 左下の自分は、本陣から 4.5 マスで止まっている敵（範囲の守りで戻る相手）を受け持つ
+    const me: UnitView = { ...self, pos: { x: 1, y: 0.5 } };
+    const inside = enemy('in', 5, 4.5, { moving: false });
+    // 左端から自軍の本陣へ向かう走る敵。自分のほうが「競争」の味方 y より近いが、自分は範囲の中の敵で手がふさがっているので、y が止めに行く
+    // （自分を担当にすると、自分は範囲の中の敵を選び、y は担当がいるとみなして、走る敵を誰も止めなくなる）
+    const left = enemy('left', 0.5, 5.1);
+    const y = ally('y', 8, 4);
+    expect(choice([inside, left, y, guard], { me })).toEqual(['defend', 'E:in']);
+    expect(choice([inside, me, left, guard], { me: y })).toEqual(['defend', 'E:left']);
   });
 
   it('援護・相性の狙いより先に選ぶ（本陣を取られると負けるため）', () => {

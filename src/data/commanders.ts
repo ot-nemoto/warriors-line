@@ -2,7 +2,7 @@ import { nearestUnit, type BattlefieldView, type Commander, type UnitView } from
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
-import type { TraitId, Traits } from '../core/traits';
+import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, MATCHUP_REACH, PROTECT_RANGE, SUPPORT_MATCHUP_WEIGHT, SUPPORT_REACH, type AimCandidate } from './aims';
 
@@ -81,20 +81,30 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
  * その外側の敵を止めに行くと、本陣の目の前の敵を放っておくことになるため。#99 のレビュー）
  */
 function protectGoal(view: BattlefieldView): AimCandidate | undefined {
-  const { self, ownGoal } = view;
+  const found = protectTarget(view, view.self, view.traits.protect);
+  if (!found) return undefined;
   const range = PROTECT_RANGE[view.traits.protect];
-  if (range <= 0 || self.engaged) return undefined;
-  const mine = dist(self.pos, ownGoal);
+  const score = AIM_SCORE.base + (AIM_SCORE.decisive - AIM_SCORE.base) * (1 - found.toGoal / range);
+  return { aim: 'defend', score, order: { intent: { kind: 'attack', target: found.enemy.id }, path: [found.enemy.pos], reaction: 'advance' } };
+}
+
+/**
+ * 守りの段階が level の部隊 unit が、守りで止めに戻る敵（protectGoal の決まり）。なければ undefined。
+ * 味方の部隊についても同じ計算ができるように、部隊と段階を引数に取る（本陣への競争の担当を決めるときに使う。#105 のレビュー）
+ */
+function protectTarget(view: BattlefieldView, unit: UnitView, level: TraitLevel<'protect'>): { enemy: UnitView; toGoal: number } | undefined {
+  const { ownGoal } = view;
+  const range = PROTECT_RANGE[level];
+  if (range <= 0 || unit.engaged) return undefined;
+  const mine = dist(unit.pos, ownGoal);
   let best: { enemy: UnitView; toGoal: number; toSelf: number } | undefined;
   for (const enemy of view.enemies) {
     const toGoal = dist(enemy.pos, ownGoal);
     if (toGoal > range) continue;
-    const toSelf = dist(self.pos, enemy.pos);
+    const toSelf = dist(unit.pos, enemy.pos);
     if (!best || toGoal < best.toGoal || (toGoal === best.toGoal && toSelf < best.toSelf)) best = { enemy, toGoal, toSelf };
   }
-  if (!best || mine >= best.toGoal) return undefined;
-  const score = AIM_SCORE.base + (AIM_SCORE.decisive - AIM_SCORE.base) * (1 - best.toGoal / range);
-  return { aim: 'defend', score, order: { intent: { kind: 'attack', target: best.enemy.id }, path: [best.enemy.pos], reaction: 'advance' } };
+  return best && mine < best.toGoal ? best : undefined;
 }
 
 /**
@@ -120,7 +130,10 @@ const INTERCEPT_KEEP = 1;
  *     持ち場が「本陣の前」の部隊は、本陣の前で待つので、どの敵の道の上にもいるように見えるが、止めきれないことが多い（#104 の調査）ので除く。
  *     味方の誰かが止めに行っている敵は、道の上に味方がいても、見積もりが INTERCEPT_KEEP まで逆になっても、走る敵とみなす
  * - 止めに行けるのは、守りが「競争」の部隊（持ち場が「本陣の前」でなく、時機を待っておらず、交戦中でない。自分を含む）だけ。
- *   戦い方が「避ける」部隊も、「競争」を付ければ止めに行く（個性として付けたときだけ動くので、避ける部隊の動きを勝手に変えないため）。
+ *   戦い方が「避ける」部隊も、「競争」を付ければ止めに行く（個性として付けたときだけ動くので、除く理由がない）。
+ *   ただし、避ける部隊も、まっすぐの道を進むとみなして見積もる（端の道を進むことは見ない。0008 の「個性の段階にする」）。
+ *   守る範囲（5 マス）の中の敵を止めに戻る部隊（protectGoal を選ぶ部隊）は、その敵で手がふさがるので、走る敵の担当にしない
+ *   （担当にすると、その部隊は範囲の中の敵を選び、ほかの部隊は担当がいるとみなして、走る敵を誰も止めなくなる。#105 のレビュー）。
  *   走る敵を、自軍の本陣に近い順に、止めに行ける部隊へ 1 体ずつ割り当て、自分に割り当てられた敵を止めに行く（全員が戻ると攻める部隊がいなくなるため）。
  *   - すでに止めに行っている部隊は、その敵より自軍の本陣に近い（すれ違う前）間は、その敵の担当を続ける（担当が入れ替わって、行ったり来たりしないため。#105 のレビュー）
  *   - ほかの敵には、間に入れる（その敵より自軍の本陣に近い）部隊のうち、その敵に一番近い部隊を割り当てる。
@@ -139,7 +152,7 @@ function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
   const byId = (a: UnitView, b: UnitView) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const units = [me, ...view.allies.filter((ally) => !ally.engaged)].sort(byId);
   const marching = units.filter((unit) => unit.traits?.post !== 'base' && !stillWaiting(view, unit, unit.traits, unit.aim));
-  const interceptors = marching.filter((unit) => unit.traits?.protect === 'race');
+  const interceptors = marching.filter((unit) => unit.traits?.protect === 'race' && !protectTarget(view, unit, 'race'));
   const onRoad = (unit: UnitView, enemy: UnitView) => nearRoute(enemy.pos, unit.pos, [enemyGoal], sightRadius);
   const ours = Math.min(...marching.filter((unit) => !view.enemies.some((enemy) => onRoad(unit, enemy))).map((unit) => dist(unit.pos, enemyGoal)));
   const chasers = (enemy: UnitView) => interceptors.filter((unit) => unit.aim === 'defend' && unit.target === enemy.id);
