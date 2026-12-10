@@ -300,10 +300,26 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return units.every((unit) => value(unit) === first) ? first : undefined;
   }
 
-  /** 選択欄の選択肢。複数の部隊で値が異なるときは、先頭に「部隊ごとに異なる」を出す */
-  function options(entries: [string, string][], current: string | undefined): string {
-    return (current === undefined ? '<option value="" selected disabled>（部隊ごとに異なる）</option>' : '') +
-      entries.map(([value, label]) => `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  /** セグメントボタンの 1 つの選択肢 */
+  interface Segment { value: string; label: string; title?: string; isDefault?: boolean }
+
+  /**
+   * 兵種・個性の段階を選ぶセグメントボタン（全選択肢を横に並べ、選んだものを強調する）。
+   * field は、兵種なら 'type'、個性ならその個性の ID。矢印キーで前後の選択肢へ移れる。
+   * 複数の部隊で値が異なるとき（current が undefined）は、どれも選ばず「部隊ごとに異なる」と添える
+   */
+  function segmented(labelId: string, field: string, entries: Segment[], current: string | undefined): string {
+    const buttons = entries.map(({ value, label, title, isDefault }, index) => {
+      const checked = value === current;
+      const focusable = checked || (current === undefined && index === 0);
+      return `<button type="button" role="radio" class="segment${isDefault ? ' is-default' : ''}"
+        data-field="${esc(field)}" data-value="${esc(value)}" aria-checked="${checked}" tabindex="${focusable ? 0 : -1}"
+        ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</button>`;
+    }).join('');
+    // 値がそろっていないことは、スクリーンリーダーにも伝える（aria-describedby）
+    const mixed = current === undefined;
+    return `<div class="segmented" role="radiogroup" aria-labelledby="${labelId}"${mixed ? ` aria-describedby="${labelId}-mixed"` : ''}>${buttons}</div>
+      ${mixed ? `<span class="small segment-mixed" id="${labelId}-mixed">部隊ごとに異なる</span>` : ''}`;
   }
 
   /** 軍 side のタブの中身：部隊の一覧・追加と削除・プリセットの読み込み・選んだ部隊の兵種と個性 */
@@ -325,9 +341,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       </div>
       ${units.length ? `<div class="unit-properties">
         <p class="small unit-target">${esc(target)}を選択中${units.length > 1 ? '（まとめて変えられます）' : ''}</p>
-        <div><label for="${side}-type">兵種</label> <select id="${side}-type" data-unit-type>
-          ${options((Object.keys(TYPE_NAME) as UnitType[]).map((type) => [type, TYPE_NAME[type]]), sharedValue(units, (unit) => unit.type))}
-        </select></div>
+        <div class="setting-row"><span class="setting-name" id="${side}-type">兵種</span>
+          ${segmented(`${side}-type`, 'type', (Object.keys(TYPE_NAME) as UnitType[]).map((type) => ({ value: type, label: TYPE_NAME[type] })), sharedValue(units, (unit) => unit.type))}
+        </div>
         ${traitControls(units, side)}
       </div>` : '<p class="small">部隊を選ぶと、兵種・個性を変えられます。</p>'}`;
   }
@@ -363,13 +379,17 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         const trait = TRAITS[id];
         const current = sharedValue(units, (unit) => traitLevelOf(unit, id));
         const { inactive, note } = traitApplicability(units, id);
-        return `<div class="trait-control${inactive ? ' is-inactive' : ''}">
-          <label for="${prefix}-trait-${id}">${esc(trait.name)}</label>
-          <select id="${prefix}-trait-${id}" data-trait="${id}">
-            ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}`]), current)}
-          </select>
+        const levels: Segment[] = traitLevels(id).map((level) => {
+          const note = traitLevelNote(id, level, cfg);
+          const name = traitLevelInfo(id, level).name;
+          const isDefault = level === trait.defaultLevel;
+          return { value: level, label: name, title: `${name}${isDefault ? '（既定）' : ''}${note ? `（${note}）` : ''}`, isDefault };
+        });
+        return `<div class="trait-control setting-row${inactive ? ' is-inactive' : ''}">
+          <span class="setting-name" id="${prefix}-trait-${id}">${esc(trait.name)}</span>
+          ${segmented(`${prefix}-trait-${id}`, id, levels, current)}
           ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
-          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
+          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}${traitLevelNote(id, current, cfg) ? `（${esc(traitLevelNote(id, current, cfg))}）` : ''}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
         </div>`;
       }).join('')}
     </fieldset>`;
@@ -464,6 +484,24 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ?? container.querySelector<HTMLButtonElement>('[data-army-action="add"]'))?.focus({ preventScroll: true });
   }
 
+  /**
+   * 軍 side の選んだ部隊の兵種（field が 'type'）か個性（field が個性の ID）を、value にそろえる。
+   * 欄を作り直したあと、押したボタンにフォーカスを戻す
+   */
+  function setField(side: Side, field: string, value: string): void {
+    const units = selectedUnits(side);
+    if (!units.length) return;
+    if (field === 'type') {
+      if (!Object.hasOwn(TYPE_NAME, value)) return;
+      for (const unit of units) unit.type = value as UnitType;
+    } else if (Object.hasOwn(TRAITS, field) && Object.hasOwn(TRAITS[field as TraitId].levels, value)) {
+      for (const unit of units) unit.traits = { ...unit.traits, [field]: value };
+    } else return;
+    commit();
+    controlsOf(side).querySelector<HTMLButtonElement>(`[data-field="${CSS.escape(field)}"][data-value="${CSS.escape(value)}"]`)
+      ?.focus({ preventScroll: true });
+  }
+
   for (const side of SIDES) {
     const container = controlsOf(side);
     container.addEventListener('click', (ev) => {
@@ -471,6 +509,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       const action = target.closest<HTMLButtonElement>('[data-army-action]')?.dataset.armyAction;
       if (action) {
         runArmyAction(side, action);
+        return;
+      }
+      const segment = target.closest<HTMLButtonElement>('[data-field][data-value]');
+      if (segment) {
+        setField(side, segment.dataset.field!, segment.dataset.value!);
         return;
       }
       const button = target.closest<HTMLButtonElement>('[data-select-unit]');
@@ -487,23 +530,23 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       draw();
       container.querySelector<HTMLButtonElement>(`[data-select-unit="${button.dataset.selectUnit}"]`)?.focus({ preventScroll: true });
     });
+    // セグメントボタンの中は、矢印キーで前後の選択肢へ移り、それを選ぶ（ラジオボタンと同じ）
+    container.addEventListener('keydown', (event) => {
+      const ev = event as KeyboardEvent;
+      const segment = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-field][data-value]');
+      // Alt＋← などのブラウザの操作は、そのままにする
+      if (!segment || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[ev.key];
+      if (step === undefined) return;
+      ev.preventDefault();
+      const siblings = [...segment.parentElement!.querySelectorAll<HTMLButtonElement>('[data-value]')];
+      const next = siblings[(siblings.indexOf(segment) + step + siblings.length) % siblings.length];
+      setField(side, next.dataset.field!, next.dataset.value!);
+    });
     container.addEventListener('change', (ev) => {
+      // 選択欄は、プリセットの欄だけ（兵種・個性はセグメントボタン）
       const control = ev.target;
-      const units = selectedUnits(side);
-      if (!(control instanceof HTMLSelectElement) || !control.value) return;
-      if (control.id === `${side}-preset`) {
-        presetChoice[side] = control.value;
-        return;
-      }
-      if (!units.length) return;
-      if (control.dataset.unitType !== undefined) for (const unit of units) unit.type = control.value as UnitType;
-      else if (control.dataset.trait !== undefined && Object.hasOwn(TRAITS, control.dataset.trait)) {
-        const id = control.dataset.trait as TraitId;
-        if (!Object.hasOwn(TRAITS[id].levels, control.value)) return;
-        for (const unit of units) unit.traits = { ...unit.traits, [id]: control.value };
-      } else return;
-      commit();
-      container.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
+      if (control instanceof HTMLSelectElement && control.id === `${side}-preset`) presetChoice[side] = control.value;
     });
   }
 
