@@ -4,16 +4,16 @@ import { dist, initialHeading } from '../core/geometry';
 import { runBattle, type BattleEvent } from '../core/simulation';
 import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
-import { deployRange, validateArmyForMatch } from '../core/validate';
+import { deployRange, validateArmy } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
 import { aimLabel } from '../data/aims';
-import { COMMANDERS, traitInEffect, traitMark } from '../data/commanders';
+import { COMMANDERS, GENERAL_ID, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
 import { drawBattleAlert, drawBattleRipple, drawInsightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
 import { showRules, traitLevelNote } from './rules';
 import {
-  configFor, defaultPlan, enemyArmyFor, FIELD_LINE_KEYS, loadFieldLines, loadPlan, saveFieldLines, savePlan,
-  type FieldLineVisibility, type PlayerPlan,
+  armiesFor, configFor, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, presetArmy,
+  saveFieldLines, savePlan, type FieldLineVisibility, type PlayerPlan,
 } from './state';
 
 const app = document.getElementById('app')!;
@@ -74,18 +74,24 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const cfg = configFor(plan);
   const view = new View(cfg);
-  const selected = new Set(plan.army.units.slice(0, 1).map((unit) => unit.id));
-  const setupTabs = { orders: '部隊指示', enemy: '敵部隊', match: '対戦設定' };
-  type SetupTab = keyof typeof setupTabs;
-  const tabKeys = Object.keys(setupTabs) as SetupTab[];
-  let activeTab: SetupTab = 'orders';
-  let selectedEnemyId: string | undefined;
+  const SIDES: readonly Side[] = ['player', 'enemy'];
+  const SIDE_NAME: Record<Side, string> = { player: '味方（青）', enemy: '敵（赤）' };
+  /** タブは、軍ごとに 1 つ（戦闘のルールは、タブの外に常に出す） */
+  const setupTabs: Record<Side, string> = { player: '味方部隊', enemy: '敵部隊' };
+  /** 軍 side の編制。青と赤は、同じ処理で同じように変えられる（docs/decisions/0009-free-armies.md） */
+  const armyOf = (side: Side) => (side === 'player' ? plan.army : plan.enemy);
+  const firstUnit = (side: Side) => new Set(armyOf(side).units.slice(0, 1).map((unit) => unit.id));
+  /** 軍ごとの、選択中の部隊の ID（タブを切り替えても残る） */
+  const selected: Record<Side, Set<string>> = { player: firstUnit('player'), enemy: firstUnit('enemy') };
+  let activeTab: Side = 'player';
   let drag:
     | null
-    | { kind: 'move'; last: Vec }
-    | { kind: 'box'; from: Vec; to: Vec; enemy?: UnitSetup } = null;
+    | { kind: 'move'; side: Side; last: Vec }
+    | { kind: 'box'; side: Side; from: Vec; to: Vec } = null;
   const setupListeners = new AbortController();
   let errors: string[] = [];
+  /** 軍ごとの、プリセットの選択欄で選んでいるプリセット（欄を作り直しても戻らないように） */
+  const presetChoice: Record<Side, string> = { player: plan.presetId, enemy: plan.presetId };
 
   app.innerHTML = `
     <h1>自動配置戦略ゲーム（試作）— 設定</h1>
@@ -99,20 +105,15 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       </div>
       <div class="panel" id="panel">
         <section class="unit-panel">
-          <h2>部隊ごとの指示</h2>
-          <p class="small">決めるのは、部隊の兵種・配置・個性だけです。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
-          <div class="setup-tabs" role="tablist" aria-label="対戦準備">
-            ${tabKeys.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
-              aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
+          <h2>対戦の準備</h2>
+          <div class="setup-actions">
+            <button type="button" id="start" class="primary">戦闘開始</button>
+            <button type="button" id="reset">初期状態に戻す</button>
           </div>
-          <div id="setup-orders" role="tabpanel" aria-labelledby="tab-orders">
-            <div id="unit-controls"></div>
-          </div>
-          <div id="setup-enemy" role="tabpanel" aria-labelledby="tab-enemy" hidden></div>
-          <div id="setup-match" class="match-settings" role="tabpanel" aria-labelledby="tab-match" hidden>
-            <label>敵プリセット
-              <select id="preset">${PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
-            </label>
+          <div id="setup-errors" role="alert"></div>
+          <div class="match-settings">
+            <h3>戦闘のルール</h3>
+            <p class="small">両軍に共通です。</p>
             <label>ダメージ方式
               <select id="dmg">
                 <option value="all">接敵中の全員へ</option>
@@ -126,11 +127,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
               <p class="small">0マスにすると狼煙を無効にできます。</p>
             </div>
           </div>
-          <div class="setup-actions">
-            <button type="button" id="start" class="primary">戦闘開始</button>
-            <button type="button" id="reset">初期状態に戻す</button>
+          <h3 class="army-heading" id="army-heading">両軍の部隊</h3>
+          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
+          <div class="setup-tabs" role="tablist" aria-labelledby="army-heading">
+            ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
+              aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
           </div>
-          <div id="setup-errors"></div>
+          ${SIDES.map((side) => `<div id="setup-${side}" class="army-controls" data-side="${side}" role="tabpanel" aria-labelledby="tab-${side}" hidden></div>`).join('')}
         </section>
       </div>
     </div>`;
@@ -148,62 +151,49 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       showBattle(replay, { step, unit });
     };
   }
-  const unitControls = document.getElementById('unit-controls')!;
-  const enemyControls = document.getElementById('setup-enemy')!;
+  const controlsOf = (side: Side) => document.getElementById(`setup-${side}`)!;
   const hint = document.getElementById('hint')!;
   bindFieldLineControls(draw);
   window.addEventListener('resize', draw, { signal: setupListeners.signal });
 
-  const enemyPreset = () => getPreset(plan.presetId);
-  const enemyUnits = () => enemyArmyFor(plan).units;
-  const enemySelection = (units: UnitSetup[]) => units.find((unit) => unit.id === selectedEnemyId) ?? units[0];
   const hitUnit = (p: Vec, units: UnitSetup[]) =>
     [...units].reverse().find((unit) => dist(unit.pos, p) <= cfg.unitDiameter / 2);
-  const unitAt = (p: Vec) => hitUnit(p, plan.army.units);
-  const enemyAt = (p: Vec) => hitUnit(p, enemyUnits());
-  const selectedUnits = () => plan.army.units.filter((unit) => selected.has(unit.id));
+  const selectedUnits = (side: Side) => armyOf(side).units.filter((unit) => selected[side].has(unit.id));
 
-  function selectUnit(unit: UnitSetup): void {
+  /** 軍 side の部隊 unit だけを選び、その軍のタブを開く */
+  function selectOnly(side: Side, unit: UnitSetup): void {
     drag = null;
-    selected.clear();
-    selected.add(unit.id);
-    activeTab = 'orders';
+    selected[side].clear();
+    selected[side].add(unit.id);
+    activeTab = side;
   }
 
-  function selectEnemy(unit: UnitSetup): void {
-    drag = null;
-    selectedEnemyId = unit.id;
-    activeTab = 'enemy';
-  }
+  /**
+   * 軍ごとの、部隊の追加・削除などの操作で出たエラー（押したボタンのすぐ下に出す）。
+   * 一度描いたら消す（次に欄を描き直したとき＝次の操作で消え、読み上げも繰り返さない）
+   */
+  let actionError: { side: Side; message: string } | undefined;
 
   const commit = () => {
     savePlan(plan);
     errors = [];
+    actionError = undefined;
     renderPanel();
     draw();
   };
 
   function draw(): void {
     drawField(ctx, view, ['player', 'enemy']);
-    const enemies = enemyUnits();
-    const inspectedEnemy = activeTab === 'enemy' ? enemySelection(enemies) : undefined;
-    for (const u of enemies) drawUnitRanges(ctx, view, u.pos, fieldLines);
-    for (const u of plan.army.units) drawUnitRanges(ctx, view, u.pos, fieldLines);
-    if (fieldLines.insight) {
-      if (inspectedEnemy) drawInsightRange(ctx, view, inspectedEnemy.pos, insightRangeOf(inspectedEnemy, cfg));
-      if (activeTab !== 'enemy') for (const u of selectedUnits()) drawInsightRange(ctx, view, u.pos, insightRangeOf(u, cfg));
-    }
-    for (const u of enemies) {
-      drawUnit(ctx, view, u.pos, startHeading(u, 'enemy'), 'enemy', u.type, cfg.unitStrength, {
-        selected: u === inspectedEnemy,
-        commanderMark: commanderMark(u),
-      });
-    }
-    for (const u of plan.army.units) {
-      drawUnit(ctx, view, u.pos, startHeading(u, 'player'), 'player', u.type, cfg.unitStrength, {
-        selected: activeTab !== 'enemy' && selected.has(u.id),
-        commanderMark: commanderMark(u),
-      });
+    const side = activeTab;
+    for (const s of SIDES) for (const u of armyOf(s).units) drawUnitRanges(ctx, view, u.pos, fieldLines);
+    if (fieldLines.insight) for (const u of selectedUnits(side)) drawInsightRange(ctx, view, u.pos, insightRangeOf(u, cfg));
+    for (const s of ['enemy', 'player'] as const) {
+      for (const u of armyOf(s).units) {
+        drawUnit(ctx, view, u.pos, startHeading(u, s), s, u.type, cfg.unitStrength, {
+          selected: side === s && selected[s].has(u.id),
+          commanderMark: commanderMark(u),
+        });
+      }
     }
     if (drag?.kind === 'box') {
       const a = view.toScreen(drag.from);
@@ -213,13 +203,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
       ctx.setLineDash([]);
     }
-    hint.textContent = '味方はドラッグで配置を移動。Shift＋クリックか、枠で囲むと複数の部隊を選べます。敵部隊をタップすると兵種と個性を確認できます。';
+    hint.textContent = '青・赤とも、ドラッグで配置を移動できます。Shift＋クリックか、枠で囲むと複数の部隊を選べます（枠は、囲み始めた側の陣地の軍の部隊を選びます）。';
   }
 
-  /** 選択中の部隊をまとめて delta だけ動かす（配置範囲内に収め、重なるなら動かさない） */
-  function tryMoveSelected(delta: Vec): void {
-    const { yMin, yMax } = deployRange('player', cfg);
-    const sel = selectedUnits();
+  /** 軍 side の選択中の部隊をまとめて delta だけ動かす（配置範囲内に収め、同じ軍のほかの部隊と重なるなら動かさない） */
+  function tryMoveSelected(side: Side, delta: Vec): void {
+    const { yMin, yMax } = deployRange(side, cfg);
+    const sel = selectedUnits(side);
     let dx = delta.x;
     let dy = delta.y;
     for (const u of sel) {
@@ -227,7 +217,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       dy = Math.min(Math.max(dy, yMin - u.pos.y), yMax - u.pos.y);
     }
     const moved = sel.map((u) => ({ x: u.pos.x + dx, y: u.pos.y + dy }));
-    const others = plan.army.units.filter((u) => !selected.has(u.id));
+    const others = armyOf(side).units.filter((u) => !selected[side].has(u.id));
     for (const p of moved)
       for (const o of others)
         if (Math.hypot(p.x - o.pos.x, p.y - o.pos.y) < cfg.unitDiameter - EPS) return;
@@ -238,27 +228,31 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const r = canvas.getBoundingClientRect();
     return view.toField({ x: (ev.clientX - r.left) * view.size / r.width, y: (ev.clientY - r.top) * view.size / r.height });
   };
-  const fieldDistance = (pixels: number) => pixels * view.size / (canvas.getBoundingClientRect().width * VIEW.scale);
 
   canvas.addEventListener('pointerdown', (ev) => {
     if (!ev.isPrimary || ev.button !== 0) return;
     canvas.setPointerCapture(ev.pointerId);
     const p = fieldPoint(ev);
-    const u = unitAt(p);
-    const enemy = u || ev.shiftKey ? undefined : enemyAt(p);
-    if (u) {
-      activeTab = 'orders';
-      if (ev.shiftKey) {
-        if (selected.has(u.id)) selected.delete(u.id);
-        else selected.add(u.id);
-      } else if (!selected.has(u.id)) {
-        selected.clear();
-        selected.add(u.id);
+    const hit = SIDES.map((side) => ({ side, unit: hitUnit(p, armyOf(side).units) })).find((h) => h.unit);
+    if (hit?.unit) {
+      const { side, unit } = hit;
+      const sel = selected[side];
+      if (ev.shiftKey && activeTab === side) {
+        if (sel.has(unit.id)) sel.delete(unit.id);
+        else sel.add(unit.id);
+      } else if (activeTab !== side || !sel.has(unit.id)) {
+        sel.clear();
+        sel.add(unit.id);
       }
-      drag = selected.has(u.id) ? { kind: 'move', last: p } : null;
+      activeTab = side;
+      drag = sel.has(unit.id) ? { kind: 'move', side, last: p } : null;
     } else {
-      if (!ev.shiftKey && !enemy) selected.clear();
-      drag = { kind: 'box', from: p, to: p, enemy };
+      // 枠で選ぶのは、囲み始めた側の陣地（盤面の上半分なら赤、下半分なら青）の軍の部隊。
+      // その軍のタブを開く（見えていない軍の選択が、知らないうちに消えないように）
+      const side: Side = p.y > cfg.fieldSize / 2 ? 'enemy' : 'player';
+      if (!(ev.shiftKey && activeTab === side)) selected[side].clear();
+      activeTab = side;
+      drag = { kind: 'box', side, from: p, to: p };
     }
     renderPanel();
     draw();
@@ -267,28 +261,21 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (!ev.isPrimary || !drag) return;
     const p = fieldPoint(ev);
     if (drag.kind === 'move') {
-      tryMoveSelected({ x: p.x - drag.last.x, y: p.y - drag.last.y });
+      tryMoveSelected(drag.side, { x: p.x - drag.last.x, y: p.y - drag.last.y });
       drag.last = p;
     } else {
       drag.to = p;
-      if (dist(drag.from, p) > fieldDistance(8)) {
-        if (drag.enemy) selected.clear();
-        drag.enemy = undefined;
-      }
     }
     draw();
   });
   canvas.addEventListener('pointerup', (ev) => {
     if (!ev.isPrimary || !drag) return;
-    const p = fieldPoint(ev);
-    if (drag.kind === 'box' && drag.enemy && dist(drag.from, p) <= fieldDistance(8)) {
-      selectEnemy(drag.enemy);
-    } else if (drag.kind === 'box') {
+    if (drag.kind === 'box') {
+      const { side } = drag;
       const x0 = Math.min(drag.from.x, drag.to.x), x1 = Math.max(drag.from.x, drag.to.x);
       const y0 = Math.min(drag.from.y, drag.to.y), y1 = Math.max(drag.from.y, drag.to.y);
-      for (const u of plan.army.units)
-        if (u.pos.x >= x0 && u.pos.x <= x1 && u.pos.y >= y0 && u.pos.y <= y1) selected.add(u.id);
-      if (selected.size) activeTab = 'orders';
+      for (const u of armyOf(side).units)
+        if (u.pos.x >= x0 && u.pos.x <= x1 && u.pos.y >= y0 && u.pos.y <= y1) selected[side].add(u.id);
     }
     drag = null;
     commit();
@@ -300,7 +287,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   });
 
   function unitGrid(units: UnitSetup[], side: Side, isSelected: (unit: UnitSetup) => boolean): string {
-    return `<div class="unit-grid" data-side="${side}" role="group" aria-label="${side === 'enemy' ? '敵部隊を選択' : '部隊を選択'}">
+    return `<div class="unit-grid" data-side="${side}" role="group" aria-label="${side === 'enemy' ? '敵部隊を選択' : '味方部隊を選択'}">
       ${units.map((unit, index) => `<button type="button" data-select-unit="${index}" aria-pressed="${isSelected(unit)}">
         <span class="swatch" style="background:${SIDE_COLOR[side]}"></span>
         ${unitLabel(unit, index)}${commanderMark(unit) ? `<span class="unit-grid-mark">${esc(commanderMark(unit)!)}</span>` : ''}</button>`).join('')}
@@ -313,23 +300,51 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return units.every((unit) => value(unit) === first) ? first : undefined;
   }
 
-  /** 選択欄の選択肢。複数の部隊で値が異なるときは、先頭に「部隊ごとに異なる」を出す */
-  function options(entries: [string, string][], current: string | undefined): string {
-    return (current === undefined ? '<option value="" selected disabled>（部隊ごとに異なる）</option>' : '') +
-      entries.map(([value, label]) => `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  /** セグメントボタンの 1 つの選択肢 */
+  interface Segment { value: string; label: string; title?: string; isDefault?: boolean }
+
+  /**
+   * 兵種・個性の段階を選ぶセグメントボタン（全選択肢を横に並べ、選んだものを強調する）。
+   * field は、兵種なら 'type'、個性ならその個性の ID。矢印キーで前後の選択肢へ移れる。
+   * 複数の部隊で値が異なるとき（current が undefined）は、どれも選ばず「部隊ごとに異なる」と添える
+   */
+  function segmented(labelId: string, field: string, entries: Segment[], current: string | undefined): string {
+    const buttons = entries.map(({ value, label, title, isDefault }, index) => {
+      const checked = value === current;
+      const focusable = checked || (current === undefined && index === 0);
+      return `<button type="button" role="radio" class="segment${isDefault ? ' is-default' : ''}"
+        data-field="${esc(field)}" data-value="${esc(value)}" aria-checked="${checked}" tabindex="${focusable ? 0 : -1}"
+        ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</button>`;
+    }).join('');
+    // 値がそろっていないことは、スクリーンリーダーにも伝える（aria-describedby）
+    const mixed = current === undefined;
+    return `<div class="segmented" role="radiogroup" aria-labelledby="${labelId}"${mixed ? ` aria-describedby="${labelId}-mixed"` : ''}>${buttons}</div>
+      ${mixed ? `<span class="small segment-mixed" id="${labelId}-mixed">部隊ごとに異なる</span>` : ''}`;
   }
 
-  function renderUnitControls(): void {
-    const units = selectedUnits();
-    const target = units.length === 1 ? unitLabel(units[0], plan.army.units.indexOf(units[0])) : `${units.length} 部隊`;
-    unitControls.innerHTML = `
-      ${unitGrid(plan.army.units, 'player', (friendly) => selected.has(friendly.id))}
+  /** 軍 side のタブの中身：部隊の一覧・追加と削除・プリセットの読み込み・選んだ部隊の兵種と個性 */
+  function renderArmyControls(side: Side): void {
+    const army = armyOf(side).units;
+    const units = selectedUnits(side);
+    const target = units.length === 1 ? unitLabel(units[0], army.indexOf(units[0])) : `${units.length} 部隊`;
+    controlsOf(side).innerHTML = `
+      ${unitGrid(army, side, (unit) => selected[side].has(unit.id))}
+      <div class="army-actions">
+        <button type="button" data-army-action="add">部隊を追加</button>
+        <button type="button" data-army-action="remove"${units.length > 0 && units.length < army.length ? '' : ' disabled'}>選んだ部隊を削除</button>
+      </div>
+      ${actionError?.side === side ? `<ul class="errors" role="alert"><li>${esc(actionError.message)}</li></ul>` : ''}
+      <div class="army-preset">
+        <label for="${side}-preset">プリセット</label>
+        <select id="${side}-preset">${PRESETS.map((p) => `<option value="${p.id}"${p.id === presetChoice[side] ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+        <button type="button" data-army-action="preset">読み込む</button>
+      </div>
       ${units.length ? `<div class="unit-properties">
         <p class="small unit-target">${esc(target)}を選択中${units.length > 1 ? '（まとめて変えられます）' : ''}</p>
-        <div><label for="unit-type">兵種</label> <select id="unit-type">
-          ${options((Object.keys(TYPE_NAME) as UnitType[]).map((type) => [type, TYPE_NAME[type]]), sharedValue(units, (unit) => unit.type))}
-        </select></div>
-        ${traitControls(units)}
+        <div class="setting-row"><span class="setting-name" id="${side}-type">兵種</span>
+          ${segmented(`${side}-type`, 'type', (Object.keys(TYPE_NAME) as UnitType[]).map((type) => ({ value: type, label: TYPE_NAME[type] })), sharedValue(units, (unit) => unit.type))}
+        </div>
+        ${traitControls(units, side)}
       </div>` : '<p class="small">部隊を選ぶと、兵種・個性を変えられます。</p>'}`;
   }
 
@@ -356,65 +371,46 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return { inactive: false, note: `選んだ部隊のうち、${applying} 部隊にだけ効きます（効くのは${condition}）。` };
   }
 
-  /** 選んだ部隊の個性の選択欄。個性ごとに段階を選び、選んだ段階の説明と、効くかどうかの注記を添える */
-  function traitControls(units: UnitSetup[]): string {
+  /** 選んだ部隊の個性の選択欄。prefix は、軍ごとの欄で id を分けるため */
+  function traitControls(units: UnitSetup[], prefix: string): string {
     return `<fieldset class="trait-controls">
       <legend>個性</legend>
       ${TRAIT_IDS.map((id) => {
         const trait = TRAITS[id];
         const current = sharedValue(units, (unit) => traitLevelOf(unit, id));
         const { inactive, note } = traitApplicability(units, id);
-        return `<div class="trait-control${inactive ? ' is-inactive' : ''}">
-          <label for="unit-trait-${id}">${esc(trait.name)}</label>
-          <select id="unit-trait-${id}" data-trait="${id}">
-            ${options(traitLevels(id).map((level) => [level, `${traitLevelInfo(id, level).name}${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}`]), current)}
-          </select>
+        const levels: Segment[] = traitLevels(id).map((level) => {
+          const note = traitLevelNote(id, level, cfg);
+          const name = traitLevelInfo(id, level).name;
+          const isDefault = level === trait.defaultLevel;
+          return { value: level, label: name, title: `${name}${isDefault ? '（既定）' : ''}${note ? `（${note}）` : ''}`, isDefault };
+        });
+        return `<div class="trait-control setting-row${inactive ? ' is-inactive' : ''}">
+          <span class="setting-name" id="${prefix}-trait-${id}">${esc(trait.name)}</span>
+          ${segmented(`${prefix}-trait-${id}`, id, levels, current)}
           ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
-          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
+          <p class="small trait-description">${esc(trait.description)}${current === undefined ? '' : ` <strong>${esc(traitLevelInfo(id, current).name)}${traitLevelNote(id, current, cfg) ? `（${esc(traitLevelNote(id, current, cfg))}）` : ''}</strong>：${esc(traitLevelInfo(id, current).description)}`}</p>
         </div>`;
       }).join('')}
     </fieldset>`;
   }
 
-  /** 敵の部隊の個性（確認だけ。変えられない） */
-  function enemyTraits(unit: UnitSetup): string {
-    return `<dl class="enemy-traits"><dt>個性</dt>${TRAIT_IDS.map((id) => {
-      const level = traitLevelInfo(id, traitLevelOf(unit, id));
-      const applies = traitApplies(unit, id);
-      return `<dd title="${esc(level.description)}"${applies ? '' : ' class="is-inactive"'}>${esc(TRAITS[id].name)}：<strong>${esc(level.name)}</strong>${applies ? '' : '（この部隊には効きません）'}</dd>`;
-    }).join('')}</dl>`;
-  }
-
-  function renderEnemyControls(): void {
-    const preset = enemyPreset();
-    const units = enemyUnits();
-    const unit = enemySelection(units);
-    enemyControls.innerHTML = `
-      <p class="enemy-preset">敵プリセット <strong>${esc(preset.name)}</strong></p>
-      <p class="small">${esc(preset.description)}</p>
-      ${unitGrid(units, 'enemy', (enemy) => enemy === unit)}
-      ${unit ? `<div class="unit-properties">
-        <div>兵種 <strong>${TYPE_NAME[unit.type]}</strong></div>
-        ${enemyTraits(unit)}
-      </div>` : ''}`;
-  }
-
   function renderPanel(): void {
-    for (const key of tabKeys) {
+    for (const key of SIDES) {
       const active = activeTab === key;
       const tab = panel.querySelector<HTMLButtonElement>(`#tab-${key}`)!;
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
       panel.querySelector<HTMLElement>(`#setup-${key}`)!.hidden = !active;
     }
-    renderUnitControls();
-    renderEnemyControls();
+    for (const side of SIDES) renderArmyControls(side);
+    actionError = undefined;
     panel.querySelector('#setup-errors')!.innerHTML = errors.length
       ? `<ul class="errors">${errors.map((error) => `<li>${esc(error)}</li>`).join('')}</ul>`
       : '';
   }
 
-  function switchTab(tab: SetupTab): void {
+  function switchTab(tab: Side): void {
     activeTab = tab;
     drag = null;
     renderPanel();
@@ -425,75 +421,143 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const tablist = panel.querySelector('[role="tablist"]')!;
   tablist.addEventListener('click', (ev) => {
     const tab = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-setup-tab]');
-    if (tab) switchTab(tab.dataset.setupTab as SetupTab);
+    if (tab) switchTab(tab.dataset.setupTab as Side);
   });
   tablist.addEventListener('keydown', (event) => {
     const ev = event as KeyboardEvent;
-    const index = tabKeys.indexOf(activeTab);
+    const index = SIDES.indexOf(activeTab);
     let next: number;
     switch (ev.key) {
-      case 'ArrowLeft': next = (index + tabKeys.length - 1) % tabKeys.length; break;
-      case 'ArrowRight': next = (index + 1) % tabKeys.length; break;
+      case 'ArrowLeft': next = (index + SIDES.length - 1) % SIDES.length; break;
+      case 'ArrowRight': next = (index + 1) % SIDES.length; break;
       case 'Home': next = 0; break;
-      case 'End': next = tabKeys.length - 1; break;
+      case 'End': next = SIDES.length - 1; break;
       default: return;
     }
     ev.preventDefault();
-    switchTab(tabKeys[next]);
+    switchTab(SIDES[next]);
   });
 
-  unitControls.addEventListener('click', (ev) => {
-    const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
-    if (!button) return;
-    const unit = plan.army.units[Number(button.dataset.selectUnit)];
-    // Shift を押しながらなら選択に加える・外す
-    if ((ev as MouseEvent).shiftKey) {
-      if (selected.has(unit.id)) selected.delete(unit.id);
-      else selected.add(unit.id);
-    } else {
-      selectUnit(unit);
+  const NO_ROOM = '配置範囲に空きがないので、部隊を追加できません。';
+
+  /** 軍 side に部隊を足す（配置範囲の空いた位置に槍隊を置く）。空きがなければ足さずに undefined を返す */
+  function addUnit(side: Side): UnitSetup | undefined {
+    const army = armyOf(side);
+    const pos = freeDeployPoint(army, side, cfg);
+    if (!pos) return undefined;
+    const unit: UnitSetup = { id: newUnitId(army), type: 'spear', pos, path: [], reaction: 'advance', commanderId: GENERAL_ID };
+    army.units.push(unit);
+    return unit;
+  }
+
+  /** 部隊の追加・削除・プリセットの読み込み。両軍で同じ処理を使う */
+  function runArmyAction(side: Side, action: string): void {
+    const army = armyOf(side);
+    let message: string | undefined;
+    if (action === 'add') {
+      const unit = addUnit(side);
+      if (unit) selectOnly(side, unit);
+      else message = NO_ROOM;
+    } else if (action === 'remove') {
+      if (!selected[side].size || selected[side].size >= army.units.length) return;
+      army.units = army.units.filter((unit) => !selected[side].has(unit.id));
+      selected[side] = firstUnit(side);
+    } else if (action === 'preset') {
+      const presetId = presetChoice[side];
+      if (!confirm(`${SIDE_NAME[side]}の部隊を、プリセット（${getPreset(presetId).name}）に置き換えますか？`)) return;
+      const loaded = presetArmy(presetId, side, cfg.fieldSize);
+      if (side === 'player') plan.army = loaded;
+      else plan.enemy = loaded;
+      plan.presetId = presetId;
+      selected[side] = firstUnit(side);
+    } else return;
+    activeTab = side;
+    commit();
+    // 今回の操作で出たエラーだけを出す（前の操作のエラーは commit で消える）
+    if (message) {
+      actionError = { side, message };
+      renderPanel();
     }
-    renderPanel();
-    draw();
-    unitControls.querySelector<HTMLButtonElement>(`[data-select-unit="${button.dataset.selectUnit}"]`)?.focus({ preventScroll: true });
-  });
-  unitControls.addEventListener('change', (ev) => {
-    const control = ev.target;
-    const units = selectedUnits();
-    if (!(control instanceof HTMLSelectElement) || !units.length || !control.value) return;
-    if (control.id === 'unit-type') for (const unit of units) unit.type = control.value as UnitType;
-    else if (control.dataset.trait !== undefined && Object.hasOwn(TRAITS, control.dataset.trait)) {
-      const id = control.dataset.trait as TraitId;
-      if (!Object.hasOwn(TRAITS[id].levels, control.value)) return;
-      for (const unit of units) unit.traits = { ...unit.traits, [id]: control.value };
+    // 作り直した欄の、押したボタン（押せなくなっていれば「追加」）にフォーカスを戻す
+    const container = controlsOf(side);
+    (container.querySelector<HTMLButtonElement>(`[data-army-action="${action}"]:not(:disabled)`)
+      ?? container.querySelector<HTMLButtonElement>('[data-army-action="add"]'))?.focus({ preventScroll: true });
+  }
+
+  /**
+   * 軍 side の選んだ部隊の兵種（field が 'type'）か個性（field が個性の ID）を、value にそろえる。
+   * 欄を作り直したあと、押したボタンにフォーカスを戻す
+   */
+  function setField(side: Side, field: string, value: string): void {
+    const units = selectedUnits(side);
+    if (!units.length) return;
+    if (field === 'type') {
+      if (!Object.hasOwn(TYPE_NAME, value)) return;
+      for (const unit of units) unit.type = value as UnitType;
+    } else if (Object.hasOwn(TRAITS, field) && Object.hasOwn(TRAITS[field as TraitId].levels, value)) {
+      for (const unit of units) unit.traits = { ...unit.traits, [field]: value };
     } else return;
     commit();
-    unitControls.querySelector<HTMLSelectElement>(`#${control.id}`)?.focus({ preventScroll: true });
-  });
-  enemyControls.addEventListener('click', (ev) => {
-    const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-select-unit]');
-    if (!button) return;
-    selectEnemy(enemyUnits()[Number(button.dataset.selectUnit)]);
-    renderPanel();
-    draw();
-    enemyControls.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
-  });
+    controlsOf(side).querySelector<HTMLButtonElement>(`[data-field="${CSS.escape(field)}"][data-value="${CSS.escape(value)}"]`)
+      ?.focus({ preventScroll: true });
+  }
 
-  const preset = panel.querySelector<HTMLSelectElement>('#preset')!;
+  for (const side of SIDES) {
+    const container = controlsOf(side);
+    container.addEventListener('click', (ev) => {
+      const target = ev.target as HTMLElement;
+      const action = target.closest<HTMLButtonElement>('[data-army-action]')?.dataset.armyAction;
+      if (action) {
+        runArmyAction(side, action);
+        return;
+      }
+      const segment = target.closest<HTMLButtonElement>('[data-field][data-value]');
+      if (segment) {
+        setField(side, segment.dataset.field!, segment.dataset.value!);
+        return;
+      }
+      const button = target.closest<HTMLButtonElement>('[data-select-unit]');
+      if (!button) return;
+      const unit = armyOf(side).units[Number(button.dataset.selectUnit)];
+      // Shift を押しながらなら選択に加える・外す
+      if ((ev as MouseEvent).shiftKey) {
+        if (selected[side].has(unit.id)) selected[side].delete(unit.id);
+        else selected[side].add(unit.id);
+      } else {
+        selectOnly(side, unit);
+      }
+      renderPanel();
+      draw();
+      container.querySelector<HTMLButtonElement>(`[data-select-unit="${button.dataset.selectUnit}"]`)?.focus({ preventScroll: true });
+    });
+    // セグメントボタンの中は、矢印キーで前後の選択肢へ移り、それを選ぶ（ラジオボタンと同じ）
+    container.addEventListener('keydown', (event) => {
+      const ev = event as KeyboardEvent;
+      const segment = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-field][data-value]');
+      // Alt＋← などのブラウザの操作は、そのままにする
+      if (!segment || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[ev.key];
+      if (step === undefined) return;
+      ev.preventDefault();
+      const siblings = [...segment.parentElement!.querySelectorAll<HTMLButtonElement>('[data-value]')];
+      const next = siblings[(siblings.indexOf(segment) + step + siblings.length) % siblings.length];
+      setField(side, next.dataset.field!, next.dataset.value!);
+    });
+    container.addEventListener('change', (ev) => {
+      // 選択欄は、プリセットの欄だけ（兵種・個性はセグメントボタン）
+      const control = ev.target;
+      if (control instanceof HTMLSelectElement && control.id === `${side}-preset`) presetChoice[side] = control.value;
+    });
+  }
+
   const damage = panel.querySelector<HTMLSelectElement>('#dmg')!;
   const rippleRadius = panel.querySelector<HTMLInputElement>('#ripple-radius')!;
   const rippleValue = panel.querySelector<HTMLOutputElement>('#ripple-radius-value')!;
   function renderMatchSettings(): void {
-    preset.value = plan.presetId;
     damage.value = plan.damageMode;
     rippleRadius.value = String(configFor(plan).battleRippleRadius);
     rippleValue.value = `${rippleRadius.value} マス`;
   }
-  preset.addEventListener('change', () => {
-    plan.presetId = preset.value;
-    selectedEnemyId = undefined;
-    commit();
-  });
   damage.addEventListener('change', () => {
     plan.damageMode = damage.value as PlayerPlan['damageMode'];
     commit();
@@ -505,7 +569,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   rippleRadius.addEventListener('change', () => savePlan(plan));
 
   panel.querySelector('#start')!.addEventListener('click', () => {
-    errors = validateArmyForMatch(plan.army, 'player', configFor(plan), COMMANDERS);
+    // 両軍とも 1 部隊以上なら、部隊の数は問わない（このゲームは検証のための試作。0009）
+    errors = SIDES.flatMap((side) => [
+      ...(armyOf(side).units.length ? [] : [`${SIDE_NAME[side]}の部隊が 1 部隊もありません。`]),
+      ...validateArmy(armyOf(side), side, configFor(plan), COMMANDERS).map((error) => `${SIDE_NAME[side]}：${error}`),
+    ]);
     if (errors.length) {
       renderPanel();
       return;
@@ -515,10 +583,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     showBattle();
   });
   panel.querySelector('#reset')!.addEventListener('click', () => {
-    if (!confirm('部隊の配置と個性、対戦設定を初期状態に戻しますか？')) return;
+    if (!confirm('両軍の部隊の配置と個性、戦闘のルールを初期状態に戻しますか？')) return;
     plan = defaultPlan();
-    selectedEnemyId = undefined;
-    selectUnit(plan.army.units[0]);
+    for (const side of SIDES) {
+      selected[side] = firstUnit(side);
+      presetChoice[side] = plan.presetId;
+    }
+    activeTab = 'player';
     renderMatchSettings();
     commit();
   });
@@ -635,11 +706,10 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
 
 function createReplay() {
   const cfg = configFor(plan);
-  const enemy = getPreset(plan.presetId);
-  const setup = { player: structuredClone(plan.army), enemy: enemyArmyFor(plan) };
+  const setup = armiesFor(plan);
   const result = runBattle(setup, cfg, COMMANDERS);
   const history = createBattleHistory(setup, historyEvents(result), cfg.dt);
-  return { cfg, setup, enemyName: enemy.name, result, history };
+  return { cfg, setup, result, history };
 }
 
 function showBattle(replay = createReplay(), selection?: { step: number; unit: string }): void {
@@ -674,7 +744,7 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
       </div>
       <div class="panel">
         <section>
-          <p>敵：${esc(replay.enemyName)}／ダメージ方式：${cfg.damageMode === 'all' ? '接敵中の全員へ' : '1 部隊だけへ'}</p>
+          <p>部隊数：味方 ${setup.player.units.length}・敵 ${setup.enemy.units.length}／ダメージ方式：${cfg.damageMode === 'all' ? '接敵中の全員へ' : '1 部隊だけへ'}</p>
           <p class="clock" id="clock"></p>
           <table class="score" id="score"></table>
         </section>

@@ -119,6 +119,19 @@ canvas {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
+/* 軍ごとの、部隊の追加・削除のボタンと、プリセットの読み込み */
+.army-actions,
+.army-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.army-preset select {
+  flex: 1;
+  min-width: 0;
+}
 .unit-grid button {
   display: flex;
   align-items: center;
@@ -139,10 +152,6 @@ canvas {
   border-color: #d64b79;
   background: #fff0f4;
 }
-.panel .enemy-preset {
-  margin: 0 0 8px;
-  font-size: 13px;
-}
 .unit-grid .swatch {
   flex: 0 0 7px;
   width: 7px;
@@ -155,28 +164,38 @@ canvas {
   gap: 8px 14px;
   padding-top: 12px;
 }
-.unit-properties > div,
+.unit-properties > div:not(.setting-row),
 .match-settings > label {
   display: flex;
   align-items: center;
   gap: 5px;
   font-size: 13px;
 }
+/* 戦闘のルール（両軍に共通。タブの外に常に出す） */
 .match-settings {
   display: grid;
   gap: 10px;
+  margin-top: 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid #d4dfe5;
+  border-bottom: 1px solid #d4dfe5;
   font-size: 13px;
 }
-.match-settings[hidden] {
-  display: none;
+.match-settings h3,
+.unit-panel .army-heading {
+  margin: 0;
+  font-size: 14px;
+}
+.unit-panel .army-heading {
+  margin-top: 12px;
 }
 .match-ripple input {
   vertical-align: middle;
   max-width: 100%;
 }
+/* 設定の欄の最上段：戦闘開始・初期状態に戻す */
 .setup-actions {
-  margin-top: 12px;
-  border-top: 1px solid #d4dfe5;
+  padding-top: 4px;
 }
 .panel p {
   margin: 4px 0;
@@ -276,6 +295,7 @@ table.score tr.e td:first-child {
 
 .trait-controls {
   flex-basis: 100%;
+  min-width: 0;
   display: grid;
   gap: 8px;
   margin: 0;
@@ -285,22 +305,81 @@ table.score tr.e td:first-child {
   font-size: 13px;
 }
 .trait-controls legend { padding: 0 4px; }
-.trait-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-}
 .trait-control .trait-applies {
   flex-basis: 100%;
   margin: 0;
   font-weight: 600;
 }
-.trait-control.is-inactive label,
-.trait-control.is-inactive select,
+.trait-control.is-inactive .setting-name,
+.trait-control.is-inactive .segmented,
+.trait-control.is-inactive .segment-mixed,
 .trait-control.is-inactive .trait-description,
 .enemy-traits .is-inactive {
   opacity: 0.55;
+}
+/* 兵種・個性を選ぶセグメントボタン（#108） */
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 13px;
+}
+.setting-name {
+  min-width: 3.5em;
+  font-weight: 600;
+}
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: #e8eef3;
+}
+.segmented .segment {
+  position: relative;
+  min-width: 2.4em;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #33475b;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.segmented .segment:hover {
+  background: #ffffffb3;
+}
+.segmented .segment[aria-checked="true"] {
+  background: #2f6fd6;
+  color: #fff;
+  box-shadow: 0 1px 3px #1a355040;
+}
+.army-controls[data-side="enemy"] .segmented .segment[aria-checked="true"] {
+  background: #d64b79;
+}
+.segmented .segment:focus-visible {
+  outline: 2px solid #2f6fd6;
+  outline-offset: 1px;
+}
+/* 既定の段階の印（下の小さな点） */
+.segmented .segment.is-default::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+}
+.segment-mixed {
+  color: #8a5a00;
 }
 .trait-control .trait-description {
   flex-basis: 100%;
