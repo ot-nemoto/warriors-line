@@ -16,11 +16,6 @@ on:
     branches: [master, develop]
   workflow_dispatch:
 
-# PR は同じ PR の古い実行を取り消す。それ以外は取り消さない（コミットごとに ci の結果を残す）
-concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
   pull-requests: read
@@ -29,6 +24,11 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # PR は同じ PR の古い ci を取り消す。それ以外は取り消さない（コミットごとに ci の結果を残す）。
+    # 取り消すのは ci だけ（公開は途中で止めると壊れることがあるので、deploy ジョブには付けない）
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('run-{0}', github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       branch: ${{ steps.target.outputs.branch }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -41,6 +41,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
         run: |
           branch=''
           if [ "$EVENT" = pull_request ]; then
@@ -51,6 +52,11 @@ jobs:
             branch="$GITHUB_REF_NAME"
           fi
           if [ -z "$PROJECT" ]; then
+            branch=''
+          fi
+          # Secrets を受け取れない実行（Dependabot の PR など）は、失敗にせず公開を飛ばす
+          if [ -n "$branch" ] && [ "$HAS_TOKEN" != true ]; then
+            echo "::warning::Secret CLOUDFLARE_API_TOKEN を受け取れないので、公開を飛ばします"
             branch=''
           fi
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
@@ -106,18 +112,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ needs.ci.outputs.branch }}
           SHA: ${{ github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           test -s pages-output/index.html
-          # ビルドしたあとでブランチ・PR が進んでいたら、古いものは公開しない
-          # （PR は GitHub が作るマージ後のコミット（merge_commit_sha）をビルドしている）
+          # ビルドしたあとでブランチ・PR が進んでいたら、古いものは公開しない。
+          # PR は先端（head）で比べる（merge commit は master が進むたびに作り直されるので、比べると公開されないことがある）
           case "$BRANCH" in
             pr-*)
-              current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${BRANCH#pr-}" --jq 'select(.state == "open") | .merge_commit_sha')
+              current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${BRANCH#pr-}" --jq 'select(.state == "open") | .head.sha')
+              built="$HEAD_SHA"
               url="https://$BRANCH.$PROJECT.pages.dev/"
               ;;
             master|develop)
               current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+              built="$SHA"
               url="https://$PROJECT.pages.dev/"
               if [ "$BRANCH" = develop ]; then
                 url="https://develop.$PROJECT.pages.dev/"
@@ -125,7 +134,7 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
-          if [ "$current" != "$SHA" ]; then
+          if [ "$current" != "$built" ]; then
             echo "$BRANCH は更新済みなので、このビルドの公開を省きます。"
             exit 0
           fi
@@ -139,5 +148,5 @@ jobs:
             echo "Cloudflare Pages の本番ブランチを master に設定してください。"
             exit 1
           fi
-          npx --yes wrangler@4.168.0 pages deploy pages-output --project-name "$PROJECT" --branch "$BRANCH" --commit-hash "$SHA"
+          npx --yes wrangler@4.168.0 pages deploy pages-output --project-name "$PROJECT" --branch "$BRANCH" --commit-hash "$built"
           printf -- '- %s [%s](%s)\n' "$BRANCH" "$url" "$url" >> "$GITHUB_STEP_SUMMARY"
