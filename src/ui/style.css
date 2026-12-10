@@ -175,20 +175,27 @@ canvas {
 .match-settings {
   display: grid;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid #d4dfe5;
+  border-bottom: 1px solid #d4dfe5;
   font-size: 13px;
 }
-.match-settings h3 {
+.match-settings h3,
+.unit-panel .army-heading {
   margin: 0;
   font-size: 14px;
+}
+.unit-panel .army-heading {
+  margin-top: 12px;
 }
 .match-ripple input {
   vertical-align: middle;
   max-width: 100%;
 }
+/* 設定の欄の最上段：戦闘開始・初期状態に戻す */
 .setup-actions {
-  margin-top: 12px;
-  border-top: 1px solid #d4dfe5;
+  padding-top: 4px;
 }
 .panel p {
   margin: 4px 0;

@@ -106,14 +106,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       <div class="panel" id="panel">
         <section class="unit-panel">
           <h2>対戦の準備</h2>
-          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・個性と、戦闘のルールです。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
-          <div class="setup-tabs" role="tablist" aria-label="対戦準備">
-            ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
-              aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
+          <div class="setup-actions">
+            <button type="button" id="start" class="primary">戦闘開始</button>
+            <button type="button" id="reset">初期状態に戻す</button>
           </div>
-          ${SIDES.map((side) => `<div id="setup-${side}" class="army-controls" data-side="${side}" role="tabpanel" aria-labelledby="tab-${side}" hidden></div>`).join('')}
+          <div id="setup-errors"></div>
           <div class="match-settings">
-            <h3>戦闘のルール</h3>
+            <h3>戦闘のルール（両軍に共通）</h3>
             <label>ダメージ方式
               <select id="dmg">
                 <option value="all">接敵中の全員へ</option>
@@ -127,11 +126,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
               <p class="small">0マスにすると狼煙を無効にできます。</p>
             </div>
           </div>
-          <div class="setup-actions">
-            <button type="button" id="start" class="primary">戦闘開始</button>
-            <button type="button" id="reset">初期状態に戻す</button>
+          <h3 class="army-heading">両軍の部隊</h3>
+          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
+          <div class="setup-tabs" role="tablist" aria-label="両軍の部隊">
+            ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
+              aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
           </div>
-          <div id="setup-errors"></div>
+          ${SIDES.map((side) => `<div id="setup-${side}" class="army-controls" data-side="${side}" role="tabpanel" aria-labelledby="tab-${side}" hidden></div>`).join('')}
         </section>
       </div>
     </div>`;
@@ -166,9 +167,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     activeTab = side;
   }
 
+  /** 軍ごとの、部隊の追加・削除などの操作で出たエラー（押したボタンのすぐ下に出す） */
+  let actionError: { side: Side; message: string } | undefined;
+
   const commit = () => {
     savePlan(plan);
     errors = [];
+    actionError = undefined;
     renderPanel();
     draw();
   };
@@ -308,6 +313,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         <button type="button" data-army-action="add">部隊を追加</button>
         <button type="button" data-army-action="remove"${units.length > 0 && units.length < army.length ? '' : ' disabled'}>選んだ部隊を削除</button>
       </div>
+      ${actionError?.side === side ? `<ul class="errors" role="alert"><li>${esc(actionError.message)}</li></ul>` : ''}
       <div class="army-preset">
         <label for="${side}-preset">プリセット</label>
         <select id="${side}-preset">${PRESETS.map((p) => `<option value="${p.id}"${p.id === presetChoice[side] ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
@@ -444,7 +450,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     commit();
     // 今回の操作で出たエラーだけを出す（前の操作のエラーは commit で消える）
     if (message) {
-      errors = [message];
+      actionError = { side, message };
       renderPanel();
     }
     // 作り直した欄の、押したボタン（押せなくなっていれば「追加」）にフォーカスを戻す
