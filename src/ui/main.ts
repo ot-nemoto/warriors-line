@@ -93,6 +93,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     | { kind: 'box'; side: Side; from: Vec; to: Vec } = null;
   const setupListeners = new AbortController();
   let errors: string[] = [];
+  /** 軍ごとの、プリセットの選択欄で選んでいるプリセット（欄を作り直しても戻らないように） */
+  const presetChoice: Record<Side, string> = { player: plan.presetId, enemy: plan.presetId };
 
   app.innerHTML = `
     <h1>自動配置戦略ゲーム（試作）— 設定</h1>
@@ -238,9 +240,11 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       activeTab = side;
       drag = sel.has(unit.id) ? { kind: 'move', side, last: p } : null;
     } else {
-      // 枠で選ぶのは、囲み始めた側の陣地（盤面の上半分なら赤、下半分なら青）の軍の部隊
+      // 枠で選ぶのは、囲み始めた側の陣地（盤面の上半分なら赤、下半分なら青）の軍の部隊。
+      // その軍のタブを開く（見えていない軍の選択が、知らないうちに消えないように）
       const side: Side = p.y > cfg.fieldSize / 2 ? 'enemy' : 'player';
       if (!(ev.shiftKey && activeTab === side)) selected[side].clear();
+      activeTab = side;
       drag = { kind: 'box', side, from: p, to: p };
     }
     renderPanel();
@@ -265,7 +269,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       const y0 = Math.min(drag.from.y, drag.to.y), y1 = Math.max(drag.from.y, drag.to.y);
       for (const u of armyOf(side).units)
         if (u.pos.x >= x0 && u.pos.x <= x1 && u.pos.y >= y0 && u.pos.y <= y1) selected[side].add(u.id);
-      if (selected[side].size) activeTab = side;
     }
     drag = null;
     commit();
@@ -309,7 +312,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       </div>
       <div class="army-preset">
         <label for="${side}-preset">プリセット</label>
-        <select id="${side}-preset">${PRESETS.map((p) => `<option value="${p.id}"${p.id === plan.presetId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+        <select id="${side}-preset">${PRESETS.map((p) => `<option value="${p.id}"${p.id === presetChoice[side] ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
         <button type="button" data-army-action="preset">読み込む</button>
       </div>
       ${units.length ? `<div class="unit-properties">
@@ -431,7 +434,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       army.units = army.units.filter((unit) => !selected[side].has(unit.id));
       selected[side] = firstUnit(side);
     } else if (action === 'preset') {
-      const presetId = controlsOf(side).querySelector<HTMLSelectElement>(`#${side}-preset`)!.value;
+      const presetId = presetChoice[side];
       if (!confirm(`${SIDE_NAME[side]}の部隊を、プリセット（${getPreset(presetId).name}）に置き換えますか？`)) return;
       const loaded = presetArmy(presetId, side, cfg.fieldSize);
       if (side === 'player') plan.army = loaded;
@@ -478,7 +481,12 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     container.addEventListener('change', (ev) => {
       const control = ev.target;
       const units = selectedUnits(side);
-      if (!(control instanceof HTMLSelectElement) || !units.length || !control.value) return;
+      if (!(control instanceof HTMLSelectElement) || !control.value) return;
+      if (control.id === `${side}-preset`) {
+        presetChoice[side] = control.value;
+        return;
+      }
+      if (!units.length) return;
       if (control.dataset.unitType !== undefined) for (const unit of units) unit.type = control.value as UnitType;
       else if (control.dataset.trait !== undefined && Object.hasOwn(TRAITS, control.dataset.trait)) {
         const id = control.dataset.trait as TraitId;
@@ -525,7 +533,10 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   panel.querySelector('#reset')!.addEventListener('click', () => {
     if (!confirm('両軍の部隊の配置と個性、対戦設定を初期状態に戻しますか？')) return;
     plan = defaultPlan();
-    for (const side of SIDES) selected[side] = firstUnit(side);
+    for (const side of SIDES) {
+      selected[side] = firstUnit(side);
+      presetChoice[side] = plan.presetId;
+    }
     activeTab = 'player';
     renderMatchSettings();
     commit();

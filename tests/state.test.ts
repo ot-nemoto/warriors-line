@@ -231,6 +231,23 @@ describe('青と赤を同じように変える（#106）', () => {
     }
   });
 
+  it('形の崩れた青の編制は、赤と同じ検査で弾き、初期状態で読み込む', () => {
+    const unit = defaultPlan().army.units[0];
+    const { pos: _pos, ...noPos } = unit;
+    const broken = [{ units: [noPos] }, { units: [{ ...unit, type: 'foo' }] }, { units: [unit, unit] }];
+    for (const army of broken) {
+      stubStorage({ 'battle-formation:plan:v2': JSON.stringify({ ...defaultPlan(), army }) });
+      expect(loadPlan().army).toEqual(defaultPlan().army);
+    }
+    // 位置が有限の数でない（JSON の 1e400 は Infinity になる）
+    const plan = defaultPlan();
+    plan.army.units[0].pos.x = 12345;
+    const raw = JSON.stringify(plan).replace('12345', '1e400');
+    expect(raw).toContain('1e400');
+    stubStorage({ 'battle-formation:plan:v2': raw });
+    expect(loadPlan().army).toEqual(defaultPlan().army);
+  });
+
   it('知らないプリセットを選んでいたら、最初のプリセットにする', () => {
     const plan = { ...defaultPlan(), presetId: 'nothing', enemy: undefined };
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });

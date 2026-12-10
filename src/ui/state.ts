@@ -182,13 +182,14 @@ const UNIT_TYPES: readonly UnitType[] = ['spear', 'cavalry', 'archer'];
 
 /**
  * 保存した軍が、読み込める形か。
- * 1 部隊以上で、どの部隊にも ID（同じ軍の中で重ならない）・兵種・位置・経路がある
+ * 1 部隊以上で、どの部隊にも ID（同じ軍の中で重ならない）・兵種・位置（有限の数）・経路がある。
+ * 青と赤で同じ検査をする（docs/decisions/0009-free-armies.md）
  */
 function validArmy(army: unknown): army is ArmySetup {
   const units = (army as ArmySetup | undefined)?.units;
   return Array.isArray(units) && units.length > 0 && units.every((unit) =>
     typeof unit === 'object' && unit !== null && typeof unit.id === 'string' && UNIT_TYPES.includes(unit.type) &&
-    Array.isArray(unit.path) && typeof unit.pos?.x === 'number' && typeof unit.pos?.y === 'number') &&
+    Array.isArray(unit.path) && Number.isFinite(unit.pos?.x) && Number.isFinite(unit.pos?.y)) &&
     new Set(units.map((unit) => unit.id)).size === units.length;
 }
 
@@ -215,7 +216,8 @@ export function loadPlan(): PlayerPlan {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const plan = JSON.parse(raw) as PlayerPlan;
-      if (plan.army?.units?.length && plan.army.units.every((unit) => Array.isArray(unit.path))) return normalizePlan(plan);
+      // 青の編制も、赤と同じ検査をする。形が崩れていれば、旧版の保存データか初期状態にする
+      if (validArmy(plan?.army)) return normalizePlan(plan);
     }
   } catch {
     /* 旧版の保存データがあれば読み込む */
