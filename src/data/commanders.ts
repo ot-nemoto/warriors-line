@@ -98,14 +98,15 @@ function protectGoal(view: BattlefieldView): AimCandidate | undefined {
 }
 
 /**
- * 押し通す部隊が、向かってくる敵を止めに行っている間、競争の見積もりが逆になっても止めに行き続ける幅（マス）。
+ * 守りが「競争」の部隊が、向かってくる敵を止めに行っている間、競争の見積もりが逆になっても止めに行き続ける幅（マス）。
  * 部隊が動くたびに見積もりが少しずつ変わるので、ちょうど同じくらいのときに、止めに行くのと本陣へ向かうのを行ったり来たりしないため
  */
 const INTERCEPT_KEEP = 1;
 
 /**
- * 押し通す部隊の、狙い「自軍の本陣を守る」（本陣への競争の見積もり。#104）：
+ * 個性「守り」が「競争」の部隊の、狙い「自軍の本陣を守る」（本陣への競争の見積もり。#104）：
  * 自軍の本陣へ、味方の誰よりも先に着きそうな敵（走る敵）を、すれ違う前に止めに行く。
+ * はじめ（#105）は押し通す部隊すべての基本の動きにしたが、効果がわずかだったので、付け外しして比べられる個性の段階にした（ユーザーが選んだ案 C）。
  * - 見積もりは距離で比べる（進む速さはどの部隊も同じ）。
  *   - 味方の側：敵の本陣へ向かっている部隊（交戦中でなく、持ち場が「本陣の前」でなく、時機を待っていない。自分を含む）のうち、
  *     敵の本陣へのまっすぐの道が空いている部隊（道から索敵範囲以内に、先の敵がいない）の、敵の本陣までの一番短い距離。
@@ -118,18 +119,19 @@ const INTERCEPT_KEEP = 1;
  *     （進む途中で味方と出会うため。数えると、開戦時はどの味方の道もふさがれているので、全部隊が敵へ向かってしまう。#105 のレビュー対応で分かった）。
  *     持ち場が「本陣の前」の部隊は、本陣の前で待つので、どの敵の道の上にもいるように見えるが、止めきれないことが多い（#104 の調査）ので除く。
  *     味方の誰かが止めに行っている敵は、道の上に味方がいても、見積もりが INTERCEPT_KEEP まで逆になっても、走る敵とみなす
- * - 止めに行けるのは、押し通す部隊（持ち場が「本陣の前」でなく、時機を待っておらず、交戦中でない。自分を含む）だけ。
+ * - 止めに行けるのは、守りが「競争」の部隊（持ち場が「本陣の前」でなく、時機を待っておらず、交戦中でない。自分を含む）だけ。
+ *   戦い方が「避ける」部隊も、「競争」を付ければ止めに行く（個性として付けたときだけ動くので、避ける部隊の動きを勝手に変えないため）。
  *   走る敵を、自軍の本陣に近い順に、止めに行ける部隊へ 1 体ずつ割り当て、自分に割り当てられた敵を止めに行く（全員が戻ると攻める部隊がいなくなるため）。
  *   - すでに止めに行っている部隊は、その敵より自軍の本陣に近い（すれ違う前）間は、その敵の担当を続ける（担当が入れ替わって、行ったり来たりしないため。#105 のレビュー）
  *   - ほかの敵には、間に入れる（その敵より自軍の本陣に近い）部隊のうち、その敵に一番近い部隊を割り当てる。
  *     同じ距離なら id の順で先の部隊（どの部隊が計算しても、同じ割り当てになるように）。
  *     その部隊の、敵の本陣へのまっすぐの道の上の敵（道から索敵範囲以内で、先にいる敵）は割り当てない（進む途中で出会うので、反応「通り抜ける」に任せる）
  * 点数は基本の狙いと同じで、優先順が先頭なので、基本の狙い・援護・相性より先に選ぶ（本陣を取られると負けるため）。
- * 避ける部隊・持ち場が「本陣の前」の部隊・時機を待っている部隊・交戦中の部隊は選ばない（それぞれの個性の動きを変えないため）
+ * 守りが「競争」でない部隊・持ち場が「本陣の前」の部隊・時機を待っている部隊・交戦中の部隊は選ばない
  */
 function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
   const { self, ownGoal, enemyGoal, sightRadius } = view;
-  if (view.traits.post === 'base' || view.traits.stance === 'avoid' || self.engaged || waitForCue(view)) return undefined;
+  if (view.traits.protect !== 'race' || view.traits.post === 'base' || self.engaged || waitForCue(view)) return undefined;
   const current = view.currentIntent?.kind === 'attack' ? view.currentIntent.target : undefined;
   // 自分の今の様子は、view.self ではなく view の current* と traits で見る（武将を呼ぶ側が self に入れないこともあるため）
   const me: UnitView = { ...self, traits: view.traits, aim: view.currentAim, target: current };
@@ -137,7 +139,7 @@ function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
   const byId = (a: UnitView, b: UnitView) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const units = [me, ...view.allies.filter((ally) => !ally.engaged)].sort(byId);
   const marching = units.filter((unit) => unit.traits?.post !== 'base' && !stillWaiting(view, unit, unit.traits, unit.aim));
-  const interceptors = marching.filter((unit) => unit.traits?.stance !== 'avoid');
+  const interceptors = marching.filter((unit) => unit.traits?.protect === 'race');
   const onRoad = (unit: UnitView, enemy: UnitView) => nearRoute(enemy.pos, unit.pos, [enemyGoal], sightRadius);
   const ours = Math.min(...marching.filter((unit) => !view.enemies.some((enemy) => onRoad(unit, enemy))).map((unit) => dist(unit.pos, enemyGoal)));
   const chasers = (enemy: UnitView) => interceptors.filter((unit) => unit.aim === 'defend' && unit.target === enemy.id);
