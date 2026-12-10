@@ -79,7 +79,9 @@ jobs:
       - run: npm test
 
       # 画面に出す版（#116）。公開しないときは dev のまま。
-      # プレビューは、版を決められなければ止める（Release check と同じ）。
+      # プレビューは、版を決められなければ止める（Release check と同じ。ci も失敗になる）。
+      # プレビューの版は PR の今の本文から決めるが、このワークフローは本文の編集（edited）では走らない。
+      # 本文の「バージョン:」を書き換えたら、この実行を Re-run するとプレビューの版も新しくなる
       # master・develop は、決められなくても（API の一時的な失敗など）公開を止めない。master は最新のタグ、develop は dev を出す
       - id: version
         if: steps.target.outputs.branch != ''
@@ -98,8 +100,8 @@ jobs:
               ;;
             *)
               if ! version=$(npx tsx scripts/version.ts); then
-                # scripts/version.ts と同じく vX.Y.Z の形のタグだけを見る
-                version=$(git tag --list 'v*' --sort=-v:refname | grep -m 1 -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
+                # scripts/version.ts と同じく、このコミットの祖先にある vX.Y.Z の形のタグだけを見る
+                version=$(git tag --list 'v*' --merged HEAD --sort=-v:refname | grep -m 1 -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
                 echo "::warning::表示する版を決められなかったので、最新のタグ（${version:-dev}）を表示します"
                 version=${version:-dev}
               fi

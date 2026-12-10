@@ -13,7 +13,8 @@
  *   リリースの版。取り込んだ PR も版の指定もなければ止める。
  *   すでにタグの付いたコミット（REV）なら、その版を出す
  * - npx tsx scripts/version.ts [--pr N] [--rev REV]
- *   本番・master 宛ての PR のプレビューに表示する版（#116）。取り込んだ PR も版の指定もなければ、前のリリースの版
+ *   本番・master 宛ての PR のプレビューに表示する版（#116）。本番は、取り込んだ PR も版の指定もなければ前のリリースの版。
+ *   --pr（プレビュー）は --release と同じく、決められなければ止める（マージしてもタグを作れない PR に、版を出さない）
  * - npx tsx scripts/version.ts --dev [--rev REV]
  *   develop に表示する版（#116）。次に出す予定の版に -dev を付ける（v0.1.5-dev）。本番と見分けられるように、いつも付ける
  *
@@ -236,7 +237,8 @@ function main(argv: string[]): number {
     return 1;
   }
   try {
-    console.log(release ? show(releaseVersion(last, prs, releasePr)) : displayVersion(last, prs, releasePr, dev));
+    const strict = release || (pr !== undefined && !dev);
+    console.log(strict ? show(releaseVersion(last, prs, releasePr)) : displayVersion(last, prs, releasePr, dev));
   } catch (e) {
     if (e instanceof VersionError) {
       console.error(release ? `::error::${e.message}` : e.message);
