@@ -141,7 +141,8 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
         const id = `demo-${i === 0 ? 'left' : 'right'}-${trait}`;
         const options = traitLevels(trait).map((lv) =>
           `<option value="${lv}"${lv === levelOf(picks[i], trait) ? ' selected' : ''}>${esc(levelName(trait, lv))}</option>`).join('');
-        return `<label for="${id}">${esc(TRAITS[trait].name)}</label><select id="${id}" data-trait="${trait}">${options}</select>`;
+        // 見出しの「左」「右」は欄の読み上げ名に入らないので、aria-label に左右を入れる
+        return `<label for="${id}">${esc(TRAITS[trait].name)}</label><select id="${id}" data-trait="${trait}" aria-label="${board.side}の${esc(TRAITS[trait].name)}">${options}</select>`;
       }).join('');
     });
     rerun();
@@ -155,6 +156,11 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
     boards.forEach((board, i) => {
       // 見出しは左右だけにする（選んだ段階は、すぐ下の欄に出ている）。盤面の読み上げには、選んだ段階も入れる
       board.title.textContent = board.side;
+      // 選んだ段階の説明を、欄のツールチップに出す
+      for (const select of board.pick.querySelectorAll<HTMLSelectElement>('select')) {
+        const trait = select.dataset.trait as TraitId;
+        select.title = traitLevelInfo(trait, levelOf(picks[i], trait) as TraitLevel<TraitId>).description;
+      }
       board.summary = `${board.side}（${demo.choices.map((trait) => `${TRAITS[trait].name} ${levelName(trait, levelOf(picks[i], trait))}`).join('・')}）`;
       board.ctx = setupCanvas(board.canvas, view!);
       board.canvas.style.width = '';
@@ -178,7 +184,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       const ranges = picks.map((traits) => demo.range!(traits, { x: 0, y: 0 }));
       const label = (ranges[0] ?? ranges[1])?.label;
       if (label) parts.push(`<span class="rules-demo-range">緑の破線</span>＝${esc(label)}（${sizes((traits) => demo.range!(traits, { x: 0, y: 0 })?.radius)}）`);
-      if (picks.some((traits) => traits.protect === 'sighted')) parts.push('守りの「見えたらすぐ」は距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円を描かない');
+      if (demo.noRangeNote && ranges.some((range) => range === undefined)) parts.push(esc(demo.noRangeNote));
     }
     return parts.join('　');
   }

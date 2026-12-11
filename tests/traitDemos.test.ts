@@ -122,7 +122,16 @@ describe('個性の見本（#120）', () => {
     });
 
     it('早めでも、索敵 1 では敵がまだ見えていないので、索敵 5 より遅く出る', () => {
-      expect(sortie('r1', 'early').time).toBeGreaterThan(sortie('r5', 'early').time);
+      const { r, time } = sortie('r1', 'early');
+      expect(time).toBeGreaterThan(sortie('r5', 'early').time);
+      const enemyAt = (t: number) => r.frames.find((f) => f.time >= t - 1e-9)!.units.find((u) => u.id === CAVALRY)!;
+      // 1 つ前の判断のとき、敵はもう守る距離（5 マス）の中にいたが、索敵範囲（2.5 マス）の外で見えていなかった
+      const before = enemyAt(time - DEFAULT_CONFIG.commanderDecisionInterval);
+      expect(Math.hypot(before.x - 5, before.y)).toBeLessThanOrEqual(PROTECT_RANGE.early);
+      expect(Math.hypot(before.x - 5, before.y - 2)).toBeGreaterThan(DEFAULT_CONFIG.sightRange.r1);
+      // 出たときは、見えていた（持ち場 (5, 2) から索敵範囲の中）
+      const at = enemyAt(time);
+      expect(Math.hypot(at.x - 5, at.y - 2)).toBeLessThanOrEqual(DEFAULT_CONFIG.sightRange.r1 + 1e-9);
     });
 
     it('早めと見えたらすぐは、ふつうより本陣から遠いところで敵とぶつかる（索敵 5）', () => {

@@ -34,6 +34,8 @@ export interface TraitDemo {
   duration: number;
   /** 見る部隊の個性 traits での、個性の届く範囲（盤面に円で描く）。self は見る部隊の今の位置（全滅していれば undefined）。描かないときは undefined */
   range?: (traits: TraitSetup, self: Vec | undefined) => DemoRange | undefined;
+  /** range が円を描かない段階を選んだ盤面があるとき、凡例に出す説明 */
+  noRangeNote?: string;
 }
 
 /** 見本の盤面に描く、個性の届く範囲 */
@@ -73,6 +75,7 @@ const protectDemo: TraitDemo = {
     const radius = PROTECT_RANGE[traits.protect ?? TRAITS.protect.defaultLevel];
     return Number.isFinite(radius) ? { center: OWN_BASE, radius, label: '迎え撃ちに出る距離（自軍の本陣から）' } : undefined;
   },
+  noRangeNote: '守りの「見えたらすぐ」は距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円を描かない',
 };
 
 /**
