@@ -1239,7 +1239,11 @@ describe('上下を反転した対戦の対称性', () => {
     assignments.map(([name, assign]) => [`${preset}・${name}`, preset, assign] as const));
   it.each(cases)('%s のミラー対戦は、両軍が丸めまで含めて上下対称に動き、引き分けになる', (_, preset, assign) => {
     const army = getPreset(preset).army;
-    const enemy = assign ? { units: army.units.map((u) => ({ ...u, traits: assign(u.id).traits, operation: assign(u.id).operation })) } : army;
+    const withPlan = (u: (typeof army.units)[number]) => {
+      const { traits, operation } = assign!(u.id);
+      return { ...u, traits, operation };
+    };
+    const enemy = assign ? { units: army.units.map(withPlan) } : army;
     const { sim, mismatch } = runMirrored(enemy);
     expect(mismatch).toBeUndefined();
     expect(sim.result!.winner).toBe('draw');

@@ -39,7 +39,10 @@ const PLANS: Plan[] = [
 /** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */
 function army(plan: Plan, side: 'player' | 'enemy'): ArmySetup {
   const base = getPreset('standard').army;
-  const units = base.units.map((u) => ({ ...u, traits: plan.assign(u).traits, operation: plan.assign(u).operation }));
+  const units = base.units.map((u) => {
+    const { traits, operation } = plan.assign(u);
+    return { ...u, traits, operation };
+  });
   return side === 'enemy' ? { units } : mirrorArmy({ units });
 }
 
