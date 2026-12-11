@@ -1,8 +1,9 @@
 import { makeConfig, type GameConfig } from '../core/config';
 import { runBattle, type BattleEvent } from '../core/simulation';
 import { TRAITS, traitLevels, type TraitId, type TraitLevel, type TraitSetup } from '../core/traits';
+import type { Operation } from '../core/operations';
 import type { BattleSetup, Side, UnitSetup, UnitType, Vec } from '../core/types';
-import { SUPPORT_REACH } from './aims';
+import { PROTECT_RANGE, SUPPORT_REACH } from './aims';
 import { COMMANDERS, GENERAL_ID } from './commanders';
 
 /**
@@ -27,7 +28,7 @@ export interface TraitDemo<T extends TraitId = TraitId> {
   setup: (traits: TraitSetup) => BattleSetup;
   /** 場面を動かす長さ（秒）。本陣への到着や全滅で先に終わることがある */
   duration: number;
-  /** 段階 level の届く範囲（盤面に円で描く）。self は見る部隊の今の位置。描かない個性は持たない */
+  /** 段階 level の届く範囲（左右の盤面に、それぞれの段階の円で描く）。self は見る部隊の今の位置。描かない個性・段階は undefined */
   range?: (level: TraitLevel<T>, self: Vec) => DemoRange | undefined;
 }
 
@@ -40,9 +41,9 @@ export interface DemoRange {
 }
 
 const P = (x: number, y: number): Vec => ({ x, y });
-/** 見る部隊（武将を付け、個性を持たせる） */
-const subject = (id: string, type: UnitType, pos: Vec, traits: TraitSetup): UnitSetup => ({
-  id, type, pos, path: [], reaction: 'advance', commanderId: GENERAL_ID, traits,
+/** 見る部隊（武将を付け、個性を持たせる）。作戦を付けるときは operation（左右で同じにする） */
+const subject = (id: string, type: UnitType, pos: Vec, traits: TraitSetup, operation?: Operation): UnitSetup => ({
+  id, type, pos, path: [], reaction: 'advance', commanderId: GENERAL_ID, traits, ...(operation ? { operation } : {}),
 });
 /** その場にとどまる部隊（武将なし）。接敵すれば向き直って戦う */
 const stay = (id: string, type: UnitType, pos: Vec): UnitSetup => ({ id, type, pos, path: [], reaction: 'hold' });
@@ -73,14 +74,32 @@ const supportDemo: TraitDemo<'support'> = {
     enemy: { units: [stay('archer', 'archer', P(7.5, 5.4))] },
   }),
   duration: 15,
-  range: (level, self) => ({ center: self, radius: SUPPORT_REACH[level], label: '助けに行く味方までの距離' }),
+  range: (level, self) => (SUPPORT_REACH[level] > 0 ? { center: self, radius: SUPPORT_REACH[level], label: '助けに行く味方までの距離' } : undefined),
 };
 
-/**
- * 個性の見本の一覧（画面に出す順）。
- * 守りの見本は、守りを作戦「守勢」の迎え撃ちのタイミングにした（#126）ので外し、#127 で作り直す
- */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([matchupDemo, supportDemo]);
+/** 守りの見本で、敵が向かう自軍の本陣 */
+const OWN_BASE = P(5, 0);
+
+const protectDemo: TraitDemo<'protect'> = {
+  trait: 'protect',
+  initialLevel: 'early',
+  scene: '槍隊（見る部隊）は作戦「守勢」で、自軍の本陣から 2 マスの持ち場で待つ。敵の騎馬隊が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。開戦から敵が見えるよう、左右とも索敵を 5 にしている。',
+  point: '守りの段階は、守勢の部隊が迎え撃ちに出るタイミング。敵が自軍の本陣から緑の円の中に入ると、持ち場を出て迎え撃ちに行く。引きつけるは 2 マス、ふつうは 3 マス、早めは 5 マスまで敵が近づいたときに出て、見えたらすぐは開戦と同時に出る。早く出るほど、本陣から遠いところで敵を止める。この場面では、どの段階でも敵を止める。',
+  subject: 'me',
+  requires: { sight: 'r5' },
+  setup: (traits) => ({
+    player: { units: [subject('me', 'spear', P(5, 2), traits, 'defense')] },
+    enemy: { units: [march('cavalry', 'cavalry', P(9.5, 8), [OWN_BASE])] },
+  }),
+  duration: 20,
+  // 見えたらすぐは距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円は描かない
+  range: (level) => (Number.isFinite(PROTECT_RANGE[level])
+    ? { center: OWN_BASE, radius: PROTECT_RANGE[level], label: '迎え撃ちに出る距離（自軍の本陣から）' }
+    : undefined),
+};
+
+/** 個性の見本の一覧（画面に出す順） */
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([matchupDemo, supportDemo, protectDemo]);
 
 /** 見本の個性で、比べる段階（既定の段階を除く。定義の順） */
 export function demoLevels<T extends TraitId>(demo: TraitDemo<T>): TraitLevel<T>[] {
