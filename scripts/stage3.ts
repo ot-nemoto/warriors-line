@@ -1,11 +1,10 @@
 /**
  * 段階3：個性の組み合わせで勝敗が変わるかを調べる。
- * 配置と兵種はすべて標準型にそろえ、各部隊に付ける個性（戦い方・待ち・持ち場）だけを変える。
+ * 配置と兵種はすべて標準型にそろえ、各部隊に付ける個性（戦い方・待ち）と作戦（攻勢・守勢）だけを変える。
  * 1. 個性の割り当てごとに、敵プリセット（プリセットの個性で動く）と戦わせる
  * 2. 個性の割り当てどうしを総当たりで戦わせる（両軍とも標準型の配置）
  */
 import { makeConfig, runBattle, type ArmySetup, type BattleSetup, type UnitSetup } from '../src/core';
-import type { TraitSetup } from '../src/core/traits';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 
@@ -18,13 +17,14 @@ const FRONT_CAVALRY = new Set(['c1', 'c2']);
 
 interface Plan {
   name: string;
-  assign: (unit: UnitSetup) => TraitSetup;
+  assign: (unit: UnitSetup) => Pick<UnitSetup, 'traits' | 'operation'>;
 }
 
-const PUSH: TraitSetup = {};
-const WAIT: TraitSetup = { waiting: 'cue' };
-const AVOID: TraitSetup = { stance: 'avoid' };
-const POST: TraitSetup = { post: 'base' };
+const PUSH: Pick<UnitSetup, 'traits'> = { traits: {} };
+const WAIT: Pick<UnitSetup, 'traits'> = { traits: { waiting: 'cue' } };
+const AVOID: Pick<UnitSetup, 'traits'> = { traits: { stance: 'avoid' } };
+/** 作戦「守勢」（前の版の、持ち場が「本陣の前」） */
+const POST: Pick<UnitSetup, 'operation'> = { operation: 'defense' };
 
 const PLANS: Plan[] = [
   { name: '全員押し通す', assign: () => PUSH },
@@ -39,7 +39,10 @@ const PLANS: Plan[] = [
 /** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */
 function army(plan: Plan, side: 'player' | 'enemy'): ArmySetup {
   const base = getPreset('standard').army;
-  const units = base.units.map((u) => ({ ...u, traits: plan.assign(u) }));
+  const units = base.units.map((u) => {
+    const { traits, operation } = plan.assign(u);
+    return { ...u, traits, operation };
+  });
   return side === 'enemy' ? { units } : mirrorArmy({ units });
 }
 

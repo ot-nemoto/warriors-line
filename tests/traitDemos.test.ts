@@ -93,22 +93,4 @@ describe('個性の見本（#120）', () => {
     });
   });
 
-  describe('守り', () => {
-    const RUNNER = battleUnitId('enemy', 'cavalry');
-    it.each(['none', 'p1'])('守り %s: 止めに戻らず、敵に自軍の本陣へ着かれる', (level) => {
-      const r = run('protect', level);
-      expect(aims(r.events)).not.toContain('defend');
-      expect([r.winner, r.reason]).toEqual(['enemy', 'goal']);
-    });
-    it('守り 2: 止めに戻り始めるが、間に合わない', () => {
-      const r = run('protect', 'p2');
-      expect(aims(r.events)).toContain('defend');
-      expect([r.winner, r.reason]).toEqual(['enemy', 'goal']);
-    });
-    it.each(['p3', 'intercept'])('守り %s: 開戦から止めに戻り、敵を止める', (level) => {
-      const r = run('protect', level);
-      expect(aims(r.events)[0]).toBe('defend');
-      expect(destroyed(r.events, RUNNER)).toBe(true);
-    });
-  });
 });

@@ -2,7 +2,7 @@ import { makeConfig, type GameConfig } from '../core/config';
 import { runBattle, type BattleEvent } from '../core/simulation';
 import { TRAITS, traitLevels, type TraitId, type TraitLevel, type TraitSetup } from '../core/traits';
 import type { BattleSetup, Side, UnitSetup, UnitType, Vec } from '../core/types';
-import { PROTECT_RANGE, SUPPORT_REACH } from './aims';
+import { SUPPORT_REACH } from './aims';
 import { COMMANDERS, GENERAL_ID } from './commanders';
 
 /**
@@ -76,24 +76,11 @@ const supportDemo: TraitDemo<'support'> = {
   range: (level, self) => ({ center: self, radius: SUPPORT_REACH[level], label: '助けに行く味方までの距離' }),
 };
 
-const protectDemo: TraitDemo<'protect'> = {
-  trait: 'protect',
-  initialLevel: 'p3',
-  scene: '槍隊（見る部隊）は自軍の本陣のすぐ前。敵の騎馬隊が、右から自軍の本陣へ向かってくる（ほかの敵には向かわない）。',
-  point: '守りがないと、敵の本陣へ向かい、敵の騎馬隊に自軍の本陣へ着かれる。守りがあると、守る範囲に入った敵を止めに戻る。段階が上がるほど守る範囲が広く、早く戻れる。この場面では、1 は戻らず、2 は戻り始めるが間に合わず、3 と迎撃は止められる。',
-  subject: 'me',
-  // 右から来る敵が開戦から見えるように、索敵範囲を広げる（既定の 4 マスでは、4.6 マス先の敵が見えない。#125）
-  requires: { sight: 'r3' },
-  setup: (traits) => ({
-    player: { units: [subject('me', 'spear', P(5, 1), traits)] },
-    enemy: { units: [march('cavalry', 'cavalry', P(9.5, 2), [P(5, 0)])] },
-  }),
-  duration: 15,
-  range: (level) => ({ center: P(5, 0), radius: PROTECT_RANGE[level], label: '守る範囲（自軍の本陣から）' }),
-};
-
-/** 個性の見本の一覧（画面に出す順） */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([matchupDemo, supportDemo, protectDemo]);
+/**
+ * 個性の見本の一覧（画面に出す順）。
+ * 守りの見本は、守りを作戦「守勢」の迎え撃ちのタイミングにした（#126）ので外し、#127 で作り直す
+ */
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([matchupDemo, supportDemo]);
 
 /** 見本の個性で、比べる段階（既定の段階を除く。定義の順） */
 export function demoLevels<T extends TraitId>(demo: TraitDemo<T>): TraitLevel<T>[] {
