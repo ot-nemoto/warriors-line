@@ -241,7 +241,7 @@ function rushGoal(view: BattlefieldView): AimCandidate['order'] {
   return direct;
 }
 
-/** 個性「待ち」の部隊が動き出す、敵との中心間の距離 */
+/** 個性「待ち」の部隊が動き出す、敵との中心間の距離（武将に見えている敵だけを数えるので、索敵範囲がこれより狭ければ、索敵範囲に入ったとき） */
 const WAIT_ALERT_DISTANCE = 3;
 /** 個性「待ち」の部隊が、きっかけがなくても動き出す開戦からの秒数（待つ部隊どうしでも戦いが始まるように） */
 export const WAIT_PATIENCE = 30;

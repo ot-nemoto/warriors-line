@@ -400,7 +400,10 @@ describe('武将', () => {
 
     it('曲がり角を過ぎたら、ほかに道がないので、索敵範囲が広くても待たずに本陣へ向かう', () => {
       const pastTurn: UnitView = { ...self, pos: { x: 0.5, y: 8.6 } };
-      expect(decide('r5', [enemyAt('E:b', 1.8, 9.6)], pastTurn)).toEqual(decide('r1', [enemyAt('E:b', 1.8, 9.6)], pastTurn));
+      // どちらの敵も見えている。曲がり角の手前なら、すぐ後ろの敵 (1.2, 7.8) で端への道が詰まりそうとみなして待つが、
+      // 曲がり角を過ぎたので、待たずに（hold を出さずに）端から本陣へ向かう
+      const enemies = [enemyAt('E:b', 1.8, 9.6), enemyAt('E:c', 1.2, 7.8)];
+      for (const sight of ['r1', 'r5'] as const) expect(decide(sight, enemies, pastTurn)).toEqual(left);
     });
 
     it('本陣の近くで突っ込むときは、索敵範囲が広くても待たない', () => {
