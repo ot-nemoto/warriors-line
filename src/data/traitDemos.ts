@@ -28,8 +28,8 @@ export interface TraitDemo<T extends TraitId = TraitId> {
   setup: (traits: TraitSetup) => BattleSetup;
   /** 場面を動かす長さ（秒）。本陣への到着や全滅で先に終わることがある */
   duration: number;
-  /** 段階 level の届く範囲（左右の盤面に、それぞれの段階の円で描く）。self は見る部隊の今の位置。描かない個性・段階は undefined */
-  range?: (level: TraitLevel<T>, self: Vec) => DemoRange | undefined;
+  /** 段階 level の届く範囲（左右の盤面に、それぞれの段階の円で描く）。self は見る部隊の今の位置（全滅していれば undefined）。描かない個性・段階は undefined */
+  range?: (level: TraitLevel<T>, self: Vec | undefined) => DemoRange | undefined;
 }
 
 /** 見本の盤面に描く、個性の届く範囲 */
@@ -74,7 +74,7 @@ const supportDemo: TraitDemo<'support'> = {
     enemy: { units: [stay('archer', 'archer', P(7.5, 5.4))] },
   }),
   duration: 15,
-  range: (level, self) => (SUPPORT_REACH[level] > 0 ? { center: self, radius: SUPPORT_REACH[level], label: '助けに行く味方までの距離' } : undefined),
+  range: (level, self) => (self && SUPPORT_REACH[level] > 0 ? { center: self, radius: SUPPORT_REACH[level], label: '助けに行く味方までの距離' } : undefined),
 };
 
 /** 守りの見本で、敵が向かう自軍の本陣 */
@@ -84,7 +84,7 @@ const protectDemo: TraitDemo<'protect'> = {
   trait: 'protect',
   initialLevel: 'early',
   scene: '槍隊（見る部隊）は作戦「守勢」で、自軍の本陣から 2 マスの持ち場で待つ。敵の騎馬隊が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。開戦から敵が見えるよう、左右とも索敵を 5 にしている。',
-  point: '守りの段階は、守勢の部隊が迎え撃ちに出るタイミング。敵が自軍の本陣から緑の円の中に入ると、持ち場を出て迎え撃ちに行く。引きつけるは 2 マス、ふつうは 3 マス、早めは 5 マスまで敵が近づいたときに出て、見えたらすぐは開戦と同時に出る。早く出るほど、本陣から遠いところで敵を止める。この場面では、どの段階でも敵を止める。',
+  point: '守りの段階は、守勢の部隊が迎え撃ちに出るタイミング。敵が自軍の本陣から緑の円の中に入ると、持ち場を出て迎え撃ちに行く。引きつけるは 2 マス、ふつうは 3 マス、早めは 5 マスまで敵が近づいたときに出て、見えたらすぐは開戦と同時に出る。早く出るほど、本陣から遠いところで敵を止める（引きつけるとふつうは、敵が持ち場のすぐ横を通るので、ぶつかる所は同じになり、出る時刻だけが違う）。この場面では、どの段階でも敵を止める。',
   subject: 'me',
   requires: { sight: 'r5' },
   setup: (traits) => ({

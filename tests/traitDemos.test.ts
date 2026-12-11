@@ -102,9 +102,14 @@ describe('個性の見本（#120）', () => {
       const r = run('protect', level);
       const order = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'defend');
       if (!order) throw new Error(`${level}: 迎え撃ちに出ない`);
-      const frame = r.frames.find((f) => f.time >= order.time - 1e-9)!;
-      const enemy = frame.units.find((u) => u.id === CAVALRY)!;
-      return { r, time: order.time, distance: Math.hypot(enemy.x - 5, enemy.y) };
+      const distanceAt = (time: number) => {
+        const frame = r.frames.find((f) => f.time >= time - 1e-9)!;
+        const enemy = frame.units.find((u) => u.id === CAVALRY)!;
+        return Math.hypot(enemy.x - 5, enemy.y);
+      };
+      // previous: 1 つ前の判断の時刻（武将は commanderDecisionInterval ごとに判断する）の敵の距離。開戦と同時に出たときは undefined
+      const before = order.time - DEFAULT_CONFIG.commanderDecisionInterval;
+      return { r, time: order.time, distance: distanceAt(order.time), previous: before >= 0 ? distanceAt(before) : undefined };
     };
 
     it('見る部隊は左右とも守勢で、索敵 5', () => {
@@ -117,11 +122,14 @@ describe('個性の見本（#120）', () => {
     });
 
     it.each(LEVELS)('守り %s: 持ち場で待ち、敵がその段階の距離に入ってから迎え撃ちに出て、敵を止める', (level) => {
-      const { r, distance } = sortie(level);
+      const { r, distance, previous } = sortie(level);
       const chosen = aims(r.events);
       // 出るまでに選ぶ狙いは「持ち場を守る」だけ（見えたらすぐは、開戦と同時に出るので待たない）
       expect(new Set(chosen.slice(0, chosen.indexOf('defend')))).toEqual(new Set(level === 'sighted' ? [] : ['post']));
       expect(distance).toBeLessThanOrEqual(PROTECT_RANGE[level] + 1e-9);
+      // 1 つ前の判断のときは、まだ段階の距離の外にいた（入ってから最初の判断で出る。見えたらすぐは開戦と同時に出る）
+      if (level === 'sighted') expect(previous).toBeUndefined();
+      else expect(previous!).toBeGreaterThan(PROTECT_RANGE[level]);
       expect(destroyed(r.events, CAVALRY)).toBe(true);
       expect(destroyed(r.events, ME)).toBe(false);
       expect(r.reason).toBe('annihilation');

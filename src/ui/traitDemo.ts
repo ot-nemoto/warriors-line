@@ -167,11 +167,11 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
     if (demo.range) {
       // 凡例には半径だけを出すので、位置はどこでもよい
       const [left, right] = levels.map((lv) => demo.range!(lv as never, { x: 0, y: 0 }));
+      if (demo.trait === 'protect' && levels.includes('sighted')) parts.push('「見えたらすぐ」は距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円を描かない');
       const label = (left ?? right)?.label;
       const size = (side: string, lv: string, r: typeof left) => `${side}（${esc(levelName(lv))}）${r ? `${r.radius} マス` : '円なし'}`;
       if (label) parts.push(`<span class="rules-demo-range">緑の破線</span>＝それぞれの段階の${esc(label)}（${size('左', levels[0], left)}、${size('右', levels[1], right)}）`);
     }
-    if (demo.trait === 'protect') parts.push('「見えたらすぐ」は距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円を描かない');
     return parts.join('　');
   }
 
@@ -183,11 +183,10 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       const f = frameAt(run);
       drawField(ctx!, view!, []);
       const self = f.units.find((u) => u.id === subject);
-      if (self) {
-        drawSightRange(ctx!, view!, self, sightRadius(view!.cfg));
-        const range = demo.range?.(levels[i] as never, self);
-        if (range) drawLevelRange(ctx!, view!, range.center, range.radius);
-      }
+      if (self) drawSightRange(ctx!, view!, self, sightRadius(view!.cfg));
+      // 守りの円は自軍の本陣が中心なので、見る部隊が全滅しても描く（見る部隊が中心の円は、range が undefined を返す）
+      const range = demo.range?.(levels[i] as never, self);
+      if (range) drawLevelRange(ctx!, view!, range.center, range.radius);
       drawTrail(ctx!, view!, run.frames, subject, f);
       for (const u of f.units) drawUnit(ctx!, view!, u, u.heading, u.side, u.type, u.strength, { selected: u.id === subject });
       const label = aimLabel(aimAt(run.events, subject, f.time));
