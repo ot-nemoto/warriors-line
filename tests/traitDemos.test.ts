@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, TRAITS, type TraitId } from '../src/core';
+import { DEFAULT_CONFIG, type TraitId, type TraitSetup } from '../src/core';
 import type { BattleEvent } from '../src/core/simulation';
 import { PROTECT_RANGE } from '../src/data/aims';
-import { aimAt, battleUnitId, demoConfig, demoLevels, demoTraits, runTraitDemo, TRAIT_DEMOS, type TraitDemo } from '../src/data/traitDemos';
+import { aimAt, battleUnitId, demoConfig, runTraitDemo, TRAIT_DEMOS, type TraitDemo } from '../src/data/traitDemos';
 
-const demoOf = (trait: TraitId) => TRAIT_DEMOS.find((d) => d.trait === trait)!;
-const run = (trait: TraitId, level: string) => runTraitDemo(demoOf(trait), level as never);
 const ME = battleUnitId('player', 'me');
 /** 部隊 unit が選んだ狙いの一覧（選んだ順） */
 const aims = (events: readonly BattleEvent[], unit = ME) =>
@@ -13,22 +11,25 @@ const aims = (events: readonly BattleEvent[], unit = ME) =>
 const destroyed = (events: readonly BattleEvent[], unit: string) => events.some((e) => e.kind === 'destroyed' && e.unit === unit);
 
 describe('個性の見本（#120）', () => {
-  it('個性ごとに 1 つずつあり、最初に比べる段階は既定でない段階', () => {
-    expect(new Set(TRAIT_DEMOS.map((d) => d.trait)).size).toBe(TRAIT_DEMOS.length);
-    for (const demo of TRAIT_DEMOS) expect(demoLevels(demo), demo.trait).toContain(demo.initialLevel);
+  it('見本の id は重ならず、最初の個性は選べる個性だけを持つ', () => {
+    expect(new Set(TRAIT_DEMOS.map((d) => d.id)).size).toBe(TRAIT_DEMOS.length);
+    for (const demo of TRAIT_DEMOS) {
+      for (const traits of demo.initial) expect(Object.keys(traits).every((k) => demo.choices.includes(k as TraitId)), demo.id).toBe(true);
+    }
   });
 
-  it.each(TRAIT_DEMOS.map((d) => [d.trait, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る個性だけ', (_, demo: TraitDemo) => {
-    const none = demo.setup({ ...demo.requires, [demo.trait]: TRAITS[demo.trait].defaultLevel });
-    for (const level of demoLevels(demo)) {
-      const other = demo.setup({ ...demo.requires, [demo.trait]: level });
-      const commanded = [...other.player.units, ...other.enemy.units].filter((u) => u.commanderId !== undefined);
-      expect(commanded.map((u) => u.id)).toEqual([demo.subject]);
-      // 見る部隊の個性を外すと、左右の配置はまったく同じ
-      const strip = (setup: typeof none) => JSON.stringify(setup, (key, value) => (key === 'traits' ? undefined : value));
-      expect(strip(other)).toBe(strip(none));
-      expect(other.player.units.find((u) => u.id === demo.subject)!.traits).toEqual({ ...demo.requires, [demo.trait]: level });
-    }
+  it('相性・援護の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect']);
+  });
+
+  it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の個性だけ', (_, demo: TraitDemo) => {
+    const [left, right] = demo.initial.map((traits) => demo.setup(traits));
+    const commanded = [...right.player.units, ...right.enemy.units].filter((u) => u.commanderId !== undefined);
+    expect(commanded.map((u) => u.id)).toEqual([demo.subject]);
+    // 見る部隊の個性を外すと、左右の配置はまったく同じ
+    const strip = (setup: typeof left) => JSON.stringify(setup, (key, value) => (key === 'traits' ? undefined : value));
+    expect(strip(right)).toBe(strip(left));
+    expect(right.player.units.find((u) => u.id === demo.subject)!.traits).toEqual(demo.initial[1]);
   });
 
   it('見本の設定は配置の範囲だけを広げ、ゲームの配置の決まりは変えない', () => {
@@ -54,54 +55,26 @@ describe('個性の見本（#120）', () => {
 
   it('aimAt は、出来事が時刻の順に並んでいなくても、その時刻の狙いを返す（撃破の直後に狙いを変えたとき。#123 のレビュー）', () => {
     // 撃破はステップの終わりの時刻で、同じステップの指示より先に記録される
-    const r = run('matchup', 'm2');
-    const cavalry = battleUnitId('enemy', 'cavalry');
-    const index = r.events.findIndex((e) => e.kind === 'destroyed' && e.unit === cavalry);
-    const after = r.events.slice(index + 1).find((e) => e.kind === 'order' && e.unit === ME);
-    if (after?.kind !== 'order') throw new Error('撃破のあとに指示がない');
-    expect(after.time).toBeLessThan(r.events[index].time);
-    expect(after.aim).toBe('raid');
-    expect(aimAt(r.events, ME, after.time)).toBe('raid');
+    const events: BattleEvent[] = [
+      { time: 1, kind: 'order', unit: ME, aim: 'defend', intent: { kind: 'goal' }, reaction: 'advance' },
+      { time: 2.05, kind: 'destroyed', unit: 'E:cavalry' },
+      { time: 2, kind: 'order', unit: ME, aim: 'post', intent: { kind: 'goal' }, reaction: 'advance' },
+    ] as BattleEvent[];
+    expect(aimAt(events, ME, 2)).toBe('post');
   });
 
   // 見どころ（point）に書いた動きを確かめる。決まりを変えて見本の動きが変わったら、説明を直す
-  describe('相性', () => {
-    it('相性なし: 敵の本陣へ向かい、道をふさぐ弓隊に倒される', () => {
-      const r = run('matchup', 'none');
-      expect(aims(r.events)).not.toContain('matchup');
-      expect(destroyed(r.events, ME)).toBe(true);
-    });
-    it.each(['m1', 'm2', 'm3'])('相性 %s: 有利な騎馬隊を狙って倒す', (level) => {
-      const r = run('matchup', level);
-      expect(aims(r.events)[0]).toBe('matchup');
-      expect(destroyed(r.events, battleUnitId('enemy', 'cavalry'))).toBe(true);
-      expect(destroyed(r.events, ME)).toBe(false);
-    });
-  });
-
-  describe('援護', () => {
-    const ALLY = battleUnitId('player', 'ally');
-    it('援護なし: 味方を置いて敵の本陣へ向かい、味方は倒される', () => {
-      const r = run('support', 'none');
-      expect(aims(r.events)).not.toContain('support');
-      expect(destroyed(r.events, ALLY)).toBe(true);
-    });
-    it.each(['s1', 's2', 's3'])('援護 %s: 劣勢な味方の相手を倒し、味方を救う', (level) => {
-      const r = run('support', level);
-      expect(aims(r.events)[0]).toBe('support');
-      expect(destroyed(r.events, battleUnitId('enemy', 'archer'))).toBe(true);
-      expect(destroyed(r.events, ALLY)).toBe(false);
-    });
-  });
-
-  describe('守り（#127）', () => {
+  describe('守り（#127・#131）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'protect')!;
     const CAVALRY = battleUnitId('enemy', 'cavalry');
-    const LEVELS = ['near', 'normal', 'early', 'sighted'] as const;
-    /** 迎え撃ちに出た時刻と、そのときの敵の、自軍の本陣からの距離 */
-    const sortie = (level: string) => {
-      const r = run('protect', level);
+    const PROTECTS = ['near', 'normal', 'early', 'sighted'] as const;
+    const SIGHTS = ['r1', 'r2', 'r3', 'r4', 'r5'] as const;
+    const run = (sight: string, protect: string) => runTraitDemo(demo, { sight, protect } as TraitSetup);
+    /** 迎え撃ちに出た時刻と、そのときと 1 つ前の判断のときの、敵の自軍の本陣からの距離 */
+    const sortie = (sight: string, protect: string) => {
+      const r = run(sight, protect);
       const order = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'defend');
-      if (!order) throw new Error(`${level}: 迎え撃ちに出ない`);
+      if (!order) throw new Error(`${sight}・${protect}: 迎え撃ちに出ない`);
       const distanceAt = (time: number) => {
         const frame = r.frames.find((f) => f.time >= time - 1e-9)!;
         const enemy = frame.units.find((u) => u.id === CAVALRY)!;
@@ -112,38 +85,58 @@ describe('個性の見本（#120）', () => {
       return { r, time: order.time, distance: distanceAt(order.time), previous: before >= 0 ? distanceAt(before) : undefined };
     };
 
-    it('見る部隊は左右とも守勢で、索敵 5', () => {
-      const demo = demoOf('protect');
-      for (const level of LEVELS) {
-        const me = demo.setup(demoTraits(demo, level as never)).player.units[0];
-        expect(me.operation).toBe('defense');
-        expect(me.traits?.sight).toBe('r5');
-      }
+    it('見る部隊は左右とも守勢で、選べるのは索敵と守り。最初は左が索敵 2・ふつう、右が索敵 2・早め', () => {
+      expect(demo.choices).toEqual(['sight', 'protect']);
+      expect(demo.initial).toEqual([{ sight: 'r2', protect: 'normal' }, { sight: 'r2', protect: 'early' }]);
+      for (const traits of demo.initial) expect(demo.setup(traits).player.units[0].operation).toBe('defense');
     });
 
-    it.each(LEVELS)('守り %s: 持ち場で待ち、敵がその段階の距離に入ってから迎え撃ちに出て、敵を止める', (level) => {
-      const { r, distance, previous } = sortie(level);
-      const chosen = aims(r.events);
-      // 出るまでに選ぶ狙いは「持ち場を守る」だけ（見えたらすぐは、開戦と同時に出るので待たない）
-      expect(new Set(chosen.slice(0, chosen.indexOf('defend')))).toEqual(new Set(level === 'sighted' ? [] : ['post']));
-      expect(distance).toBeLessThanOrEqual(PROTECT_RANGE[level] + 1e-9);
-      // 1 つ前の判断のときは、まだ段階の距離の外にいた（入ってから最初の判断で出る。見えたらすぐは開戦と同時に出る）
-      if (level === 'sighted') expect(previous).toBeUndefined();
-      else expect(previous!).toBeGreaterThan(PROTECT_RANGE[level]);
-      expect(destroyed(r.events, CAVALRY)).toBe(true);
-      expect(destroyed(r.events, ME)).toBe(false);
-      expect(r.reason).toBe('annihilation');
+    it.each(SIGHTS.flatMap((sight) => PROTECTS.map((protect) => [sight, protect] as const)))(
+      '索敵 %s・守り %s: 持ち場で待ってから迎え撃ちに出て、敵を止める',
+      (sight, protect) => {
+        const { r, time } = sortie(sight, protect);
+        const chosen = aims(r.events);
+        // 出るまでに選ぶ狙いは「持ち場を守る」だけ（開戦と同時に出るときは待たない）
+        expect(new Set(chosen.slice(0, chosen.indexOf('defend')))).toEqual(new Set(time === 0 ? [] : ['post']));
+        expect(destroyed(r.events, CAVALRY)).toBe(true);
+        expect(destroyed(r.events, ME)).toBe(false);
+        expect(r.reason).toBe('annihilation');
+      },
+    );
+
+    it.each(['near', 'normal', 'early'] as const)('索敵 5・守り %s: 敵がその段階の距離に入ってから、最初の判断で出る', (protect) => {
+      const { distance, previous } = sortie('r5', protect);
+      expect(distance).toBeLessThanOrEqual(PROTECT_RANGE[protect] + 1e-9);
+      expect(previous!).toBeGreaterThan(PROTECT_RANGE[protect]);
     });
 
-    it('段階が早いほど先に出て、見えたらすぐは開戦と同時に出る', () => {
-      const times = LEVELS.map((level) => sortie(level).time);
+    it('索敵 5 では、段階が早いほど先に出て、見えたらすぐは開戦と同時に出る', () => {
+      const times = PROTECTS.map((protect) => sortie('r5', protect).time);
       for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThan(times[i - 1]);
       expect(times[3]).toBe(0);
     });
 
-    it('早めと見えたらすぐは、ふつうより本陣から遠いところで敵とぶつかる', () => {
-      const meet = (level: string) => {
-        const frame = run('protect', level).frames.find((f) => f.units.some((u) => u.engaged))!;
+    it('見えたらすぐは、索敵が狭いほど遅く出る（敵が索敵範囲に入って見えてから出る）', () => {
+      const times = SIGHTS.map((sight) => sortie(sight, 'sighted').time);
+      for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThan(times[i - 1]);
+    });
+
+    it('早めでも、索敵 1 では敵がまだ見えていないので、索敵 5 より遅く出る', () => {
+      const { r, time } = sortie('r1', 'early');
+      expect(time).toBeGreaterThan(sortie('r5', 'early').time);
+      const enemyAt = (t: number) => r.frames.find((f) => f.time >= t - 1e-9)!.units.find((u) => u.id === CAVALRY)!;
+      // 1 つ前の判断のとき、敵はもう守る距離（5 マス）の中にいたが、索敵範囲（2.5 マス）の外で見えていなかった
+      const before = enemyAt(time - DEFAULT_CONFIG.commanderDecisionInterval);
+      expect(Math.hypot(before.x - 5, before.y)).toBeLessThanOrEqual(PROTECT_RANGE.early);
+      expect(Math.hypot(before.x - 5, before.y - 2)).toBeGreaterThan(DEFAULT_CONFIG.sightRange.r1);
+      // 出たときは、見えていた（持ち場 (5, 2) から索敵範囲の中）
+      const at = enemyAt(time);
+      expect(Math.hypot(at.x - 5, at.y - 2)).toBeLessThanOrEqual(DEFAULT_CONFIG.sightRange.r1 + 1e-9);
+    });
+
+    it('早めと見えたらすぐは、ふつうより本陣から遠いところで敵とぶつかる（索敵 5）', () => {
+      const meet = (protect: string) => {
+        const frame = run('r5', protect).frames.find((f) => f.units.some((u) => u.engaged))!;
         const enemy = frame.units.find((u) => u.id === CAVALRY)!;
         return Math.hypot(enemy.x - 5, enemy.y);
       };
