@@ -14,7 +14,7 @@ import { drawField, drawInsightRange, drawUnit, setupCanvas, View } from './rend
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** コマ送りで進める・戻す長さ（戦闘の秒） */
 const STEP_SECONDS = 0.5;
-const REASON: Record<string, string> = { goal: '本陣に着いた', annihilation: '全滅', timeout: '見本の時間切れ' };
+const REASON: Record<string, string> = { goal: '本陣に着いた', annihilation: '全滅' };
 const WINNER: Record<string, string> = { player: '味方', enemy: '敵', draw: '引き分け' };
 
 type DemoRun = ReturnType<typeof runTraitDemo>;
@@ -154,7 +154,10 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       drawTrail(ctx!, view!, run.frames, subject, f);
       for (const u of f.units) drawUnit(ctx!, view!, u, u.heading, u.side, u.type, u.strength, { selected: u.id === subject });
       const label = aimLabel(aimAt(run.events, subject, f.time));
-      const over = t >= run.time ? `　／　${run.time.toFixed(1)} 秒で終了：${WINNER[run.winner]}の勝ち（${REASON[run.reason]}）` : '';
+      // 見本の時間切れは、ゲームの制限時間ではない（見本を見せる長さ）ので、勝敗を出さない
+      const over = t < run.time ? ''
+        : run.reason === 'timeout' ? `　／　${run.time.toFixed(1)} 秒：見本の終わり`
+        : `　／　${run.time.toFixed(1)} 秒で終了：${WINNER[run.winner]}の勝ち（${REASON[run.reason]}）`;
       // 交戦中の部隊は、狙いにかかわらず目の前の敵と戦う（狙いは交戦が終わったあとの行き先）ので、交戦中かを並べて出す
       const state = self?.engaged ? '交戦中　' : '';
       aim.textContent = self ? `${state}狙い：${label ?? '—'}${over}` : `見る部隊は全滅${over}`;

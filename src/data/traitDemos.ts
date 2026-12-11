@@ -119,12 +119,15 @@ export function battleUnitId(side: Side, id: string): string {
   return `${side === 'player' ? 'P' : 'E'}:${id}`;
 }
 
-/** 時刻 time に、部隊 unit が選んでいた狙い（指示を出していなければ undefined） */
+/**
+ * 時刻 time に、部隊 unit が選んでいた狙い（指示を出していなければ undefined）。
+ * 出来事は時刻の順に並ぶとは限らない（撃破はステップの終わりの時刻で、同じステップの指示より先に記録される）ので、途中で読むのをやめない。
+ * 指示は時刻の順に記録されるので、time までの最後の指示が、その時刻の狙い
+ */
 export function aimAt(events: readonly BattleEvent[], unit: string, time: number): string | undefined {
   let aim: string | undefined;
   for (const event of events) {
-    if (event.time > time) break;
-    if (event.kind === 'order' && event.unit === unit) aim = event.aim;
+    if (event.kind === 'order' && event.unit === unit && event.time <= time) aim = event.aim;
   }
   return aim;
 }

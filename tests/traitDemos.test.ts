@@ -51,6 +51,18 @@ describe('個性の見本（#120）', () => {
     expect(aimAt(events, 'P:none', 5)).toBeUndefined();
   });
 
+  it('aimAt は、出来事が時刻の順に並んでいなくても、その時刻の狙いを返す（撃破の直後に狙いを変えたとき。#123 のレビュー）', () => {
+    // 撃破はステップの終わりの時刻で、同じステップの指示より先に記録される
+    const r = run('matchup', 'm2');
+    const cavalry = battleUnitId('enemy', 'cavalry');
+    const index = r.events.findIndex((e) => e.kind === 'destroyed' && e.unit === cavalry);
+    const after = r.events.slice(index + 1).find((e) => e.kind === 'order' && e.unit === ME);
+    if (after?.kind !== 'order') throw new Error('撃破のあとに指示がない');
+    expect(after.time).toBeLessThan(r.events[index].time);
+    expect(after.aim).toBe('raid');
+    expect(aimAt(r.events, ME, after.time)).toBe('raid');
+  });
+
   // 見どころ（point）に書いた動きを確かめる。決まりを変えて見本の動きが変わったら、説明を直す
   describe('相性', () => {
     it('相性なし: 敵の本陣へ向かい、道をふさぐ弓隊に倒される', () => {
