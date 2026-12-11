@@ -9,7 +9,7 @@ import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type Tra
 import { aimLabel } from '../data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
-import { drawBattleAlert, drawBattleRipple, drawInsightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
+import { drawBattleAlert, drawBattleRipple, drawSightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
 import { showRules, traitLevelNote } from './rules';
 import {
   armiesFor, configFor, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, presetArmy,
@@ -25,10 +25,10 @@ const RULES_LINK = '<a class="game-rules-link" href="#/rules">仕様・動作の
 let plan: PlayerPlan = loadPlan();
 const fieldLines = loadFieldLines();
 const FIELD_LINE_LABELS: Record<keyof FieldLineVisibility, string> = {
-  sight: '索敵範囲',
+  reaction: '反応する距離',
   movement: '味方の進入制限',
   combat: '戦闘範囲・交戦中',
-  insight: '読みの範囲（選んだ部隊）',
+  sight: '索敵範囲（選んだ部隊）',
   ripple: '狼煙の波紋',
 };
 
@@ -55,13 +55,8 @@ function bindFieldLineControls(redraw: () => void): void {
 
 const REACTION_LABEL: Record<Reaction, string> = { advance: '進む', hold: '止まる', retreat: '引く', pass: '通り抜ける' };
 const unitLabel = (unit: UnitSetup, index: number) => `${index + 1} ${TYPE_NAME[unit.type]}`;
-/**
- * 部隊の読みの範囲（マス）。「読み」が効かない部隊（traitInEffect）や、読みが「なし」の部隊は 0
- */
-const insightRangeOf = (unit: UnitSetup, cfg: { insightRange: Readonly<Record<string, number>> }) => {
-  const traits = resolveTraits(unit.traits);
-  return traitInEffect(traits, 'insight') ? cfg.insightRange[traits.insight] : 0;
-};
+/** 部隊の索敵範囲（マス。個性「索敵」） */
+const sightRangeOf = (unit: UnitSetup, cfg: { sightRange: Readonly<Record<string, number>> }) => cfg.sightRange[resolveTraits(unit.traits).sight];
 /** 盤面の駒に付ける印（動き方の目立つ個性。traitMark） */
 const commanderMark = (unit: UnitSetup) => traitMark(resolveTraits(unit.traits));
 /** 開戦前の向き：敵陣の側 */
@@ -186,7 +181,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     drawField(ctx, view, ['player', 'enemy']);
     const side = activeTab;
     for (const s of SIDES) for (const u of armyOf(s).units) drawUnitRanges(ctx, view, u.pos, fieldLines);
-    if (fieldLines.insight) for (const u of selectedUnits(side)) drawInsightRange(ctx, view, u.pos, insightRangeOf(u, cfg));
+    if (fieldLines.sight) for (const u of selectedUnits(side)) drawSightRange(ctx, view, u.pos, sightRangeOf(u, cfg));
     for (const s of ['enemy', 'player'] as const) {
       for (const u of armyOf(s).units) {
         drawUnit(ctx, view, u.pos, startHeading(u, s), s, u.type, cfg.unitStrength, {
@@ -357,7 +352,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     stance: '持ち場が「前へ出る」部隊',
-    insight: '持ち場が「前へ出る」部隊',
     caution: '戦い方が「避ける」で、持ち場が「前へ出る」部隊',
   };
 
@@ -718,9 +712,9 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
     ...setup.player.units.map((unit) => [`P:${unit.id}`, commanderMark(unit)] as const),
     ...setup.enemy.units.map((unit) => [`E:${unit.id}`, commanderMark(unit)] as const),
   ]);
-  const insightRanges = new Map<string, number>([
-    ...setup.player.units.map((unit) => [`P:${unit.id}`, insightRangeOf(unit, cfg)] as const),
-    ...setup.enemy.units.map((unit) => [`E:${unit.id}`, insightRangeOf(unit, cfg)] as const),
+  const sightRanges = new Map<string, number>([
+    ...setup.player.units.map((unit) => [`P:${unit.id}`, sightRangeOf(unit, cfg)] as const),
+    ...setup.enemy.units.map((unit) => [`E:${unit.id}`, sightRangeOf(unit, cfg)] as const),
   ]);
   const view = new View(cfg);
   let result = replay.result;
@@ -797,9 +791,9 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
       for (const ripple of f.ripples) drawBattleRipple(ctx, view, ripple);
     }
     for (const u of f.units) drawUnitRanges(ctx, view, u, fieldLines, u.engaged);
-    if (fieldLines.insight) {
+    if (fieldLines.sight) {
       const inspected = f.units.find((u) => u.id === inspectedUnit);
-      if (inspected) drawInsightRange(ctx, view, inspected, insightRanges.get(inspected.id) ?? 0);
+      if (inspected) drawSightRange(ctx, view, inspected, sightRanges.get(inspected.id) ?? 0);
     }
     for (const u of f.units) {
       if (u.alerted && !u.engaged) drawBattleAlert(ctx, view, u);

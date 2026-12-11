@@ -4,7 +4,7 @@ import { aimLabel } from '../data/aims';
 import {
   aimAt, battleUnitId, demoConfig, demoLevels, runTraitDemo, TRAIT_DEMOS, type TraitDemo,
 } from '../data/traitDemos';
-import { drawField, drawInsightRange, drawUnit, setupCanvas, View } from './render';
+import { drawField, drawSightRange, drawUnit, setupCanvas, View } from './render';
 
 /**
  * 「戦闘の仕様」の画面の「個性の見本」（#120）。
@@ -149,7 +149,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       const self = f.units.find((u) => u.id === subject);
       if (i === 1 && demo.range && self) {
         const range = demo.range(level as never, self);
-        if (range) drawInsightRange(ctx!, view!, range.center, range.radius);
+        if (range) drawSightRange(ctx!, view!, range.center, range.radius);
       }
       drawTrail(ctx!, view!, run.frames, subject, f);
       for (const u of f.units) drawUnit(ctx!, view!, u, u.heading, u.side, u.type, u.strength, { selected: u.id === subject });

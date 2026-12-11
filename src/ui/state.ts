@@ -77,14 +77,17 @@ const STORAGE_KEY = 'battle-formation:plan:v2';
 const LEGACY_STORAGE_KEY = 'battle-formation:plan:v1';
 
 const FIELD_LINE_STORAGE_KEY = 'battle-formation:field-lines';
-export const FIELD_LINE_KEYS = ['sight', 'movement', 'combat', 'insight', 'ripple'] as const;
+export const FIELD_LINE_KEYS = ['reaction', 'movement', 'combat', 'sight', 'ripple'] as const;
 export type FieldLineVisibility = Record<(typeof FIELD_LINE_KEYS)[number], boolean>;
 
 export function loadFieldLines(): FieldLineVisibility {
-  const visibility: FieldLineVisibility = { sight: true, movement: true, combat: true, insight: true, ripple: true };
+  const visibility: FieldLineVisibility = { reaction: true, movement: true, combat: true, sight: true, ripple: true };
   try {
     // 前の版の矢印の表示設定（route・enemyRoute）は読まない
-    const saved = JSON.parse(localStorage.getItem(FIELD_LINE_STORAGE_KEY) ?? 'null') as Partial<FieldLineVisibility> | null;
+    const raw = JSON.parse(localStorage.getItem(FIELD_LINE_STORAGE_KEY) ?? 'null') as Record<string, unknown> | null;
+    // #125 より前の版では、sight が反応する距離（1.5 マス）の円、insight が読みの範囲（今の索敵範囲）だった。
+    // 今の版の保存値には reaction があるので、なければ前の版として読み替える
+    const saved = raw && !Object.hasOwn(raw, 'reaction') ? { ...raw, reaction: raw.sight, sight: raw.insight } : raw;
     for (const key of FIELD_LINE_KEYS) {
       const value = saved?.[key];
       if (typeof value === 'boolean') visibility[key] = value;
@@ -141,8 +144,13 @@ export function defaultPlan(): PlayerPlan {
  * 保存した個性から、今ある個性と段階の指定だけを残す。残らなければ undefined（すべて既定の段階）。
  * 今はない個性・段階や、個性のない前の版の保存データは、既定の段階にそろう。
  */
-export function normalizeTraits(saved: unknown): TraitSetup | undefined {
-  if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return undefined;
+export function normalizeTraits(raw: unknown): TraitSetup | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  // 前の版の個性「読み」（insight）は、個性「索敵」（sight）にした（#125）。段階（1〜5）はそのまま引き継ぎ、
+  // 「なし」など今はない段階は、下で既定の段階にそろう
+  const saved: object = Object.hasOwn(raw, 'insight') && !Object.hasOwn(raw, 'sight')
+    ? { ...raw, sight: (raw as Record<string, unknown>).insight }
+    : raw;
   const entries = TRAIT_IDS
     .filter((id) => Object.hasOwn(saved, id))
     .map((id) => [id, (saved as Record<string, unknown>)[id]] as const)

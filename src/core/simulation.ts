@@ -220,7 +220,7 @@ export class Simulation {
   }
 
   /**
-   * 部隊が、索敵で見つけた敵に反応して経路を離れているか。
+   * 部隊が、反応する距離で見つけた敵に反応して経路を離れているか。
    * 通り抜ける部隊は、道をふさぐ敵を見つけても経路を進み続けるので、離れていない
    */
   private chasing(u: UnitState): boolean {
@@ -375,13 +375,13 @@ export class Simulation {
       player: units.map((u) => this.unitView(u, 'player')),
       enemy: units.map((u) => this.unitView(u, 'enemy')),
     };
-    const context = { time: t, fieldSize: this.cfg.fieldSize, sightRadius: this.cfg.sightRadius };
+    const context = { time: t, fieldSize: this.cfg.fieldSize, reactionRadius: this.cfg.reactionRadius };
     const goals = {
       player: { player: this.toCommander(this.goals.player, 'player'), enemy: this.toCommander(this.goals.enemy, 'player') },
       enemy: { player: this.toCommander(this.goals.player, 'enemy'), enemy: this.toCommander(this.goals.enemy, 'enemy') },
     };
     const orders = units.map((u, i) => u.commander?.decide(
-      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, insightRange: this.cfg.insightRange[u.traits.insight] }),
+      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, sightRange: this.cfg.sightRange[u.traits.sight] }),
     ));
     units.forEach((u, i) => {
       const order = orders[i];
@@ -477,7 +477,7 @@ export class Simulation {
   }
 
   private updateReaction(u: UnitState, t: number, checkRipples = true): void {
-    const sight = this.cfg.sightRadius + EPS;
+    const sight = this.cfg.reactionRadius + EPS;
     const previous = u.target;
     // 通り抜ける部隊は、経路をふさぐ敵（と接触している敵）にだけ向かう。道から外れた敵は見失ったものとして経路へ戻る
     const passing = u.reaction === 'pass';
@@ -498,8 +498,8 @@ export class Simulation {
       }
     }
 
-    // 引く部隊は、索敵で見つけた敵が索敵範囲の外へ出ても、索敵範囲の中にほかの敵がおらず、まだ下がれるなら、
-    // 索敵範囲＋余裕の距離までは引き続ける（境目で見つける・見失うを繰り返し、そのたびに反転しないため。#77）
+    // 引く部隊は、反応する距離で見つけた敵が距離の外へ出ても、距離の中にほかの敵がおらず、まだ下がれるなら、
+    // 反応する距離＋余裕の距離までは引き続ける（境目で見つける・見失うを繰り返し、そのたびに反転しないため。#77）
     if (!target && previous && this.keepsRetreating(u, previous, sight)) target = previous;
 
     let fromRipple = false;
@@ -559,7 +559,7 @@ export class Simulation {
     return dist(enemy.pos, add(u.pos, scale(toward, along))) <= this.cfg.unitDiameter + EPS;
   }
 
-  /** 引く部隊が、索敵範囲の外へ出た敵 target から、まだ引き続けるか */
+  /** 引く部隊が、反応する距離の外へ出た敵 target から、まだ引き続けるか */
   private keepsRetreating(u: UnitState, target: UnitState, sight: number): boolean {
     if (u.reaction !== 'retreat' || u.targetFromRipple || !target.alive) return false;
     if (dist(u.pos, target.pos) > sight + this.cfg.retreatReleaseMargin[u.traits.caution]) return false;

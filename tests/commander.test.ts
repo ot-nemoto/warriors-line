@@ -55,7 +55,7 @@ describe('武将', () => {
       id: 'P:a', side: 'player', type: 'spear', pos: { x: 2, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const view = battlefieldViewFor(self, [self], {
-      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(undefined), insightRange: 0, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+      time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits(undefined), sightRange: 20, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     });
     expect(general.decide(view)).toEqual({ aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'pass' });
   });
@@ -129,7 +129,7 @@ describe('武将', () => {
       id: 'P:w', side: 'player', type: 'archer', pos: { x: 5, y: 1 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const enemy: UnitView = { ...self, id: 'E:e', side: 'enemy', pos: { x: 5, y: 9 } };
-    const context = { time: 10, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(WAIT), insightRange: 0, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } } };
+    const context = { time: 10, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits(WAIT), sightRange: 20, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } } };
     // 接敵した味方は撃破され、敵も 3 マスより遠い
     expect(general.decide(battlefieldViewFor(self, [self, enemy], context))?.aim).toBe('wait');
     // 待っている間（今の狙いが「時機を待つ」）は待ち続ける
@@ -186,7 +186,8 @@ describe('武将', () => {
 
   it('避ける部隊は敵の少ない側の端を進み、敵を避けて敵の本陣に到達する', () => {
     const setup: BattleSetup = {
-      player: soloArmy([{ id: 'r', type: 'cavalry', pos: { x: 3, y: 2 }, commanderId: G, traits: AVOID }]),
+      // 開戦から敵が見えるように、索敵範囲を一番広くする
+      player: soloArmy([{ id: 'r', type: 'cavalry', pos: { x: 3, y: 2 }, commanderId: G, traits: { ...AVOID, sight: 'r5' } }]),
       // 左寄りに敵を並べる（避ける部隊は左の端のほうが近い）
       enemy: soloArmy([0.8, 2, 3.2].map((x, i) => ({ id: `e${i}`, type: 'spear' as const, pos: { x, y: 7 + (i % 2) }, reaction: 'hold' as const }))),
     };
@@ -195,7 +196,7 @@ describe('武将', () => {
     expect(r.events.some((ev) => ev.kind === 'contact')).toBe(false);
     const orders = r.events.filter((ev) => ev.kind === 'order');
     expect(orders.every((ev) => ev.kind === 'order' && ev.intent.kind === 'move' && ev.intent.point.x === 9.5)).toBe(true);
-    // 敵の索敵範囲（1.5 マス）に入らずに進む
+    // 敵の反応する距離（1.5 マス）に入らずに進む
     for (const frame of r.frames) {
       const runner = frame.units.find((u) => u.id === 'P:r')!;
       for (const enemy of frame.units.filter((u) => u.side === 'enemy')) expect(dist(runner, enemy)).toBeGreaterThan(1.5);
@@ -205,7 +206,8 @@ describe('武将', () => {
   it('避ける部隊は曲がり角を過ぎたら、追い越した敵につられて端を変えない', () => {
     // 敵の槍 3 部隊が、避ける部隊の背後で右の端へ寄っていく
     const setup: BattleSetup = {
-      player: soloArmy([{ id: 'r', type: 'cavalry', pos: { x: 5, y: 2 }, commanderId: G, traits: AVOID }]),
+      // 開戦から敵が見えるように、索敵範囲を一番広くする
+      player: soloArmy([{ id: 'r', type: 'cavalry', pos: { x: 5, y: 2 }, commanderId: G, traits: { ...AVOID, sight: 'r5' } }]),
       enemy: soloArmy([0, 1, 2].map((i) => ({
         id: `e${i}`, type: 'spear' as const, pos: { x: 1 + i, y: 7 + (i % 2) * 0.9 },
         path: [{ x: 1 + i, y: 3 }, { x: 8.5 - i * 0.6, y: 3 }], reaction: 'hold' as const,
@@ -224,7 +226,7 @@ describe('武将', () => {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 3, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
     const view = battlefieldViewFor(self, [self], {
-      time: 0, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits(AVOID), insightRange: 0, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+      time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits(AVOID), sightRange: 20, goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     });
     expect(general.decide(view)).toEqual({
       aim: 'raid', intent: { kind: 'move', point: { x: 0.5, y: 8.5 } }, path: [{ x: 0.5, y: 8.5 }, { x: 5, y: 10 }], reaction: 'retreat',
@@ -235,9 +237,10 @@ describe('武将', () => {
     const self: UnitView = {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 2, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
     };
-    const enemy: UnitView = { ...self, id: 'E:e', side: 'enemy', pos: { x: 1, y: 6 } };
+    // 左の端に近い敵（左の端の敵の数に数えるが、左の端への道はふさがない）
+    const enemy: UnitView = { ...self, id: 'E:e', side: 'enemy', pos: { x: 3, y: 6 } };
     const view = (currentAim: string) => battlefieldViewFor(self, [self, enemy], {
-      time: 31, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...AVOID, ...WAIT }), insightRange: 0,
+      time: 31, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...AVOID, ...WAIT }), sightRange: 20,
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'hold' }, currentAim,
     });
     expect(general.decide(view('wait'))?.intent).toEqual({ kind: 'move', point: { x: 9.5, y: 8.5 } });
@@ -245,16 +248,16 @@ describe('武将', () => {
     expect(general.decide(view('raid'))?.intent).toEqual({ kind: 'move', point: { x: 0.5, y: 8.5 } });
   });
 
-  describe('押し通す部隊の個性「読み」', () => {
+  describe('押し通す部隊の個性「索敵」', () => {
     // (5, 2) から敵の本陣 (5, 10) へまっすぐ進む、押し通す部隊
     const self: UnitView = {
       id: 'P:a', side: 'player', type: 'spear', pos: { x: 5, y: 2 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
     };
-    const ranges = makeConfig().insightRange;
+    const ranges = makeConfig().sightRange;
     const enemyAt = (id: string, x: number, y: number): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y } });
-    const decide = (insight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self, current?: { intent: OrderIntent; aim: string }) =>
+    const decide = (sight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self, current?: { intent: OrderIntent; aim: string }) =>
       general.decide(battlefieldViewFor(me, [me, ...enemies], {
-        time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ insight }), insightRange: ranges[insight],
+        time: 5, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ sight }), sightRange: ranges[sight],
         goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: current?.intent, currentAim: current?.aim,
       }));
     const direct = { aim: 'raid', intent: { kind: 'goal' }, path: [{ x: 5, y: 10 }], reaction: 'pass' };
@@ -262,8 +265,7 @@ describe('武将', () => {
     // 道の右寄りに、4.66 マス先の敵（範囲 4 の「2」には見えず、範囲 5.5 の「3」には見える）
     const blocker = enemyAt('E:b', 6.2, 6.5);
 
-    it('読みの範囲の中に道をふさぐ敵がいれば、横にずらした経由点から本陣へ向かう。範囲の外なら、まっすぐ向かう', () => {
-      expect(decide('none', [blocker])).toEqual(direct);
+    it('索敵範囲の中に道をふさぐ敵がいれば、横にずらした経由点から本陣へ向かう。範囲の外なら、まっすぐ向かう', () => {
       expect(decide('r2', [blocker])).toEqual(direct);
       expect(decide('r3', [blocker])).toEqual(via(4.5, 6.5));
       expect(decide('r5', [blocker])).toEqual(via(4.5, 6.5));
@@ -303,19 +305,19 @@ describe('武将', () => {
     });
   });
 
-  describe('避ける部隊の個性「読み」', () => {
+  describe('避ける部隊の個性「索敵」', () => {
     // 左の端（x = 0.5）を進む、避ける部隊
     const self: UnitView = {
       id: 'P:r', side: 'player', type: 'cavalry', pos: { x: 0.5, y: 4 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
     };
-    const ranges = makeConfig().insightRange;
+    const ranges = makeConfig().sightRange;
     const enemyAt = (id: string, x: number, y: number): UnitView => ({ ...self, id, side: 'enemy', pos: { x, y } });
     const decide = (
-      insight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self,
+      sight: keyof typeof ranges, enemies: UnitView[], me: UnitView = self,
       currentIntent: OrderIntent = { kind: 'move', point: { x: 0.5, y: 8.5 } },
       caution: 'low' | 'normal' | 'high' = 'normal',
     ) => general.decide(battlefieldViewFor(me, [me, ...enemies], {
-      time: 5, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...AVOID, insight, caution }), insightRange: ranges[insight],
+      time: 5, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...AVOID, sight, caution }), sightRange: ranges[sight],
       // 端を進んでいる部隊の、今の狙いは「敵の本陣を目指す」
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent, currentAim: 'raid',
     }));
@@ -328,18 +330,13 @@ describe('武将', () => {
     });
     const hold = { aim: 'raid', intent: { kind: 'hold' }, path: [], reaction: 'retreat' };
 
-    it('段階が上がるほど、読みの範囲が広い（なしは読まない）', () => {
-      const levels = traitLevels('insight');
-      expect(levels[0]).toBe('none');
-      expect(ranges.none).toBe(0);
+    it('段階が上がるほど、索敵範囲が広い。どの段階でも、反応する距離より広い', () => {
+      const levels = traitLevels('sight');
+      expect(ranges[levels[0]]).toBeGreaterThan(makeConfig().reactionRadius);
       for (let i = 1; i < levels.length; i++) expect(ranges[levels[i]]).toBeGreaterThan(ranges[levels[i - 1]]);
     });
 
-    it('「なし」は、通り道の先に敵がいても、決まりどおり通り道を進む', () => {
-      expect(decide('none', [enemyAt('E:b', 0.5, 6)])).toEqual(left);
-    });
-
-    it('読みの範囲の外の敵では道を変えず、範囲の中に入ると、詰まりそうな道を避けて反対の端へ移る', () => {
+    it('索敵範囲の外の敵では道を変えず、範囲の中に入ると、詰まりそうな道を避けて反対の端へ移る', () => {
       // 3 マス先の敵：範囲 2.5 の「1」には見えず、範囲 4 の「2」には見える
       expect(decide('r1', [enemyAt('E:b', 0.5, 7)])).toEqual(left);
       expect(decide('r2', [enemyAt('E:b', 0.5, 7)])).toEqual(crossAt(4));
@@ -364,7 +361,7 @@ describe('武将', () => {
       const enemies = [enemyAt('E:b', 0.5, 6.5), enemyAt('E:c', 5, 6.5)];
       const midway: UnitView = { ...self, pos: { x: 5, y: 4 } };
       expect(decide('r3', enemies, midway, crossAt(4).intent as OrderIntent)).toEqual(crossAt(4));
-      // 移る先の端に敵が多くても（読みの範囲の外）、敵の数で端を変える決まりでは、元の端へ戻らない
+      // 移る先の端に敵が多くても（索敵範囲の外）、敵の数で端を変える決まりでは、元の端へ戻らない
       const crowded = [...enemies, enemyAt('E:r1', 7, 9.8), enemyAt('E:r2', 7.5, 9.9), enemyAt('E:r3', 8, 9.7)];
       expect(decide('r3', crowded, midway, crossAt(4).intent as OrderIntent)).toEqual(crossAt(4));
       const arrived: UnitView = { ...self, pos: { x: 9.5, y: 4 } };
@@ -401,12 +398,15 @@ describe('武将', () => {
       expect(decide('r3', [enemyAt('E:off', 2.5, 7.5)], self, { kind: 'hold' })).toEqual(left);
     });
 
-    it('曲がり角を過ぎたら、ほかに道がないので、読みがあっても待たずに本陣へ向かう', () => {
+    it('曲がり角を過ぎたら、ほかに道がないので、索敵範囲が広くても待たずに本陣へ向かう', () => {
       const pastTurn: UnitView = { ...self, pos: { x: 0.5, y: 8.6 } };
-      expect(decide('r5', [enemyAt('E:b', 1.8, 9.6)], pastTurn)).toEqual(decide('none', [enemyAt('E:b', 1.8, 9.6)], pastTurn));
+      // どちらの敵も見えている。曲がり角の手前なら、すぐ後ろの敵 (1.2, 7.8) で端への道が詰まりそうとみなして待つが、
+      // 曲がり角を過ぎたので、待たずに（hold を出さずに）端から本陣へ向かう
+      const enemies = [enemyAt('E:b', 1.8, 9.6), enemyAt('E:c', 1.2, 7.8)];
+      for (const sight of ['r1', 'r5'] as const) expect(decide(sight, enemies, pastTurn)).toEqual(left);
     });
 
-    it('本陣の近くで突っ込むときは、「読み」があっても待たない', () => {
+    it('本陣の近くで突っ込むときは、索敵範囲が広くても待たない', () => {
       const near: UnitView = { ...self, pos: { x: 3.5, y: 8.5 } };
       const order = decide('r5', [enemyAt('E:b', 4.2, 9.2)], near);
       expect(order?.reaction).toBe('advance');
@@ -492,7 +492,7 @@ describe('武将', () => {
 
   it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
     // 継承したプロパティは、検証（traitErrors）と同じく読まない
-    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal', insight: 'none', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
+    expect(resolveTraits(Object.create({ caution: 'bad' }))).toEqual({ caution: 'normal', sight: 'r2', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
     const traits = resolveTraits({ caution: 'low' });
     expect(Object.isFrozen(traits)).toBe(true);
     expect(() => { (traits as { caution: string }).caution = 'high'; }).toThrow(TypeError);
@@ -515,9 +515,9 @@ describe('武将', () => {
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { caution: 'low' } }]),
     };
     runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
-    expect(seen.get('P:careful')).toEqual({ caution: 'high', insight: 'none', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
-    expect(seen.get('P:plain')).toEqual({ caution: 'normal', insight: 'none', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
-    expect(seen.get('E:e')).toEqual({ caution: 'low', insight: 'none', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
+    expect(seen.get('P:careful')).toEqual({ caution: 'high', sight: 'r2', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
+    expect(seen.get('P:plain')).toEqual({ caution: 'normal', sight: 'r2', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
+    expect(seen.get('E:e')).toEqual({ caution: 'low', sight: 'r2', matchup: 'none', support: 'none', protect: 'none', stance: 'push', waiting: 'none', post: 'front' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
@@ -533,8 +533,9 @@ describe('武将', () => {
       },
     };
     const sim = new Simulation({
-      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 4, y: 1 }, commanderId: 'recorder' }]),
-      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 6, y: 8 }, commanderId: 'recorder' }]),
+      // 相手が見えるように、索敵範囲を一番広くする
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 4, y: 1 }, commanderId: 'recorder', traits: { sight: 'r5' } }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 6, y: 8 }, commanderId: 'recorder', traits: { sight: 'r5' } }]),
     }, makeConfig(), { recorder });
     while (sim.time < 20) sim.step();
 
@@ -679,7 +680,7 @@ describe('個性「相性」', () => {
   };
   const enemyAt = (id: string, type: UnitView['type'], y: number): UnitView => ({ ...self, id, side: 'enemy', type, pos: { x: 5, y } });
   const viewFor = (matchupLevel: 'none' | 'm1' | 'm2' | 'm3', enemies: UnitView[], time = 40, base: TraitSetup = {}) => battlefieldViewFor(self, [self, ...enemies], {
-    time, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...base, matchup: matchupLevel }), insightRange: 0,
+    time, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...base, matchup: matchupLevel }), sightRange: 20,
     goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'attack', target: enemies[0].id },
   });
   const choice = (level: 'none' | 'm1' | 'm2' | 'm3', enemies: UnitView[]) => {
@@ -741,7 +742,7 @@ describe('個性「援護」', () => {
   const enemy = (id: string, x: number, y: number, strength: number, type: UnitView['type'] = 'spear'): UnitView =>
     ({ ...self, id, side: 'enemy', pos: { x, y }, strength, type, engaged: true });
   const viewFor = (level: 'none' | 's1' | 's2' | 's3', units: UnitView[], me: UnitView = self, base: TraitSetup = {}) => battlefieldViewFor(me, [me, ...units], {
-    time: 40, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...base, support: level }), insightRange: 0,
+    time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...base, support: level }), sightRange: 20,
     goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'attack', target: 'E:near' },
   });
   const choice = (level: 'none' | 's1' | 's2' | 's3', units: UnitView[], me: UnitView = self, base: TraitSetup = {}) => {
@@ -793,7 +794,7 @@ describe('個性「援護」', () => {
     // 有利な騎馬隊が近くにいても、劣勢な味方を先に助ける
     const units = [enemy('E:cav', 5, 2.5, 1000, 'cavalry'), ally('P:weak', 2, 4, 300), enemy('E:w', 2, 5, 1000)];
     const both = (base: TraitSetup) => general.decide(battlefieldViewFor(self, [self, ...units], {
-      time: 40, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...base, support: 's3', matchup: 'm3' }), insightRange: 0,
+      time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...base, support: 's3', matchup: 'm3' }), sightRange: 20,
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: { kind: 'attack', target: 'E:cav' },
     }))?.aim;
     expect(both({})).toBe('support');
@@ -815,7 +816,7 @@ describe('個性「守り」', () => {
   type Level = 'none' | 'p1' | 'p2' | 'p3';
   const decide = (base: TraitSetup, level: Level, enemies: UnitView[], me: UnitView = self, time = 40) =>
     general.decide(battlefieldViewFor(me, [me, ...enemies], {
-      time, fieldSize: 10, sightRadius: 1.5, traits: resolveTraits({ ...base, protect: level }), insightRange: 0,
+      time, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...base, protect: level }), sightRange: 20,
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     }));
   const choice = (base: TraitSetup, level: Level, enemies: UnitView[], me?: UnitView, time?: number) => {
@@ -898,7 +899,7 @@ describe('個性「守り」の段階「迎撃」：本陣への競争の見積�
   // 自分の個性は、守りが「迎撃」に base を重ねたもの（守りを外すときは base に protect: 'none' を入れる）
   const decide = (others: UnitView[], { base = {}, me = self, time = 5, current }: { base?: TraitSetup; me?: UnitView; time?: number; current?: { intent: OrderIntent; aim: string } } = {}) =>
     general.decide(battlefieldViewFor(me, [me, ...others], {
-      time, fieldSize: 10, sightRadius: 1.5, traits: intercept(base), insightRange: 0,
+      time, fieldSize: 10, reactionRadius: 1.5, traits: intercept(base), sightRange: 20,
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, currentIntent: current?.intent, currentAim: current?.aim,
     }));
   const choice = (others: UnitView[], options?: Parameters<typeof decide>[1]) => {
@@ -1043,24 +1044,6 @@ describe('個性「守り」の段階「迎撃」：本陣への競争の見積�
     expect(choice([inside], { me, base: { protect: 'p2' } })).toEqual(['raid', false]);
   });
 
-  it('実際の対戦（初期配置の軍 対 分散型）で、守りが「迎撃」の軍は、守る範囲の外の敵も止めに行く', () => {
-    // 止めに行く指示のうち、その時点で自軍の本陣から守る範囲（5 マス）より遠い敵へ向かう指示（範囲の守りでは出ない）
-    const farDefends = (traits: TraitSetup) => {
-      const units = defaultPlan().army.units.map((unit) => ({ ...unit, traits }));
-      const r = runBattle({ player: { units }, enemy: getPreset('spread').army }, makeConfig(), COMMANDERS);
-      return r.events.filter((ev) => {
-        if (ev.kind !== 'order' || !ev.unit.startsWith('P:') || ev.aim !== 'defend' || ev.intent.kind !== 'attack') return false;
-        const target = ev.intent.target;
-        const frame = r.frames.find((f) => f.time >= ev.time - 1e-9);
-        const enemy = frame?.units.find((unit) => unit.id === target);
-        return enemy !== undefined && Math.hypot(enemy.x - 5, enemy.y) > PROTECT_RANGE.intercept;
-      }).length;
-    };
-    expect(farDefends(INTERCEPT)).toBeGreaterThan(0);
-    expect(farDefends({ protect: 'p3' })).toBe(0);
-    expect(farDefends({})).toBe(0);
-  });
-
   it('守る範囲の中の敵を止めに戻る部隊は、走る敵の担当にしない（ほかの「迎撃」の部隊が止めに行く）', () => {
     // 左下の自分は、本陣から 4.5 マスで止まっている敵（範囲の守りで戻る相手）を受け持つ
     const me: UnitView = { ...self, pos: { x: 1, y: 0.5 } };
@@ -1077,5 +1060,63 @@ describe('個性「守り」の段階「迎撃」：本陣への競争の見積�
     const cavalry: UnitView = { ...enemy('cav', 7, 5), type: 'cavalry' };
     expect(decide([cavalry], { base: { matchup: 'm3' } })?.aim).toBe('matchup');
     expect(choice([cavalry, runner], { base: { matchup: 'm3' } })).toEqual(['defend', 'E:run']);
+  });
+});
+
+describe('索敵範囲（#125）：武将は、見えている敵に対してだけ考えて動く', () => {
+  const ranges = makeConfig().sightRange;
+  const self: UnitView = {
+    id: 'P:me', side: 'player', type: 'spear', pos: { x: 5, y: 3 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
+  };
+  const unit = (id: string, side: 'player' | 'enemy', type: UnitView['type'], x: number, y: number, extra: Partial<UnitView> = {}): UnitView =>
+    ({ ...self, id, side, type, pos: { x, y }, ...extra });
+  const view = (units: UnitView[], traits: TraitSetup, me: UnitView = self) => {
+    const resolved = resolveTraits(traits);
+    return battlefieldViewFor(me, [me, ...units], {
+      time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolved, sightRange: ranges[resolved.sight],
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+    });
+  };
+
+  it('武将に渡す敵は、索敵範囲（境目を含む）の中の敵だけ。味方は、遠くても渡す', () => {
+    const edge = unit('E:edge', 'enemy', 'spear', 5, 3 + ranges.r2);
+    const beyond = unit('E:beyond', 'enemy', 'spear', 5, 3 + ranges.r2 + 0.01);
+    const ally = unit('P:far', 'player', 'spear', 9, 9.5);
+    const v = view([edge, beyond, ally], {});
+    expect(v.sightRange).toBe(ranges.r2);
+    expect(v.enemies.map((e) => e.id)).toEqual(['E:edge']);
+    expect(v.allies.map((a) => a.id)).toEqual(['P:far']);
+    expect(view([edge, beyond], { sight: 'r3' }).enemies.map((e) => e.id)).toEqual(['E:edge', 'E:beyond']);
+  });
+
+  it('相性：有利な敵が索敵範囲の外なら狙わず、範囲の中なら狙う', () => {
+    // 槍に有利な騎馬が 5 マス先（2 の 4 マスには見えず、3 の 5.5 マスには見える）
+    const cavalry = unit('E:c', 'enemy', 'cavalry', 8, 7);
+    expect(general.decide(view([cavalry], { matchup: 'm3', sight: 'r2' }))?.aim).toBe('raid');
+    expect(general.decide(view([cavalry], { matchup: 'm3', sight: 'r3' }))).toMatchObject({ aim: 'matchup', intent: { kind: 'attack', target: 'E:c' } });
+  });
+
+  it('援護：劣勢な味方の相手の敵が見えていなければ助けに行かず、見えていれば助けに行く', () => {
+    // 味方の槍は 4.5 マス先で、槍に強い弓と戦っている（味方の様子は分かるが、弓は 2 の 4 マスでは見えない）
+    const ally = unit('P:ally', 'player', 'spear', 5, 7.5, { engaged: true, contacted: true });
+    const archer = unit('E:a', 'enemy', 'archer', 5, 8.4, { engaged: true, contacted: true });
+    expect(general.decide(view([ally, archer], { support: 's3', sight: 'r2' }))?.aim).toBe('raid');
+    expect(general.decide(view([ally, archer], { support: 's3', sight: 'r3' }))).toMatchObject({ aim: 'support', intent: { kind: 'attack', target: 'E:a' } });
+  });
+
+  it('守り：本陣に迫った敵でも、見えていなければ止めに戻らず、見えていれば止めに戻る', () => {
+    // 自分は本陣のすぐ前。右から来た敵は、本陣から 4.9 マス（守る範囲 5 マスの中）で、自分から 4.7 マス（2 の 4 マスには見えない）
+    const near: UnitView = { ...self, pos: { x: 5, y: 0.5 } };
+    const far = unit('E:far', 'enemy', 'cavalry', 9.5, 2);
+    expect(Math.hypot(9.5 - 5, 2 - 0.5)).toBeGreaterThan(ranges.r2);
+    expect(general.decide(view([far], { protect: 'p3', sight: 'r2' }, near))?.aim).toBe('raid');
+    expect(general.decide(view([far], { protect: 'p3', sight: 'r3' }, near))).toMatchObject({ aim: 'defend', intent: { kind: 'attack', target: 'E:far' } });
+  });
+
+  it('見えていない、道をふさぐ敵は、道を選ぶときに数えない', () => {
+    // まっすぐの道の右寄り、4.66 マス先の敵（2 の 4 マスには見えず、3 の 5.5 マスには見える）
+    const blocker = unit('E:b', 'enemy', 'spear', 6.2, 7.5);
+    expect(general.decide(view([blocker], { sight: 'r2' }))?.intent).toEqual({ kind: 'goal' });
+    expect(general.decide(view([blocker], { sight: 'r3' }))?.intent).toEqual({ kind: 'move', point: { x: 4.5, y: 7.5 } });
   });
 });
