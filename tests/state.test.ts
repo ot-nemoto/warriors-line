@@ -4,7 +4,7 @@ import { GENERAL_ID } from '../src/data/commanders';
 import { makeConfig, runBattle, validateArmy } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import {
-  armiesFor, defaultPlan, freeDeployPoint, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy,
+  armiesFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy,
 } from '../src/ui/state';
 
 describe('敵の部隊', () => {
@@ -49,14 +49,14 @@ describe('保存した作戦の読み込み', () => {
     const saved = defaultPlan();
     const ids = ['charger', 'waiter', 'raider', 'guard'];
     ids.forEach((commanderId, i) => { saved.army.units[i] = { ...saved.army.units[i], commanderId }; });
-    saved.army.units[2].traits = { insight: 'r5' };
+    saved.army.units[2].traits = { sight: 'r5' };
     saved.army.units[4] = { ...saved.army.units[4], commanderId: 'raider', traits: { stance: 'push' } };
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units.slice(0, 5).map((unit) => unit.traits)).toEqual([
       undefined,
       { waiting: 'cue' },
-      { stance: 'avoid', insight: 'r5' },
+      { stance: 'avoid', sight: 'r5' },
       { post: 'base' },
       { stance: 'push' },
     ]);
@@ -65,11 +65,11 @@ describe('保存した作戦の読み込み', () => {
 
   it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の相性・援護）は捨てる。ほかの個性は残す', () => {
     const plan = defaultPlan();
-    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'p2', insight: 'r2' } };
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'p2', sight: 'r2' } };
     plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: { matchup: 'm1', support: 's1' } };
     plan.army.units[2] = { ...plan.army.units[2], commanderId: 'charger', traits: { matchup: 'm2', support: 's2' } };
     const units = normalizePlan(plan).army.units;
-    expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'p2', insight: 'r2' });
+    expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'p2', sight: 'r2' });
     expect(units[1].traits).toEqual({ post: 'base' });
     expect(units[2].traits).toEqual({ matchup: 'm2', support: 's2' });
   });
@@ -100,24 +100,24 @@ describe('保存した作戦の読み込み', () => {
 
   it('部隊の個性を保存して読み込める。個性のない部隊は個性を持たない（すべて既定の段階）', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { caution: 'high', insight: 'r5' };
-    saved.army.units[1].traits = { insight: 'r2' };
+    saved.army.units[0].traits = { caution: 'high', sight: 'r5' };
+    saved.army.units[1].traits = { sight: 'r2' };
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ caution: 'high', insight: 'r5' });
-    expect(units[1].traits).toEqual({ insight: 'r2' });
+    expect(units[0].traits).toEqual({ caution: 'high', sight: 'r5' });
+    expect(units[1].traits).toEqual({ sight: 'r2' });
     expect(units.slice(2).every((unit) => !('traits' in unit))).toBe(true);
   });
 
   it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { caution: 'extreme', insight: 'r3', bravery: 'high' } as never;
+    saved.army.units[0].traits = { caution: 'extreme', sight: 'r3', bravery: 'high' } as never;
     saved.army.units[1].traits = { caution: 3 } as never;
     saved.army.units[2].traits = 'high' as never;
     saved.army.units[3].traits = ['high'] as never;
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ insight: 'r3' });
+    expect(units[0].traits).toEqual({ sight: 'r3' });
     expect(units.slice(1, 4).every((unit) => !('traits' in unit))).toBe(true);
   });
 
@@ -128,7 +128,20 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits(null)).toBeUndefined();
   });
 
-  it('前の版の「読み」の段階（様子を見る・先を読む）は、既定の段階（なし）にそろえる', () => {
+  it('前の版の個性「読み」は、個性「索敵」に読み替える。段階（1〜5）は引き継ぎ、今はない段階（なし）は既定の段階にそろえる', () => {
+    const saved = defaultPlan();
+    saved.army.units[0].traits = { caution: 'low', insight: 'r4' } as never;
+    saved.army.units[1].traits = { insight: 'none' } as never;
+    // 索敵の指定もあれば、そちらを使う
+    saved.army.units[2].traits = { insight: 'r5', sight: 'r1' } as never;
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units[0].traits).toEqual({ caution: 'low', sight: 'r4' });
+    expect('traits' in units[1]).toBe(false);
+    expect(units[2].traits).toEqual({ sight: 'r1' });
+  });
+
+  it('前の版の「読み」の段階（様子を見る・先を読む）は、既定の段階にそろえる', () => {
     const saved = defaultPlan();
     saved.army.units[0].traits = { caution: 'low', insight: 'watch' } as never;
     saved.army.units[1].traits = { insight: 'foresee' } as never;
@@ -254,5 +267,29 @@ describe('青と赤を同じように変える（#106）', () => {
     const loaded = loadPlan();
     expect(loaded.presetId).toBe(defaultPlan().presetId);
     expect(loaded.enemy).toEqual(getPreset(defaultPlan().presetId).army);
+  });
+});
+
+describe('盤面の線の表示設定', () => {
+  const stubStorage = (items: Record<string, string>) =>
+    vi.stubGlobal('localStorage', { getItem: (key: string) => items[key] ?? null, setItem: () => undefined });
+  afterEach(() => vi.unstubAllGlobals());
+  const KEY = 'battle-formation:field-lines';
+
+  it('保存がなければ、すべて表示する', () => {
+    stubStorage({});
+    expect(loadFieldLines()).toEqual({ reaction: true, movement: true, combat: true, sight: true, ripple: true });
+  });
+
+  it('前の版の設定（sight が反応する距離、insight が読みの範囲）は、反応する距離と索敵範囲に読み替える', () => {
+    stubStorage({ [KEY]: JSON.stringify({ sight: false, movement: true, combat: true, insight: true, ripple: false }) });
+    expect(loadFieldLines()).toEqual({ reaction: false, movement: true, combat: true, sight: true, ripple: false });
+    stubStorage({ [KEY]: JSON.stringify({ sight: true, insight: false }) });
+    expect(loadFieldLines()).toMatchObject({ reaction: true, sight: false });
+  });
+
+  it('今の版の設定は、そのまま読む', () => {
+    stubStorage({ [KEY]: JSON.stringify({ reaction: true, movement: false, combat: true, sight: false, ripple: true }) });
+    expect(loadFieldLines()).toEqual({ reaction: true, movement: false, combat: true, sight: false, ripple: true });
   });
 });

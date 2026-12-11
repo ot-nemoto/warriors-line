@@ -21,15 +21,21 @@ export interface GameConfig {
   combatTurnSpeed: number;
   /** 移動の向きを変えるときの旋回速度（ラジアン毎秒）。既定は接敵時と同じ */
   moveTurnSpeed: number;
-  /** 索敵半径（中心間距離） */
-  sightRadius: number;
   /**
-   * 「引く」反応の部隊が、狙っている敵を見失ったとみなすまでの、索敵半径に足す距離（境目で見つける・見失うを繰り返さないため）。
+   * 反応する距離（中心間距離）。この距離に入った敵に、部隊が反応する（戦う・通り抜ける・引く）。全部隊で同じ。
+   * 武将が見渡せる範囲（索敵範囲）とは別（索敵範囲は sightRange。#125）
+   */
+  reactionRadius: number;
+  /**
+   * 「引く」反応の部隊が、狙っている敵を見失ったとみなすまでの、反応する距離に足す距離（境目で見つける・見失うを繰り返さないため）。
    * 部隊の個性「慎重さ」の段階ごとに決める
    */
   retreatReleaseMargin: Readonly<Record<TraitLevel<'caution'>, number>>;
-  /** 個性「読み」の段階ごとの、読みの範囲（部隊の中心から、進む道を決めるのに見る敵までの距離）。なしは 0（読まない） */
-  insightRange: Readonly<Record<TraitLevel<'insight'>, number>>;
+  /**
+   * 個性「索敵」の段階ごとの、索敵範囲（部隊の中心から、武将に見えている敵までの距離）。
+   * 武将は、索敵範囲で見えている敵に対してだけ考えて動く（狙いを選び、進む道を決める。#125）
+   */
+  sightRange: Readonly<Record<TraitLevel<'sight'>, number>>;
   /** 接敵地点から広がる狼煙の最大半径。0なら無効 */
   battleRippleRadius: number;
   /** 狼煙の波紋が広がる速さ（マス毎秒） */
@@ -68,9 +74,9 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   speed: DEFAULT_MOVE_SPEED,
   combatTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   moveTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
-  sightRadius: 1.5,
+  reactionRadius: 1.5,
   retreatReleaseMargin: Object.freeze({ low: 0, normal: 1, high: 2 }),
-  insightRange: Object.freeze({ none: 0, r1: 2.5, r2: 4, r3: 5.5, r4: 7, r5: 8.5 }),
+  sightRange: Object.freeze({ r1: 2.5, r2: 4, r3: 5.5, r4: 7, r5: 8.5 }),
   battleRippleRadius: 2.5,
   battleRippleSpeed: 4,
   battleAlertDuration: 2,

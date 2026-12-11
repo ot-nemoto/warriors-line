@@ -3,7 +3,7 @@ import type { TraitLevel } from '../core/traits';
 
 /**
  * 武将の狙い（何を目指すか）。武将は判断のたびに、狙いの候補に点数を付け、一番高い狙いを選ぶ。
- * どう向かうか（道の選び方・敵を見つけたときの反応）は、選んだ狙いの中で、個性（戦い方・読み・慎重さ）が決める。
+ * どう向かうか（道の選び方・敵を見つけたときの反応）は、選んだ狙いの中で、個性（戦い方・索敵・慎重さ）が決める。
  * 点数の基準は docs/decisions/0007-commander-aims.md、型をなくしたあとの狙いの候補は docs/decisions/0008-no-commander-types.md。
  */
 export type AimId = 'defend' | 'wait' | 'support' | 'matchup' | 'post' | 'raid';

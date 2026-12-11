@@ -48,21 +48,21 @@ function supportPower(units: readonly UnitView[], opponents: readonly UnitView[]
 
 /**
  * 狙い「劣勢な味方を援護する」（個性「援護」）：届く範囲にいる交戦中の味方のうち、一番劣勢な味方の周りの敵へ向かう。
- * 味方の周り（索敵範囲以内）の敵と味方（自分を除く）の力を比べ、敵の側が強ければ劣勢とみなす（劣勢の度合いは、力の比）。
+ * 味方の周り（反応する距離以内）の、見えている敵と味方（自分を除く）の力を比べ、敵の側が強ければ劣勢とみなす（劣勢の度合いは、力の比）。
  * 同じ度合いなら近い味方、それも同じなら先に並んでいる味方。向かう敵は、その味方の周りの敵のうち、自分に一番近い敵。
  * 援護しない段階のとき、自分が交戦中のとき（自分の戦いを離れられないため）、劣勢な味方がいないときは選べない
  */
 function supportAlly(view: BattlefieldView): AimCandidate | undefined {
-  const { self, sightRadius } = view;
+  const { self, reactionRadius } = view;
   const reach = SUPPORT_REACH[view.traits.support];
   if (reach <= 0 || self.engaged) return undefined;
   let best: { foes: UnitView[]; ratio: number; distance: number } | undefined;
   for (const ally of view.allies) {
     const distance = dist(self.pos, ally.pos);
     if (!ally.engaged || distance > reach) continue;
-    const foes = view.enemies.filter((enemy) => dist(ally.pos, enemy.pos) <= sightRadius);
+    const foes = view.enemies.filter((enemy) => dist(ally.pos, enemy.pos) <= reactionRadius);
     if (foes.length === 0) continue;
-    const friends = view.allies.filter((other) => dist(ally.pos, other.pos) <= sightRadius);
+    const friends = view.allies.filter((other) => dist(ally.pos, other.pos) <= reactionRadius);
     const ratio = supportPower(foes, friends) / supportPower(friends, foes);
     if (ratio <= 1) continue;
     if (!best || ratio > best.ratio || (ratio === best.ratio && distance < best.distance)) best = { foes, ratio, distance };
@@ -119,13 +119,13 @@ const INTERCEPT_KEEP = 1;
  * はじめ（#105）は押し通す部隊すべての基本の動きにしたが、効果がわずかだったので、付け外しして比べられる個性の段階にした（ユーザーが選んだ案 C）。
  * - 見積もりは距離で比べる（進む速さはどの部隊も同じ）。
  *   - 味方の側：敵の本陣へ向かっている部隊（交戦中でなく、持ち場が「本陣の前」でなく、時機を待っていない。自分を含む）のうち、
- *     敵の本陣へのまっすぐの道が空いている部隊（道から索敵範囲以内に、先の敵がいない）の、敵の本陣までの一番短い距離。
+ *     敵の本陣へのまっすぐの道が空いている部隊（道から反応する距離以内に、見えている先の敵がいない）の、敵の本陣までの一番短い距離。
  *     道をふさがれた部隊は、本陣の前の守りなどに止められて先に着けないことが多いので数えない（#104 の診断で、数えると読みのある軍で勝ちが減った）。
  *     空いた道の部隊がいなければ、味方は着けないとみなす。
  *   - 敵の側：交戦中でない敵の、自軍の本陣までの距離（交戦中の敵は、もう誰かが止めている）。
  *     経路を進んでいて、自軍の本陣が向きの側（向きと、本陣への向きのなす角が 90 度未満）にある敵だけを数える
  *     （止まっている守りや待っている敵は、本陣へ向かってこない。#105 のレビュー）。
- *     自軍の本陣へのまっすぐの道の上（道から索敵範囲以内で、先）に味方（持ち場が「本陣の前」の部隊を除く）がいる敵は数えない
+ *     自軍の本陣へのまっすぐの道の上（道から反応する距離以内で、先）に味方（持ち場が「本陣の前」の部隊を除く）がいる敵は数えない
  *     （進む途中で味方と出会うため。数えると、開戦時はどの味方の道もふさがれているので、全部隊が敵へ向かってしまう。#105 のレビュー対応で分かった）。
  *     持ち場が「本陣の前」の部隊は、本陣の前で待つので、どの敵の道の上にもいるように見えるが、止めきれないことが多い（#104 の調査）ので除く。
  *     味方の誰かが止めに行っている敵は、道の上に味方がいても、見積もりが INTERCEPT_KEEP まで逆になっても、走る敵とみなす
@@ -138,12 +138,12 @@ const INTERCEPT_KEEP = 1;
  *   - すでに止めに行っている部隊は、その敵より自軍の本陣に近い（すれ違う前）間は、その敵の担当を続ける（担当が入れ替わって、行ったり来たりしないため。#105 のレビュー）
  *   - ほかの敵には、間に入れる（その敵より自軍の本陣に近い）部隊のうち、その敵に一番近い部隊を割り当てる。
  *     同じ距離なら id の順で先の部隊（どの部隊が計算しても、同じ割り当てになるように）。
- *     その部隊の、敵の本陣へのまっすぐの道の上の敵（道から索敵範囲以内で、先にいる敵）は割り当てない（進む途中で出会うので、反応「通り抜ける」に任せる）
+ *     その部隊の、敵の本陣へのまっすぐの道の上の敵（道から反応する距離以内で、先にいる敵）は割り当てない（進む途中で出会うので、反応「通り抜ける」に任せる）
  * 点数は基本の狙いと同じで、優先順が先頭なので、基本の狙い・援護・相性より先に選ぶ（本陣を取られると負けるため）。
  * 守りが「迎撃」でない部隊・持ち場が「本陣の前」の部隊・時機を待っている部隊・交戦中の部隊は選ばない
  */
 function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
-  const { self, ownGoal, enemyGoal, sightRadius } = view;
+  const { self, ownGoal, enemyGoal, reactionRadius } = view;
   if (view.traits.protect !== 'intercept' || view.traits.post === 'base' || self.engaged || waitForCue(view)) return undefined;
   const current = view.currentIntent?.kind === 'attack' ? view.currentIntent.target : undefined;
   // 自分の今の様子は、view.self ではなく view の current* と traits で見る（武将を呼ぶ側が self に入れないこともあるため）
@@ -153,13 +153,13 @@ function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
   const units = [me, ...view.allies.filter((ally) => !ally.engaged)].sort(byId);
   const marching = units.filter((unit) => unit.traits?.post !== 'base' && !stillWaiting(view, unit, unit.traits, unit.aim));
   const interceptors = marching.filter((unit) => unit.traits?.protect === 'intercept' && !protectTarget(view, unit, 'intercept'));
-  const onRoad = (unit: UnitView, enemy: UnitView) => nearRoute(enemy.pos, unit.pos, [enemyGoal], sightRadius);
+  const onRoad = (unit: UnitView, enemy: UnitView) => nearRoute(enemy.pos, unit.pos, [enemyGoal], reactionRadius);
   const ours = Math.min(...marching.filter((unit) => !view.enemies.some((enemy) => onRoad(unit, enemy))).map((unit) => dist(unit.pos, enemyGoal)));
   const chasers = (enemy: UnitView) => interceptors.filter((unit) => unit.aim === 'defend' && unit.target === enemy.id);
   const toGoal = (enemy: UnitView) => dist(enemy.pos, ownGoal);
   const between = (unit: UnitView, enemy: UnitView) => dist(unit.pos, ownGoal) < toGoal(enemy);
   const guards = [me, ...view.allies].filter((unit) => unit.traits?.post !== 'base');
-  const clear = (enemy: UnitView) => !guards.some((unit) => nearRoute(unit.pos, enemy.pos, [ownGoal], sightRadius));
+  const clear = (enemy: UnitView) => !guards.some((unit) => nearRoute(unit.pos, enemy.pos, [ownGoal], reactionRadius));
   // 進んでいて、自軍の本陣の側を向いている敵だけを数える（止まっている守りや、待っている敵は、本陣へ向かってこない。#105 のレビュー）
   const approaching = (enemy: UnitView) =>
     enemy.moving !== false && Math.cos(enemy.heading) * (ownGoal.x - enemy.pos.x) + Math.sin(enemy.heading) * (ownGoal.y - enemy.pos.y) > 0;
@@ -188,10 +188,10 @@ function interceptRunner(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'defend', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' } };
 }
 
-/** 読みのある、押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心） */
+/** 押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心） */
 const PUSH_DETOUR_XS = Array.from({ length: 10 }, (_, i) => i + 0.5);
 /**
- * 読みのある、押し通す部隊が選ぶ経由点の道の、まっすぐの道より長くてよい分（マス）。
+ * 押し通す部隊が選ぶ経由点の道の、まっすぐの道より長くてよい分（マス）。
  * 大きく回り込むと、敵の本陣に着くのが遅れ、本陣を目指す敵との競争に負ける（#101 の診断で、1.5 マスでは読みのない部隊より勝ちが減った）
  */
 const PUSH_DETOUR_MAX_EXTRA = 0.5;
@@ -201,8 +201,8 @@ const PUSH_DETOUR_REACHED = 0.05;
 /**
  * 個性「戦い方」が「押し通す」部隊の、狙い「敵の本陣を目指す」での向かい方：敵の本陣へ向かい、道をふさぐ敵とだけ戦う（反応「通り抜ける」）。
  * 横や後ろの敵には向かわない（本陣へ向かうほうが早いのに、寄り道しないため。#101）。
- * 個性「読み」があれば、読みの範囲の敵で本陣へのまっすぐの道がふさがれていないかを見る（避ける部隊と同じ routeBlocked）。
- * - 敵の本陣の周り（中心から索敵範囲以内）の敵は、どこから入っても避けられないので、道をふさぐ敵に数えない
+ * 索敵範囲で見えている敵で、本陣へのまっすぐの道がふさがれていないかを見る（避ける部隊と同じ routeBlocked。#125 までは個性「読み」のある部隊だけ）。
+ * - 敵の本陣の周り（中心から反応する距離以内）の敵は、どこから入っても避けられないので、道をふさぐ敵に数えない
  * - まっすぐの道が空いていれば、まっすぐ向かう（選んでいた経由点があっても）
  * - ふさがれていれば、選んでいた経由点が、まだ先にあり、ふさがれていなければ、そのまま進む
  * - そうでなければ、手前のふさぐ敵から順に、その高さで横にずらした経由点を通る道のうち、ふさがれていない一番短い道を探す
@@ -211,8 +211,7 @@ const PUSH_DETOUR_REACHED = 0.05;
 function rushGoal(view: BattlefieldView): AimCandidate['order'] {
   const { self, enemyGoal } = view;
   const direct: AimCandidate['order'] = { intent: { kind: 'goal' }, path: [enemyGoal], reaction: 'pass' };
-  if (view.insightRange <= 0) return direct;
-  const avoidable: BattlefieldView = { ...view, enemies: view.enemies.filter((enemy) => dist(enemy.pos, enemyGoal) > view.sightRadius) };
+  const avoidable: BattlefieldView = { ...view, enemies: view.enemies.filter((enemy) => dist(enemy.pos, enemyGoal) > view.reactionRadius) };
   if (!routeBlocked(avoidable, [enemyGoal])) return direct;
   const forward = Math.sign(enemyGoal.y - self.pos.y) || 1;
   const ahead = (point: Vec) => (point.y - self.pos.y) * forward > PUSH_DETOUR_REACHED;
@@ -223,9 +222,9 @@ function rushGoal(view: BattlefieldView): AimCandidate['order'] {
   }
   const blockers = avoidable.enemies
     .filter((enemy) => {
-      if (dist(self.pos, enemy.pos) > view.insightRange || !ahead(enemy.pos)) return false;
+      if (!ahead(enemy.pos)) return false;
       const { distance, t } = segmentDistance(enemy.pos, self.pos, enemyGoal);
-      return distance <= view.sightRadius && t > 0;
+      return distance <= view.reactionRadius && t > 0;
     })
     .sort((a, b) => dist(self.pos, a.pos) - dist(self.pos, b.pos));
   const limit = dist(self.pos, enemyGoal) + PUSH_DETOUR_MAX_EXTRA;
@@ -280,9 +279,9 @@ const AVOID_TURN_TOLERANCE = 0.05;
 /** 避ける部隊（個性「戦い方」）が「引く」をやめて突っ込む、敵の本陣の中心からの距離 */
 const AVOID_PUSH_DISTANCE = 2.5;
 
-/** 読みのある、避ける部隊が、反対の端へ移るときに横切る高さを探す刻み */
+/** 避ける部隊が、反対の端へ移るときに横切る高さを探す刻み */
 const AVOID_CROSS_STEP = 0.5;
-/** 読みのある、避ける部隊が、移る先の端に着いたとみなす、端の x との差 */
+/** 避ける部隊が、移る先の端に着いたとみなす、端の x との差 */
 const AVOID_CROSS_REACHED = 0.1;
 
 /** 点 p から線分 a–b までの距離と、線分の上での位置（0 が a、1 が b） */
@@ -308,13 +307,12 @@ function nearRoute(point: Vec, from: Vec, route: readonly Vec[], width: number):
 
 /**
  * 自分の位置から route の地点を順にたどる道が、詰まりそうか。
- * 読みの範囲の中に見えている敵のうち、道から索敵範囲以内にいる敵がいれば詰まりそうとみなす
+ * 索敵範囲で見えている敵のうち、道から反応する距離以内にいる敵がいれば詰まりそうとみなす
  * （そこを通ると敵を見つけて引くことになるため）。最初の区間では、自分より後ろの敵は数えない。
  */
 function routeBlocked(view: BattlefieldView, route: readonly Vec[]): boolean {
-  const { self, insightRange, sightRadius } = view;
-  const seen = view.enemies.filter((enemy) => dist(self.pos, enemy.pos) <= insightRange);
-  return seen.some((enemy) => nearRoute(enemy.pos, self.pos, route, sightRadius));
+  const { self, reactionRadius } = view;
+  return view.enemies.some((enemy) => nearRoute(enemy.pos, self.pos, route, reactionRadius));
 }
 
 /**
@@ -331,7 +329,7 @@ function crossingRoute(view: BattlefieldView, lanePoint: Vec): Vec[] | undefined
 
 /**
  * 個性「戦い方」が「避ける」部隊の、狙い「敵の本陣を目指す」での向かい方：戦場の端のうち敵の少ない側を進み、横から敵の本陣へ回り込む。
- * 個性「読み」があれば、通り道の先をふさぐ敵を見て、待ったり反対の端へ移ったりする
+ * 索敵範囲で見えている、通り道の先をふさぐ敵を見て、待ったり反対の端へ移ったりする
  */
 function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
   const { self, enemyGoal, fieldSize } = view;
@@ -345,10 +343,10 @@ function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
     threat: ahead.filter((enemy) => Math.abs(enemy.pos.x - x) <= AVOID_THREAT_DISTANCE).length,
   }));
   const nearer = Math.abs(self.pos.x - lanes[0].point.x) <= Math.abs(self.pos.x - lanes[1].point.x) ? lanes[0] : lanes[1];
-  // 待っている間（個性「読み」で hold を出したあと）は、いる位置に近い端を、進んでいた端とみなす
+  // 待っている間（道がふさがれて hold を出したあと）は、いる位置に近い端を、進んでいた端とみなす
   // （hold の指示には端が入っていないので、端を選び直すと、待つつもりが端を変えてしまうため。#82）
   // 個性「待ち」の hold（狙いが「時機を待つ」）は、まだ端を選んでいないので、ここには含めない（#102 のレビュー）
-  // 向かっている地点（読みで反対の端へ移る途中に待つときは、hold にも移る先の地点が入っている）
+  // 向かっている地点（反対の端へ移る途中に待つときは、hold にも移る先の地点が入っている）
   const intent = view.currentIntent;
   const target = intent?.kind === 'move' || intent?.kind === 'hold' ? intent.point : undefined;
   const current = target
@@ -359,16 +357,16 @@ function raidAlongEdge(view: BattlefieldView): AimCandidate['order'] {
   let lane = current ?? (nearer.threat <= other(nearer).threat ? nearer : other(nearer));
   // 曲がり角の高さまで来たら、本陣へ向かう最後の区間なので端を選び直さない
   const pastTurn = (self.pos.y - turnY) * forward >= -AVOID_TURN_TOLERANCE;
-  // 読みで反対の端へ移っている途中（向かう地点が、端の上の、曲がり角でない地点で、まだ端に着いていない）か。
+  // 反対の端へ移っている途中（向かう地点が、端の上の、曲がり角でない地点で、まだ端に着いていない）か。
   // 着いたかは端の x で見る（判断の合間に横切る地点を通り過ぎても、着いたとみなせるように）
-  const crossing = view.insightRange > 0 && current !== undefined && target !== undefined &&
+  const crossing = current !== undefined && target !== undefined &&
     target.y !== current.point.y && Math.abs(self.pos.x - target.x) > AVOID_CROSS_REACHED;
   // 移っている途中は、敵の数で端を変えない（横切り終える前に端が変わると、その場で止まるため）
   if (!(current && pastTurn) && !crossing && lane.threat >= other(lane).threat + AVOID_SWITCH_MARGIN) lane = other(lane);
   const pushing = dist(self.pos, enemyGoal) <= AVOID_PUSH_DISTANCE;
-  // 個性「読み」: 読みの範囲に見えている敵で、今の端への道と、反対の端へ移る道を比べる（#87）。
+  // 索敵範囲で見えている敵で、今の端への道と、反対の端へ移る道を比べる（#87）。
   // 本陣の近くで突っ込むときと、曲がり角を過ぎて本陣へ向かう最後の区間（ほかに道がない）では使わない
-  if (view.insightRange > 0 && !pushing && !pastTurn) {
+  if (!pushing && !pastTurn) {
     // 移っている途中は、元の端へ戻る道とは比べない（比べると、移る先と元の端の間を行ったり来たりするため）。
     // 横切る道が詰まりそうになったら、慎重さが低い部隊は押し通し（出会った敵は「引く」の反応で避ける）、
     // ほかはその場で待つ（押し通すと、引く向きと横切る向きが引っ張り合い、その場で回りやすいため。#87）
@@ -443,13 +441,11 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 持ち場が「本陣の前」の部隊は、戦い方を使わない（本陣の前にとどまる）
- * - 読みは、持ち場が「前へ出る」部隊で効く（避ける部隊は端の道、押し通す部隊は空いた道を選ぶ。#101）
  * - 慎重さは、戦い方が「避ける」部隊だけで効く（敵から引くのは避ける部隊だけ）
  */
 export function traitInEffect(traits: Traits, id: TraitId): boolean {
   const holdsPost = traits.post === 'base';
   if (id === 'stance') return !holdsPost;
-  if (id === 'insight') return !holdsPost;
   if (id === 'caution') return !holdsPost && traits.stance === 'avoid';
   return true;
 }

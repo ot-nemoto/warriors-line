@@ -18,9 +18,9 @@ describe('個性の見本（#120）', () => {
   });
 
   it.each(TRAIT_DEMOS.map((d) => [d.trait, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る個性だけ', (_, demo: TraitDemo) => {
-    const none = demo.setup({ [demo.trait]: TRAITS[demo.trait].defaultLevel });
+    const none = demo.setup({ ...demo.requires, [demo.trait]: TRAITS[demo.trait].defaultLevel });
     for (const level of demoLevels(demo)) {
-      const other = demo.setup({ [demo.trait]: level });
+      const other = demo.setup({ ...demo.requires, [demo.trait]: level });
       const commanded = [...other.player.units, ...other.enemy.units].filter((u) => u.commanderId !== undefined);
       expect(commanded.map((u) => u.id)).toEqual([demo.subject]);
       // 見る部隊の個性を外すと、左右の配置はまったく同じ

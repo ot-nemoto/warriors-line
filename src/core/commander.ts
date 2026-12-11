@@ -1,3 +1,4 @@
+import { EPS } from './config';
 import { dist } from './geometry';
 import type { Traits } from './traits';
 import type { Reaction, Side, UnitType, Vec } from './types';
@@ -35,11 +36,12 @@ export interface UnitView {
 export interface BattlefieldView {
   time: number;
   fieldSize: number;
-  sightRadius: number;
+  /** 反応する距離（全部隊で同じ。src/core/config.ts の reactionRadius） */
+  reactionRadius: number;
   self: UnitView;
-  /** 自分以外の生き残っている味方 */
+  /** 自分以外の生き残っている味方（味方の様子は、索敵範囲の外でも伝令で分かる） */
   allies: UnitView[];
-  /** 生き残っている敵 */
+  /** 生き残っている敵のうち、自分の索敵範囲（sightRange）で見えている敵。見えていない敵は渡さない（#125） */
   enemies: UnitView[];
   /** 守る本陣 */
   ownGoal: Vec;
@@ -51,8 +53,8 @@ export interface BattlefieldView {
   currentAim?: string;
   /** 自分の部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
-  /** 個性「読み」の段階に応じた読みの範囲（マス）。0 なら読まない */
-  insightRange: number;
+  /** 個性「索敵」の段階に応じた索敵範囲（マス）。部隊の中心から、この距離以内の敵が見えている */
+  sightRange: number;
 }
 
 /** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う（戦闘イベントの move の地点は盤面の座標に直して残す） */
@@ -90,20 +92,20 @@ export interface Commander {
 export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
-  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'sightRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'insightRange'> & { goals: Record<Side, Vec> },
+  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'reactionRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'sightRange'> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
     time: context.time,
     fieldSize: context.fieldSize,
-    sightRadius: context.sightRadius,
+    reactionRadius: context.reactionRadius,
     self,
     allies: units.filter((unit) => unit.side === self.side && unit.id !== self.id),
-    enemies: units.filter((unit) => unit.side === enemySide),
+    enemies: units.filter((unit) => unit.side === enemySide && dist(self.pos, unit.pos) <= context.sightRange + EPS),
     ownGoal: context.goals[self.side],
     enemyGoal: context.goals[enemySide],
     traits: context.traits,
-    insightRange: context.insightRange,
+    sightRange: context.sightRange,
     ...(context.currentIntent && { currentIntent: context.currentIntent }),
     ...(context.currentAim !== undefined && { currentAim: context.currentAim }),
   };
