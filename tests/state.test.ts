@@ -57,20 +57,23 @@ describe('保存した作戦の読み込み', () => {
       undefined,
       { waiting: 'cue' },
       { stance: 'avoid', sight: 'r5' },
-      { post: 'base' },
+      undefined,
       { stance: 'push' },
     ]);
+    // 守将型は、作戦「守勢」にする（#126）
+    expect(units.slice(0, 5).map((unit) => unit.operation)).toEqual([undefined, undefined, undefined, 'defense', undefined]);
     expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
   });
 
   it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の相性・援護）は捨てる。ほかの個性は残す', () => {
     const plan = defaultPlan();
-    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'p2', sight: 'r2' } };
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'early', sight: 'r2' } };
     plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: { matchup: 'm1', support: 's1' } };
     plan.army.units[2] = { ...plan.army.units[2], commanderId: 'charger', traits: { matchup: 'm2', support: 's2' } };
     const units = normalizePlan(plan).army.units;
-    expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'p2', sight: 'r2' });
-    expect(units[1].traits).toEqual({ post: 'base' });
+    expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'early', sight: 'r2' });
+    expect('traits' in units[1]).toBe(false);
+    expect(units[1].operation).toBe('defense');
     expect(units[2].traits).toEqual({ matchup: 'm2', support: 's2' });
   });
 
@@ -139,6 +142,25 @@ describe('保存した作戦の読み込み', () => {
     expect(units[0].traits).toEqual({ caution: 'low', sight: 'r4' });
     expect('traits' in units[1]).toBe(false);
     expect(units[2].traits).toEqual({ sight: 'r1' });
+  });
+
+  it('前の版の個性「持ち場」が「本陣の前」の部隊は作戦「守勢」にし、前の版の守りの段階（1〜3・迎撃）は既定の段階にそろえる', () => {
+    const saved = defaultPlan();
+    saved.army.units[0].traits = { post: 'base', protect: 'p3' } as never;
+    saved.army.units[1].traits = { post: 'front', protect: 'intercept', caution: 'high' } as never;
+    // 保存した作戦があれば、そちらを使う
+    saved.army.units[2] = { ...saved.army.units[2], operation: 'offense', traits: { post: 'base' } as never };
+    saved.army.units[3] = { ...saved.army.units[3], operation: 'defense', traits: { protect: 'early' } };
+    saved.army.units[4] = { ...saved.army.units[4], operation: 'bogus' as never };
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units.slice(0, 5).map((unit) => [unit.operation, unit.traits])).toEqual([
+      ['defense', undefined],
+      [undefined, { caution: 'high' }],
+      [undefined, undefined],
+      ['defense', { protect: 'early' }],
+      [undefined, undefined],
+    ]);
   });
 
   it('前の版の「読み」の段階（様子を見る・先を読む）は、既定の段階にそろえる', () => {

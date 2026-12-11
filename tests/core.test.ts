@@ -1220,24 +1220,26 @@ describe('上下を反転した対戦の対称性', () => {
     expect(mismatch).toBeUndefined();
   });
 
-  const AVOID: TraitSetup = { stance: 'avoid' };
-  const POST: TraitSetup = { post: 'base' };
-  const WAIT: TraitSetup = { waiting: 'cue' };
-  const MIXED: Record<string, TraitSetup> = { c1: AVOID, c2: AVOID, c3: POST, a2: POST, a3: POST, a1: WAIT };
-  // null はプリセットの個性のまま動かす
-  const assignments: [string, ((id: string) => TraitSetup) | null][] = [
+  // 部隊に付ける個性と作戦（作戦を指定しなければ攻勢）
+  type Assigned = Pick<UnitSetup, 'traits' | 'operation'>;
+  const AVOID: Assigned = { traits: { stance: 'avoid' } };
+  const DEFENSE: Assigned = { operation: 'defense' };
+  const WAIT: Assigned = { traits: { waiting: 'cue' } };
+  const MIXED: Record<string, Assigned> = { c1: AVOID, c2: AVOID, c3: DEFENSE, a2: DEFENSE, a3: DEFENSE, a1: WAIT };
+  // null はプリセットの個性・作戦のまま動かす
+  const assignments: [string, ((id: string) => Assigned) | null][] = [
     ['プリセットどおり', null],
     ['全員 個性なし', () => ({})],
     ['全員 避ける', () => AVOID],
     ['全員 待ち', () => WAIT],
-    ['全員 本陣の前', () => POST],
+    ['全員 守勢', () => DEFENSE],
     ['混成', (id) => MIXED[id] ?? {}],
   ];
   const cases = ['standard', 'dango', 'spread'].flatMap((preset) =>
     assignments.map(([name, assign]) => [`${preset}・${name}`, preset, assign] as const));
   it.each(cases)('%s のミラー対戦は、両軍が丸めまで含めて上下対称に動き、引き分けになる', (_, preset, assign) => {
     const army = getPreset(preset).army;
-    const enemy = assign ? { units: army.units.map((u) => ({ ...u, traits: assign(u.id) })) } : army;
+    const enemy = assign ? { units: army.units.map((u) => ({ ...u, traits: assign(u.id).traits, operation: assign(u.id).operation })) } : army;
     const { sim, mismatch } = runMirrored(enemy);
     expect(mismatch).toBeUndefined();
     expect(sim.result!.winner).toBe('draw');
@@ -1247,7 +1249,8 @@ describe('上下を反転した対戦の対称性', () => {
     '全部隊が避ける部隊（索敵：%s、慎重さ：%s）のミラー対戦も、両軍が丸めまで含めて上下対称に動く',
     (sight, caution) => {
       const preset = getPreset('standard').army;
-      const army: ArmySetup = { units: preset.units.map((unit) => ({ ...unit, traits: { stance: 'avoid', sight, caution } })) };
+      // 本陣の前の部隊（守勢）も含めて、全部隊を攻勢の避ける部隊にする
+      const army: ArmySetup = { units: preset.units.map((unit) => ({ ...unit, traits: { stance: 'avoid', sight, caution }, operation: undefined })) };
       const { mismatch } = runMirrored(army);
       expect(mismatch).toBeUndefined();
     },

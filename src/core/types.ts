@@ -1,3 +1,4 @@
+import type { Operation } from './operations';
 import type { TraitSetup } from './traits';
 
 export type Side = 'player' | 'enemy';
@@ -45,6 +46,8 @@ export interface UnitSetup {
   commanderId?: string;
   /** 部隊の個性。指定しない個性は既定の段階になる（src/core/traits.ts） */
   traits?: TraitSetup;
+  /** 部隊（武将）の作戦。指定しなければ攻勢（src/core/operations.ts） */
+  operation?: Operation;
 }
 
 /** 一軍の編制・配置・指示 */

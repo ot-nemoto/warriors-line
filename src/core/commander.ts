@@ -1,5 +1,6 @@
 import { EPS } from './config';
 import { dist } from './geometry';
+import { DEFAULT_OPERATION, type Operation } from './operations';
 import type { Traits } from './traits';
 import type { Reaction, Side, UnitType, Vec } from './types';
 
@@ -20,6 +21,8 @@ export interface UnitView {
   moving?: boolean;
   /** 味方の部隊だけ：部隊の個性（敵の部隊では見せない） */
   traits?: Traits;
+  /** 味方の部隊だけ：部隊の作戦（敵の部隊では見せない） */
+  operation?: Operation;
   /** 味方の部隊だけ：いま出ている指示の、武将が選んだ狙いの id */
   aim?: string;
   /** 味方の部隊だけ：いま出ている指示が敵へ向かう指示（attack）なら、その敵の id */
@@ -53,6 +56,8 @@ export interface BattlefieldView {
   currentAim?: string;
   /** 自分の部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
+  /** 自分の部隊の作戦（指定がなければ攻勢） */
+  operation: Operation;
   /** 個性「索敵」の段階に応じた索敵範囲（マス）。部隊の中心から、この距離以内の敵が見えている */
   sightRange: number;
 }
@@ -92,7 +97,8 @@ export interface Commander {
 export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
-  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'reactionRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'sightRange'> & { goals: Record<Side, Vec> },
+  context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'reactionRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'sightRange'>
+    & Partial<Pick<BattlefieldView, 'operation'>> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -105,6 +111,8 @@ export function battlefieldViewFor(
     ownGoal: context.goals[self.side],
     enemyGoal: context.goals[enemySide],
     traits: context.traits,
+    // 作戦を指定しなければ攻勢（UnitSetup と同じ）
+    operation: context.operation ?? DEFAULT_OPERATION,
     sightRange: context.sightRange,
     ...(context.currentIntent && { currentIntent: context.currentIntent }),
     ...(context.currentAim !== undefined && { currentAim: context.currentAim }),

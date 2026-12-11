@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG, makeConfig, type DamageMode, type GameConfig } from '../core/config';
+import { DEFAULT_OPERATION, isOperation, type Operation } from '../core/operations';
 import { TRAITS, TRAIT_IDS, type TraitId, type TraitSetup } from '../core/traits';
 import type { ArmySetup, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange } from '../core/validate';
@@ -115,15 +116,15 @@ export function configFor(plan: PlayerPlan): GameConfig {
 }
 
 /**
- * 前の版の武将の型を、同じ動きになる個性に読み替える（型は 0008 でなくした）。
+ * 前の版の武将の型を、同じ動きになる個性と作戦に読み替える（型は 0008 でなくした。守将型は作戦「守勢」）。
  * 突撃型（charger）は個性なしになる。
  * dropped は、その型では効かなかったので、保存してあっても捨てる個性（今はどの部隊にも効くので、残すと動きが変わる。#102 のレビュー）
  */
-const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, { traits: TraitSetup; dropped: readonly TraitId[] }>> = {
+const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, { traits: TraitSetup; operation?: Operation; dropped: readonly TraitId[] }>> = {
   charger: { traits: {}, dropped: [] },
   waiter: { traits: { waiting: 'cue' }, dropped: [] },
   raider: { traits: { stance: 'avoid' }, dropped: ['matchup', 'support'] },
-  guard: { traits: { post: 'base' }, dropped: ['matchup', 'support'] },
+  guard: { traits: {}, operation: 'defense', dropped: ['matchup', 'support'] },
 };
 
 /** 初期状態：青は槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通す）。赤は最初のプリセット */
@@ -168,9 +169,10 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
 /**
  * 読み込んだ作戦を、今の画面で扱える形にそろえる。
  * - 部隊は武将の判断で動くので、経路と進軍の合図を外し、全部隊に武将を付ける
- * - 前の版の武将の型は、同じ動きになる個性に読み替える（LEGACY_COMMANDER_TRAITS）。保存した個性があれば、そちらを優先する。
+ * - 前の版の武将の型は、同じ動きになる個性と作戦に読み替える（LEGACY_COMMANDER_TRAITS）。保存した個性があれば、そちらを優先する。
  *   ただし、その型では効かなかった個性は捨てる
- * - 個性は、今ある個性と段階の指定だけを残す（normalizeTraits）
+ * - 個性は、今ある個性と段階の指定だけを残す（normalizeTraits）。前の版の守りの段階（1〜3・迎撃）は、既定の段階になる
+ * - 作戦は、守勢だけを残す（攻勢は既定なので持たない）。前の版の個性「持ち場」が「本陣の前」の部隊は守勢にする
  * - 前の版の、敵の部隊に付けた武将（enemyCommanders）は捨てる
  * - 赤の編制も、同じように部隊の形をそろえる。赤の編制がない（前の版）か、形が崩れていれば、選んでいたプリセットの写しにする
  * - 知らないプリセットを選んでいたら、最初のプリセットにする
@@ -207,6 +209,11 @@ function normalizeUnits(units: UnitSetup[]): void {
     const legacy = typeof unit.commanderId === 'string' && Object.hasOwn(LEGACY_COMMANDER_TRAITS, unit.commanderId)
       ? LEGACY_COMMANDER_TRAITS[unit.commanderId]
       : undefined;
+    // 前の版の個性「持ち場」が「本陣の前」の部隊は、作戦「守勢」にする（#126）。保存した作戦があれば、そちらを使う
+    const legacyPost = typeof unit.traits === 'object' && unit.traits !== null && (unit.traits as Record<string, unknown>).post === 'base';
+    const operation = isOperation(unit.operation) ? unit.operation : legacyPost ? 'defense' : legacy?.operation;
+    if (operation && operation !== DEFAULT_OPERATION) unit.operation = operation;
+    else delete unit.operation;
     // 保存した個性は、先に今ある個性と段階だけにそろえる（形の崩れた値で、読み替えた個性を消さないため）
     const saved: Record<string, unknown> = { ...normalizeTraits(unit.traits) };
     for (const id of legacy?.dropped ?? []) delete saved[id];

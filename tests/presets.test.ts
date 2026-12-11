@@ -21,14 +21,17 @@ describe('敵プリセット', () => {
       expect(unit.marchStart, unit.id).toBeUndefined();
     }
   });
-  it('各プリセットの個性の割り当ては、説明どおり', () => {
+  it('各プリセットの個性と作戦の割り当ては、説明どおり', () => {
     const assigned = (id: string) => Object.fromEntries(PRESETS.find((p) => p.id === id)!.army.units.map((u) => [u.id, u.traits]));
-    const POST = { post: 'base' };
+    const operations = (id: string) => Object.fromEntries(PRESETS.find((p) => p.id === id)!.army.units.map((u) => [u.id, u.operation]));
     const AVOID = { stance: 'avoid' };
-    expect(assigned('standard')).toEqual({
+    expect(Object.values(assigned('standard')).every((traits) => traits === undefined)).toBe(true);
+    // 標準型の本陣前の 3 部隊は守勢、ほかは攻勢（指定なし）
+    expect(operations('standard')).toEqual({
       s1: undefined, s2: undefined, s3: undefined, s4: undefined, c1: undefined, a1: undefined, c2: undefined,
-      c3: POST, a2: POST, a3: POST,
+      c3: 'defense', a2: 'defense', a3: 'defense',
     });
+    for (const id of ['dango', 'spread']) expect(Object.values(operations(id)).every((operation) => operation === undefined)).toBe(true);
     expect(Object.values(assigned('dango')).every((traits) => traits === undefined)).toBe(true);
     expect(assigned('spread')).toEqual({
       l1: AVOID, l2: AVOID, l3: AVOID, r1: AVOID, r2: AVOID, r3: AVOID,

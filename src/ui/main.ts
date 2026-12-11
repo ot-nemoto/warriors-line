@@ -6,6 +6,7 @@ import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange, validateArmy } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
+import { DEFAULT_OPERATION, isOperation, OPERATION_IDS, OPERATIONS, resolveOperation } from '../core/operations';
 import { aimLabel } from '../data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
@@ -57,8 +58,8 @@ const REACTION_LABEL: Record<Reaction, string> = { advance: '進む', hold: '止
 const unitLabel = (unit: UnitSetup, index: number) => `${index + 1} ${TYPE_NAME[unit.type]}`;
 /** 部隊の索敵範囲（マス。個性「索敵」） */
 const sightRangeOf = (unit: UnitSetup, cfg: { sightRange: Readonly<Record<string, number>> }) => cfg.sightRange[resolveTraits(unit.traits).sight];
-/** 盤面の駒に付ける印（動き方の目立つ個性。traitMark） */
-const commanderMark = (unit: UnitSetup) => traitMark(resolveTraits(unit.traits));
+/** 盤面の駒に付ける印（動き方の目立つ作戦・個性。traitMark） */
+const commanderMark = (unit: UnitSetup) => traitMark(resolveTraits(unit.traits), resolveOperation(unit.operation));
 /** 開戦前の向き：敵陣の側 */
 const startHeading = (unit: UnitSetup, side: Side) => initialHeading(unit.pos, [], side);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -123,7 +124,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
             </div>
           </div>
           <h3 class="army-heading" id="army-heading">両軍の部隊</h3>
-          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、基本は敵の本陣を目指します。</p>
+          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・作戦・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、作戦が攻勢（既定）なら敵の本陣を、守勢なら自軍の本陣の前を守ります。</p>
           <div class="setup-tabs" role="tablist" aria-labelledby="army-heading">
             ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
@@ -339,21 +340,35 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         <div class="setting-row"><span class="setting-name" id="${side}-type">兵種</span>
           ${segmented(`${side}-type`, 'type', (Object.keys(TYPE_NAME) as UnitType[]).map((type) => ({ value: type, label: TYPE_NAME[type] })), sharedValue(units, (unit) => unit.type))}
         </div>
+        ${operationControl(units, side)}
         ${traitControls(units, side)}
-      </div>` : '<p class="small">部隊を選ぶと、兵種・個性を変えられます。</p>'}`;
+      </div>` : '<p class="small">部隊を選ぶと、兵種・作戦・個性を変えられます。</p>'}`;
   }
 
   /** 部隊の個性の段階（指定がなければ既定の段階） */
   const traitLevelOf = <T extends TraitId>(unit: UnitSetup, id: T): TraitLevel<T> => resolveTraits(unit.traits)[id];
 
-  /** 部隊の個性の組み合わせで、個性 id が効くか（traitInEffect） */
-  const traitApplies = (unit: UnitSetup, id: TraitId) => traitInEffect(resolveTraits(unit.traits), id);
+  /** 部隊の作戦と個性の組み合わせで、個性 id が効くか（traitInEffect） */
+  const traitApplies = (unit: UnitSetup, id: TraitId) => traitInEffect(resolveTraits(unit.traits), resolveOperation(unit.operation), id);
 
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
-    stance: '持ち場が「前へ出る」部隊',
-    caution: '戦い方が「避ける」で、持ち場が「前へ出る」部隊',
+    stance: '作戦が「攻勢」の部隊',
+    caution: '作戦が「攻勢」で、戦い方が「避ける」部隊',
+    protect: '作戦が「守勢」の部隊',
   };
+
+  /** 選んだ部隊の作戦の選択欄（個性とは別の欄）。prefix は、軍ごとの欄で id を分けるため */
+  function operationControl(units: UnitSetup[], prefix: string): string {
+    const current = sharedValue(units, (unit) => resolveOperation(unit.operation));
+    const options: Segment[] = OPERATION_IDS.map((id) => ({
+      value: id, label: OPERATIONS[id].name, title: `${OPERATIONS[id].name}${id === DEFAULT_OPERATION ? '（既定）' : ''}`, isDefault: id === DEFAULT_OPERATION,
+    }));
+    return `<div class="setting-row operation-control"><span class="setting-name" id="${prefix}-operation">作戦</span>
+      ${segmented(`${prefix}-operation`, 'operation', options, current)}
+      <p class="small trait-description">${current === undefined ? '軍として、武将ごとに攻勢か守勢かを決める。' : `<strong>${esc(OPERATIONS[current].name)}</strong>：${esc(OPERATIONS[current].description)}`}</p>
+    </div>`;
+  }
 
   /** 選んだ部隊に、個性が効くかどうかの注記。効かない部隊だけなら、選択欄を薄くする */
   function traitApplicability(units: UnitSetup[], id: TraitId): { inactive: boolean; note: string } {
@@ -479,7 +494,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   /**
-   * 軍 side の選んだ部隊の兵種（field が 'type'）か個性（field が個性の ID）を、value にそろえる。
+   * 軍 side の選んだ部隊の兵種（field が 'type'）か作戦（field が 'operation'）か個性（field が個性の ID）を、value にそろえる。
    * 欄を作り直したあと、押したボタンにフォーカスを戻す
    */
   function setField(side: Side, field: string, value: string): void {
@@ -488,6 +503,12 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     if (field === 'type') {
       if (!Object.hasOwn(TYPE_NAME, value)) return;
       for (const unit of units) unit.type = value as UnitType;
+    } else if (field === 'operation') {
+      if (!isOperation(value)) return;
+      for (const unit of units) {
+        if (value === DEFAULT_OPERATION) delete unit.operation;
+        else unit.operation = value;
+      }
     } else if (Object.hasOwn(TRAITS, field) && Object.hasOwn(TRAITS[field as TraitId].levels, value)) {
       for (const unit of units) unit.traits = { ...unit.traits, [field]: value };
     } else return;

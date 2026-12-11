@@ -1,3 +1,4 @@
+import type { Operation } from '../core/operations';
 import type { TraitSetup } from '../core/traits';
 import type { ArmySetup, UnitSetup, UnitType, Vec } from '../core/types';
 import { GENERAL_ID } from './commanders';
@@ -16,19 +17,19 @@ export interface Preset {
 
 const P = (x: number, y: number): Vec => ({ x, y });
 /** reaction は型の都合で持つだけで、武将を付けた部隊では使われない */
-const u = (id: string, type: UnitType, x: number, y: number, traits?: TraitSetup): UnitSetup => ({
-  id, type, pos: P(x, y), path: [], reaction: 'advance', commanderId: GENERAL_ID, ...(traits && { traits }),
+const u = (id: string, type: UnitType, x: number, y: number, traits?: TraitSetup, operation?: Operation): UnitSetup => ({
+  id, type, pos: P(x, y), path: [], reaction: 'advance', commanderId: GENERAL_ID, ...(traits && { traits }), ...(operation && { operation }),
 });
 /** 戦場の端を進み、敵を避けて本陣を狙う */
 const AVOID: TraitSetup = { stance: 'avoid' };
-/** 自陣の本陣の前にとどまって守る */
-const POST: TraitSetup = { post: 'base' };
+/** 作戦「守勢」：自陣の本陣の前にとどまって守る */
+const DEFENSE: Operation = 'defense';
 
-/** 1. 標準型：槍4・騎馬3・弓3。前の7部隊は敵の本陣へ攻め込み、本陣前の3部隊（持ち場：本陣の前）が守る */
+/** 1. 標準型：槍4・騎馬3・弓3。前の7部隊は敵の本陣へ攻め込み、本陣前の3部隊（作戦：守勢）が守る */
 const standard: Preset = {
   id: 'standard',
   name: '標準型',
-  description: '前衛に槍4、その後ろに騎馬2・弓1の主力7部隊が敵の本陣へ攻め込む。騎馬1・弓2（持ち場：本陣の前）が本陣前に残って守る。',
+  description: '前衛に槍4、その後ろに騎馬2・弓1の主力7部隊が敵の本陣へ攻め込む。騎馬1・弓2（作戦：守勢）が本陣前に残って守る。',
   army: {
     units: [
       u('s1', 'spear', 3.5, 7),
@@ -38,9 +39,9 @@ const standard: Preset = {
       u('c1', 'cavalry', 4, 8),
       u('a1', 'archer', 5, 8),
       u('c2', 'cavalry', 6, 8),
-      u('c3', 'cavalry', 5, 9, POST),
-      u('a2', 'archer', 4, 9.5, POST),
-      u('a3', 'archer', 6, 9.5, POST),
+      u('c3', 'cavalry', 5, 9, undefined, DEFENSE),
+      u('a2', 'archer', 4, 9.5, undefined, DEFENSE),
+      u('a3', 'archer', 6, 9.5, undefined, DEFENSE),
     ],
   },
 };

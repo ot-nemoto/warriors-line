@@ -1,5 +1,6 @@
 import { battlefieldViewFor, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
+import { resolveOperation, type Operation } from './operations';
 import { resolveTraits, type Traits } from './traits';
 import { add, dist, headingOf, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
 import type {
@@ -63,6 +64,8 @@ interface UnitState {
   detour: { blocker: UnitState; direction: 1 | -1 } | null;
   /** 部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
+  /** 部隊の作戦（指定がなければ攻勢） */
+  operation: Operation;
   /** 割り当てた武将。いれば path と reaction を武将が決める */
   commander?: Commander;
   orderIntent?: OrderIntent;
@@ -179,6 +182,7 @@ export class Simulation {
         targetFromRipple: false,
         detour: null,
         traits: resolveTraits(unit.traits),
+        operation: resolveOperation(unit.operation),
         ...(commander && { commander }),
       });
     }
@@ -358,9 +362,10 @@ export class Simulation {
       engaged: this.engagedEnemies(u).length > 0,
       contacted: this.contacted.has(u.id),
       moving: u.pathIdx < u.path.length,
-      // 武将が自軍の部隊の動きを合わせられるように、味方の部隊にだけ個性と今の指示を見せる（#104）
+      // 武将が自軍の部隊の動きを合わせられるように、味方の部隊にだけ個性・作戦と今の指示を見せる（#104）
       ...(u.side === viewer && {
         traits: u.traits,
+        operation: u.operation,
         ...(u.orderAim !== undefined && { aim: u.orderAim }),
         ...(u.orderIntent?.kind === 'attack' && { target: u.orderIntent.target }),
       }),
@@ -381,7 +386,7 @@ export class Simulation {
       enemy: { player: this.toCommander(this.goals.player, 'enemy'), enemy: this.toCommander(this.goals.enemy, 'enemy') },
     };
     const orders = units.map((u, i) => u.commander?.decide(
-      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, sightRange: this.cfg.sightRange[u.traits.sight] }),
+      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation, sightRange: this.cfg.sightRange[u.traits.sight] }),
     ));
     units.forEach((u, i) => {
       const order = orders[i];

@@ -1,6 +1,7 @@
 import { EPS, type GameConfig } from './config';
 import { dist } from './geometry';
 import type { Commander } from './commander';
+import { operationErrors } from './operations';
 import { traitErrors } from './traits';
 import type { ArmySetup, MarchStart, Side } from './types';
 
@@ -30,6 +31,7 @@ export function validateArmy(
       errors.push(`存在しない武将: ${u.id} (${u.commanderId})`);
     }
     errors.push(...traitErrors(u.traits, u.id));
+    errors.push(...operationErrors(u.operation, u.id));
     ids.add(u.id);
     const { x, y } = u.pos;
     if (x < -EPS || x > cfg.fieldSize + EPS || y < yMin - EPS || y > yMax + EPS) {

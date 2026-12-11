@@ -24,9 +24,8 @@ export const AIMS: Readonly<Record<AimId, AimDefinition>> = Object.freeze({
 });
 
 /**
- * 同じ点数のときの狙いの優先順（前ほど優先）。個性で足す狙いを先に、部隊の基本の狙い（持ち場を守る・敵の本陣を目指す）を最後に置く。
- * 「自軍の本陣を守る」は先頭に置く。個性「守り」では点数がほかより高いが、守る範囲のちょうど端で同じ点数になるため。
- * 守りが「迎撃」の部隊が本陣への競争に負けそうなとき（#104）は基本の狙いと同じ点数なので、この順で、援護・相性・基本の狙いより先に選ぶ（本陣を取られると負けるため）。
+ * 同じ点数のときの狙いの優先順（前ほど優先）。作戦・個性で足す狙いを先に、部隊の基本の狙い（持ち場を守る・敵の本陣を目指す）を最後に置く。
+ * 「自軍の本陣を守る」（守勢の部隊が迎え撃ちに出る）は先頭に置く。基本の狙いと同じ点数なので、この順で、援護・相性・持ち場で待つより先に選ぶ（本陣を取られると負けるため）。
  * 援護を相性より先にするのは、劣勢な味方を放っておくと、全滅（負け条件）に近づくため
  */
 export const AIM_PRIORITY: readonly AimId[] = Object.freeze(['defend', 'wait', 'support', 'matchup', 'post', 'raid']);
@@ -37,8 +36,11 @@ export const AIM_PRIORITY: readonly AimId[] = Object.freeze(['defend', 'wait', '
  */
 export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Object.freeze({ none: 0, m1: 1.5, m2: 3, m3: 4.5 });
 
-/** 個性「守り」の段階ごとの、守る範囲（自軍の本陣の中心からの距離、マス）。0 なら戻らない。「迎撃」は 3 と同じ範囲に、本陣への競争の見積もり（#104）を足す */
-export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ none: 0, p1: 3, p2: 4, p3: 5, intercept: 5 });
+/**
+ * 個性「守り」の段階ごとの、守勢の部隊が迎え撃ちに出る距離（見えている敵の、自軍の本陣の中心からの距離、マス）。
+ * 「見えたらすぐ」は距離を問わない（索敵範囲で見えたら出る）
+ */
+export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ near: 2, normal: 3, early: 5, sighted: Infinity });
 
 /** 個性「援護」の段階ごとの、助けに行く味方までの距離（マス）。0 なら助けに行かない */
 export const SUPPORT_REACH: Readonly<Record<TraitLevel<'support'>, number>> = Object.freeze({ none: 0, s1: 3, s2: 5, s3: 8 });
