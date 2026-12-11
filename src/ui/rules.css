@@ -148,3 +148,24 @@
 .rules-traits dt { font-weight: 650; margin-top: 6px; }
 .rules-traits dd { margin: 2px 0 0; }
 .rules-traits ul { margin: 2px 0 0; padding-left: 1.2em; }
+
+/* 個性の見本（#120） */
+.rules-demo { margin-top: 16px; }
+.rules-demo-choice { align-items: center; gap: 8px; flex-wrap: wrap; }
+.rules-demo-text { display: grid; gap: 6px; margin: 12px 0; font-size: 13px; line-height: 1.65; }
+.rules-demo-text div { display: grid; grid-template-columns: 5em 1fr; gap: 8px; }
+.rules-demo-text dt { font-weight: 650; }
+.rules-demo-text dd { margin: 0; }
+.rules-demo-boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rules-demo-boards figure { margin: 0; }
+.rules-demo-boards figcaption { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.rules-demo-boards canvas { width: 100%; height: auto; display: block; }
+.rules-demo-aim { font-size: 13px; font-weight: 650; margin: 4px 0 0; min-height: 1.65em; }
+.rules-demo-legend { font-size: 12px; color: #444; }
+.rules-demo-range { color: #c26a12; font-weight: 650; }
+.rules-demo-controls { align-items: center; gap: 8px; flex-wrap: wrap; }
+.rules-demo-controls output { font-variant-numeric: tabular-nums; margin-left: auto; }
+#demo-seek { width: 100%; margin-top: 8px; }
+@media (max-width: 740px) {
+  .rules-demo-boards { grid-template-columns: 1fr; }
+}

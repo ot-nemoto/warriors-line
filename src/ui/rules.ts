@@ -2,6 +2,7 @@ import { makeConfig, type GameConfig } from '../core/config';
 import { TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId } from '../core/traits';
 import { MATCHUP_REACH, PROTECT_RANGE, SUPPORT_REACH } from '../data/aims';
 import './rules.css';
+import { mountTraitDemo, traitDemoSection } from './traitDemo';
 
 const NUMBER = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 2 });
 const fmt = (value: number) => NUMBER.format(value);
@@ -97,7 +98,7 @@ export function showRules(root: HTMLElement, cfg: GameConfig, playbackRate: numb
         </table>
       </section>
     </div>
-
+${traitDemoSection()}
     <section class="rules-card rules-current" aria-labelledby="current-title">
       <h2 id="current-title">現在のルール</h2>
       <table class="rules-table">
@@ -180,5 +181,9 @@ export function showRules(root: HTMLElement, cfg: GameConfig, playbackRate: numb
 
   updateMotion();
   updateAngle();
-  return stopDemo;
+  const stopTraitDemo = mountTraitDemo(root, playbackRate);
+  return () => {
+    stopDemo();
+    stopTraitDemo();
+  };
 }
