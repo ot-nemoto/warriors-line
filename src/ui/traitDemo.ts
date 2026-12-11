@@ -2,13 +2,15 @@ import type { Frame } from '../core/types';
 import { TRAITS, traitLevelInfo, type TraitId, type TraitLevel } from '../core/traits';
 import { aimLabel } from '../data/aims';
 import {
-  aimAt, battleUnitId, demoConfig, demoLevels, runTraitDemo, TRAIT_DEMOS, type TraitDemo,
+  aimAt, battleUnitId, demoConfig, demoLevels, demoTraits, runTraitDemo, TRAIT_DEMOS, type TraitDemo,
 } from '../data/traitDemos';
-import { drawField, drawSightRange, drawUnit, setupCanvas, View } from './render';
+import { drawField, drawSightRange, drawUnit, setupCanvas, View, VIEW } from './render';
+import type { GameConfig } from '../core/config';
+import type { Vec } from '../core/types';
 
 /**
  * 「戦闘の仕様」の画面の「個性の見本」（#120）。
- * 同じ場面を、左は見る部隊の個性なし（既定の段階）、右は選んだ段階で動かし、同じ時刻にそろえて並べて再生する。
+ * 同じ場面を、左は見る部隊の個性の既定の段階（多くは「なし」）、右は選んだ段階で動かし、同じ時刻にそろえて並べて再生する。
  */
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -16,6 +18,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const STEP_SECONDS = 0.5;
 const REASON: Record<string, string> = { goal: '本陣に着いた', annihilation: '全滅' };
 const WINNER: Record<string, string> = { player: '味方', enemy: '敵', draw: '引き分け' };
+/** 個性の段階の距離の円の色（索敵範囲の橙と見分ける。rules.css の .rules-demo-range と同じ色） */
+const LEVEL_RANGE_COLOR = '#2e8b57';
 
 type DemoRun = ReturnType<typeof runTraitDemo>;
 
@@ -23,7 +27,7 @@ export function traitDemoSection(): string {
   return `
     <section class="rules-card rules-demo" aria-labelledby="demo-title">
       <h2 id="demo-title">個性の見本</h2>
-      <p>同じ場面を、左は個性なし、右は選んだ段階で動かして並べます。丸で囲んだ部隊（見る部隊）だけに個性を付け、ほかの部隊は個性を持たず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま個性の効き目です。ルールは既定の値で動かします。</p>
+      <p>同じ場面を、左は個性の既定の段階（多くの個性では「なし」）、右は選んだ段階で動かして並べます。丸で囲んだ部隊（見る部隊）だけに個性を付け、ほかの部隊は個性を持たず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま個性の効き目です。ルールは既定の値で動かします。</p>
       <div class="rules-demo-choice row">
         <label for="demo-trait">個性</label>
         <select id="demo-trait">${TRAIT_DEMOS.map((demo) => `<option value="${demo.trait}">${esc(TRAITS[demo.trait].name)}</option>`).join('')}</select>
@@ -79,6 +83,19 @@ function drawTrail(ctx: CanvasRenderingContext2D, view: View, frames: readonly F
   ctx.restore();
 }
 
+/** 個性の段階の距離の円（緑の破線） */
+function drawLevelRange(ctx: CanvasRenderingContext2D, view: View, center: Vec, radius: number): void {
+  const c = view.toScreen(center);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, radius * VIEW.scale, 0, Math.PI * 2);
+  ctx.strokeStyle = LEVEL_RANGE_COLOR;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 4]);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** 個性の見本を動かす。戻り値は止める関数 */
 export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => void {
   const $ = <E extends HTMLElement>(id: string) => root.querySelector<E>(`#${id}`)!;
@@ -93,7 +110,8 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   });
 
   let demo: TraitDemo = TRAIT_DEMOS[0];
-  let level = '';
+  /** 左右の盤面の段階（左は既定の段階） */
+  let levels: [string, string] = ['', ''];
   let runs: [DemoRun, DemoRun] | undefined;
   let view: View | undefined;
   let t = 0;
@@ -115,28 +133,46 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   }
 
   function selectLevel(lv: string): void {
-    level = lv;
     const cfg = demoConfig(demo);
     view = new View(cfg);
-    const none = TRAITS[demo.trait].defaultLevel;
-    runs = [runTraitDemo(demo, none as never), runTraitDemo(demo, lv as never)];
+    const base = TRAITS[demo.trait].defaultLevel;
+    levels = [base, lv];
+    runs = [runTraitDemo(demo, base as never), runTraitDemo(demo, lv as never)];
     const trait = TRAITS[demo.trait].name;
-    boards[0].title.textContent = `${trait}：${levelName(none)}（個性なし）`;
+    boards[0].title.textContent = `${trait}：${levelName(base)}（${base === 'none' ? '個性なし' : '既定'}）`;
     boards[1].title.textContent = `${trait}：${levelName(lv)}`;
     boards[1].title.title = traitLevelInfo(demo.trait, lv as TraitLevel<TraitId>).description;
     for (const board of boards) {
       board.ctx = setupCanvas(board.canvas, view);
       board.canvas.style.width = '';
     }
-    // 凡例には半径だけを出すので、位置はどこでもよい
-    const range = demo.range?.(lv as never, { x: 0, y: 0 });
-    root.querySelector('#demo-legend')!.innerHTML =
-      '丸で囲んだ部隊＝見る部隊（個性を付けた部隊）。黒の点線＝見る部隊が通った道' +
-      (range ? `　<span class="rules-demo-range">橙の破線</span>＝右の段階の${esc(range.label)}（${range.radius} マス）` : '');
+    root.querySelector('#demo-legend')!.innerHTML = legend(cfg);
     seek.max = String(Math.round(end() / cfg.dt));
     t = 0;
     playing = false;
     render();
+  }
+
+  /** 見る部隊の索敵範囲（左右で同じ。見本の requires か、索敵の既定の段階） */
+  function sightRadius(cfg: GameConfig): number {
+    const sight = demoTraits(demo, levels[1] as never).sight ?? TRAITS.sight.defaultLevel;
+    return cfg.sightRange[sight];
+  }
+
+  function legend(cfg: GameConfig): string {
+    const parts = [
+      '丸で囲んだ部隊＝見る部隊（個性を付けた部隊）。黒の点線＝見る部隊が通った道',
+      `<span class="rules-demo-sight">橙の破線</span>＝見る部隊の索敵範囲（${sightRadius(cfg)} マス。見えている敵にだけ、考えて動く）`,
+    ];
+    if (demo.range) {
+      // 凡例には半径だけを出すので、位置はどこでもよい
+      const [left, right] = levels.map((lv) => demo.range!(lv as never, { x: 0, y: 0 }));
+      if (demo.trait === 'protect' && levels.includes('sighted')) parts.push('「見えたらすぐ」は距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円を描かない');
+      const label = (left ?? right)?.label;
+      const size = (side: string, lv: string, r: typeof left) => `${side}（${esc(levelName(lv))}）${r ? `${r.radius} マス` : '円なし'}`;
+      if (label) parts.push(`<span class="rules-demo-range">緑の破線</span>＝それぞれの段階の${esc(label)}（${size('左', levels[0], left)}、${size('右', levels[1], right)}）`);
+    }
+    return parts.join('　');
   }
 
   function render(): void {
@@ -147,10 +183,10 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       const f = frameAt(run);
       drawField(ctx!, view!, []);
       const self = f.units.find((u) => u.id === subject);
-      if (i === 1 && demo.range && self) {
-        const range = demo.range(level as never, self);
-        if (range) drawSightRange(ctx!, view!, range.center, range.radius);
-      }
+      if (self) drawSightRange(ctx!, view!, self, sightRadius(view!.cfg));
+      // 守りの円は自軍の本陣が中心なので、見る部隊が全滅しても描く（見る部隊が中心の円は、range が undefined を返す）
+      const range = demo.range?.(levels[i] as never, self);
+      if (range) drawLevelRange(ctx!, view!, range.center, range.radius);
       drawTrail(ctx!, view!, run.frames, subject, f);
       for (const u of f.units) drawUnit(ctx!, view!, u, u.heading, u.side, u.type, u.strength, { selected: u.id === subject });
       const label = aimLabel(aimAt(run.events, subject, f.time));
