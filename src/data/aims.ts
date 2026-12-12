@@ -37,7 +37,7 @@ export const AIM_PRIORITY: readonly AimId[] = Object.freeze(['defend', 'wait', '
 export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Object.freeze({ none: 0, m1: 1.5, m2: 3, m3: 4.5 });
 
 /**
- * 個性「迎撃」の段階ごとの、守勢の部隊が迎え撃ちに出る距離（見えている敵の、自軍の本陣の中心からの距離、マス）。
+ * 個性「迎撃」の段階ごとの、守勢の部隊が迎え撃ちに出る距離（見えている敵の、自分（部隊の中心）からの距離、マス。#135）。
  */
 export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ near: 2, normal: 3, early: 4 });
 

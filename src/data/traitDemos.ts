@@ -62,17 +62,18 @@ const protectDemo: TraitDemo = {
   name: '迎撃',
   choices: ['sight', 'protect'],
   initial: [{ sight: 'r2', protect: 'normal' }, { sight: 'r2', protect: 'early' }],
-  scene: '槍隊（見る部隊）は作戦「守勢」で、自軍の本陣から 2 マスの持ち場で待つ。敵の騎馬隊が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。',
-  point: '迎撃の段階は、守勢の部隊が迎え撃ちに出るタイミング。見えている敵が自軍の本陣から緑の円の中に入ると、持ち場を出て迎え撃ちに行く（慎重は 2 マス、標準は 3 マス、積極は 4 マス）。この場面では、敵がその距離に入る前に索敵範囲（橙の円）で見えているので、索敵によらず同じ時刻に出る。早く出るほど、本陣から遠いところで敵を止める（慎重と標準は、敵が持ち場のすぐ横を通るので、ぶつかる所は同じになり、出る時刻だけが違う）。この場面では、どの組み合わせでも敵を止める。',
+  scene: '槍隊（見る部隊）は作戦「守勢」で、自軍の本陣から 2 マスの持ち場で待つ。敵の槍隊（見る部隊と同じ兵種）が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。',
+  point: '迎撃の段階は、守勢の部隊が迎え撃ちに出るタイミング。敵が索敵範囲（橙の円）に入って見えると、持ち場にとどまったまま、敵の方へ向きだけを変えておく。見えている敵が見る部隊の周りの緑の円の中に入ると、持ち場を出て迎え撃ちに行く（慎重は 2 マス、標準は 3 マス、積極は 4 マス）。積極の 4 マスより索敵範囲が狭い（至近・近距離）と、敵が見えてから出るので遅れる（至近では標準と同じ時刻）。早く出るほど、本陣から遠いところで敵を止める。この場面では、どの組み合わせでも敵を止める。',
   subject: 'me',
   setup: (traits) => ({
     player: { units: [subject('me', 'spear', P(5, 2), traits, 'defense')] },
-    enemy: { units: [march('cavalry', 'cavalry', P(9.5, 8), [OWN_BASE])] },
+    enemy: { units: [march('spear', 'spear', P(9.5, 8), [OWN_BASE])] },
   }),
   duration: 20,
-  range: (traits) => ({
-    center: OWN_BASE, radius: PROTECT_RANGE[traits.protect ?? TRAITS.protect.defaultLevel], label: '迎え撃ちに出る距離（自軍の本陣から）',
-  }),
+  // 迎撃の距離は、見る部隊から測る（#135）。見る部隊が全滅したら描かない
+  range: (traits, self) => self && {
+    center: self, radius: PROTECT_RANGE[traits.protect ?? TRAITS.protect.defaultLevel], label: '迎え撃ちに出る距離（見る部隊から）',
+  },
 };
 
 /**
