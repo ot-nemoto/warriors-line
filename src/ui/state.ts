@@ -149,9 +149,12 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   // 前の版の個性「読み」（insight）は、個性「索敵」（sight）にした（#125）。段階（1〜5）はそのまま引き継ぎ、
   // 「なし」など今はない段階は、下で既定の段階にそろう
-  const saved: object = Object.hasOwn(raw, 'insight') && !Object.hasOwn(raw, 'sight')
+  let saved: object = Object.hasOwn(raw, 'insight') && !Object.hasOwn(raw, 'sight')
     ? { ...raw, sight: (raw as Record<string, unknown>).insight }
     : raw;
+  // 前の版の援護の段階（1〜3：届く範囲）は、救援にする（#138）
+  const support = (saved as Record<string, unknown>).support;
+  if (Object.hasOwn(saved, 'support') && (support === 's1' || support === 's2' || support === 's3')) saved = { ...saved, support: 'rescue' };
   const entries = TRAIT_IDS
     .filter((id) => Object.hasOwn(saved, id))
     .map((id) => [id, (saved as Record<string, unknown>)[id]] as const)

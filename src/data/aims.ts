@@ -41,15 +41,6 @@ export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Ob
  */
 export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ near: 2, normal: 3, early: 4 });
 
-/** 個性「援護」の段階ごとの、助けに行く味方までの距離（マス）。0 なら助けに行かない */
-export const SUPPORT_REACH: Readonly<Record<TraitLevel<'support'>, number>> = Object.freeze({ none: 0, s1: 3, s2: 5, s3: 8 });
-
-/**
- * 援護で劣勢を見積もるときの、相性 1 つ分の力の倍率。
- * ゲームの決まり（GameConfig.advantageMultiplier）と同じ値だが、武将の見積もりとして持つ
- */
-export const SUPPORT_MATCHUP_WEIGHT = 1.5;
-
 /** 狙いの id の名前。狙いのない指示や、知らない id なら undefined */
 export function aimLabel(id: string | undefined): string | undefined {
   return id !== undefined && Object.hasOwn(AIMS, id) ? AIMS[id as AimId].label : undefined;

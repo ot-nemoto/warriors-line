@@ -1,7 +1,7 @@
 import { makeConfig, type GameConfig } from '../core/config';
 import { DEFAULT_OPERATION, OPERATION_IDS, OPERATIONS } from '../core/operations';
 import { TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId } from '../core/traits';
-import { MATCHUP_REACH, PROTECT_RANGE, SUPPORT_REACH } from '../data/aims';
+import { MATCHUP_REACH, PROTECT_RANGE } from '../data/aims';
 import './rules.css';
 import { mountTraitDemo, traitDemoSection } from './traitDemo';
 
@@ -15,7 +15,6 @@ export function traitLevelNote(id: TraitId, level: string, cfg: GameConfig): str
     const reach = fmt(MATCHUP_REACH[level as keyof typeof MATCHUP_REACH]);
     return `有利な敵を ${reach} マス近く、不利な敵を ${reach} マス遠くに見る`;
   }
-  if (id === 'support' && level !== 'none') return `届く範囲 ${fmt(SUPPORT_REACH[level as keyof typeof SUPPORT_REACH])} マス`;
   if (id === 'protect') {
     return `見えている敵が自分から ${fmt(PROTECT_RANGE[level as keyof typeof PROTECT_RANGE])} マスに入ったら出る`;
   }
@@ -104,7 +103,7 @@ ${traitDemoSection()}
       <table class="rules-table">
         <tbody>
           <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。移動の向きを変えるときは90度に${fmt((Math.PI / 2) / cfg.moveTurnSpeed)}秒で、その場で回り終えてから進む（1ステップで回り切れるゆるい曲がりは止まらない）。</td></tr>
-          <tr><th scope="row">索敵と反応</th><td>武将は、部隊の索敵範囲（個性「索敵」：${traitLevels('sight').map((level) => `${traitLevelInfo('sight', level).name}：${fmt(cfg.sightRange[level])}マス`).join('、')}）で見えている敵に対してだけ考えて動く。見えていない敵には向かわず、道を選ぶときにも数えない。相性・援護・迎撃・持ち場・待ちの距離が索敵範囲より広くても、見えていない敵は数えない（援護では、劣勢な味方の周りの敵のうち、見えている敵だけで見積もる）。味方の様子は、索敵範囲の外でも分かる。</td></tr>
+          <tr><th scope="row">索敵と反応</th><td>武将は、部隊の索敵範囲（個性「索敵」：${traitLevels('sight').map((level) => `${traitLevelInfo('sight', level).name}：${fmt(cfg.sightRange[level])}マス`).join('、')}）で見えている敵に対してだけ考えて動く。見えていない敵には向かわず、道を選ぶときにも数えない。相性・援護・迎撃・持ち場・待ちの距離が索敵範囲より広くても、見えていない敵は数えない（援護では、味方の相手の敵のうち、見えている敵だけで見積もる）。味方の様子は、索敵範囲の外でも分かる。</td></tr>
           <tr><th scope="row">反応と接敵</th><td>部隊は、中心間${cfg.reactionRadius}マス（反応する距離。全部隊で同じ）に入った敵に反応する（戦う・通り抜ける・引く）。敵から引いている部隊は、狙っている敵が反応する距離の外へ出ても、距離の中にほかの敵がおらず、まだ下がれるなら、部隊の慎重さに応じた距離（${CAUTION_LEVELS.map((level) => `${TRAITS.caution.levels[level].name}：${fmt(cfg.reactionRadius + cfg.retreatReleaseMargin[level])}マス`).join('、')}）より遠くなるまで引き続ける。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
           <tr><th scope="row">武将</th><td>部隊は、付けた武将の判断で自動で動く（経路や反応は指示しない）。武将は${fmt(cfg.commanderDecisionInterval)}秒ごとと、接敵・撃破が起きたときに、進む先と敵への反応を決める。全部隊が同じ武将の判断を使い、作戦で何を目指すかが決まる。部隊ごとの動き方の違いは、個性で決まる。</td></tr>
           <tr><th scope="row">作戦</th><td>軍として、部隊（武将）ごとに選ぶ（個性とは別）。${OPERATION_IDS.map((id) => `${OPERATIONS[id].name}${id === DEFAULT_OPERATION ? '（既定）' : ''}：${OPERATIONS[id].description}`).join(' ')}</td></tr>

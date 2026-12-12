@@ -1,11 +1,11 @@
-import { nearestUnit, type BattlefieldView, type Commander, type UnitView } from '../core/commander';
+import { nearestUnit, type BattlefieldView, type CombatRules, type Commander, type UnitView } from '../core/commander';
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
 import type { Operation } from '../core/operations';
 import type { TraitId, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
-import { AIM_SCORE, AIM_PRIORITY, chooseAim, MATCHUP_REACH, PROTECT_RANGE, SUPPORT_MATCHUP_WEIGHT, SUPPORT_REACH, type AimCandidate } from './aims';
+import { AIM_SCORE, AIM_PRIORITY, chooseAim, MATCHUP_REACH, PROTECT_RANGE, type AimCandidate } from './aims';
 
 /*
  * 武将は 1 人だけ（#100）。全部隊が同じ判断を使い、部隊の違いは個性だけで出す。
@@ -33,43 +33,121 @@ function strikeFavoured(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'matchup', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: best.id }, path: [best.pos], reaction: 'advance' } };
 }
 
-/**
- * 援護で見積もる、units の力。残兵の合計で、各部隊の残兵に、opponents との相性の平均に応じた倍率
- * （有利なら SUPPORT_MATCHUP_WEIGHT 倍、不利ならその逆数）を掛ける
- */
-function supportPower(units: readonly UnitView[], opponents: readonly UnitView[]): number {
-  let power = 0;
-  for (const unit of units) {
-    let edge = 0;
-    for (const opponent of opponents) edge += matchup(unit.type, opponent.type);
-    power += unit.strength * SUPPORT_MATCHUP_WEIGHT ** (edge / opponents.length);
-  }
-  return power;
+/** attacker が target に与えるダメージ（毎秒）。正面を向いている前提 */
+function damageRate(attacker: UnitView, target: UnitView, rules: CombatRules): number {
+  return rules.damagePerSec * rules.advantageMultiplier ** matchup(attacker.type, target.type);
+}
+
+/** unit と交戦している（接敵する距離以内の）相手 */
+function inContact(unit: UnitView, opponents: readonly UnitView[], rules: CombatRules): UnitView[] {
+  return opponents.filter((opponent) => dist(unit.pos, opponent.pos) <= rules.contactDistance + EPS);
 }
 
 /**
- * 狙い「劣勢な味方を援護する」（個性「援護」）：届く範囲にいる交戦中の味方のうち、一番劣勢な味方の周りの敵へ向かう。
- * 味方の周り（反応する距離以内）の、見えている敵と味方（自分を除く）の力を比べ、敵の側が強ければ劣勢とみなす（劣勢の度合いは、力の比）。
- * 同じ度合いなら近い味方、それも同じなら先に並んでいる味方。向かう敵は、その味方の周りの敵のうち、自分に一番近い敵。
- * 援護しない段階のとき、自分が交戦中のとき（自分の戦いを離れられないため）、劣勢な味方がいないときは選べない
+ * attacker が target を攻撃しているとみなすか。'all' は交戦している相手の全員、'single' は一番近い相手だけ
+ * （シミュレーションの 'single' は、最も早く接敵した相手を攻撃する。接敵の順は武将には見えないので、近さで見積もる）
+ */
+function attacks(attacker: UnitView, target: UnitView, attackerOpponents: readonly UnitView[], rules: CombatRules): boolean {
+  if (dist(attacker.pos, target.pos) > rules.contactDistance + EPS) return false;
+  return rules.damageMode === 'all' || nearestUnit(attacker.pos, inContact(attacker, attackerOpponents, rules)) === target;
+}
+
+/** target が受けるダメージの合計（毎秒）。attackers は target の相手の側の部隊、targetSide は target の側の部隊 */
+function incomingDamage(target: UnitView, attackers: readonly UnitView[], targetSide: readonly UnitView[], rules: CombatRules): number {
+  let total = 0;
+  for (const attacker of attackers) if (attacks(attacker, target, targetSide, rules)) total += damageRate(attacker, target, rules);
+  return total;
+}
+
+/** 援護で見積もる、交戦中の味方 1 部隊の戦い */
+interface Fight {
+  ally: UnitView;
+  /** 味方の相手の敵（味方から接敵する距離以内の、見えている敵） */
+  foes: UnitView[];
+  /** 味方が倒れるまで（秒） */
+  fall: number;
+  /** 相手の敵を倒しきるまで（秒）。倒せなければ Infinity */
+  win: number;
+  /** 敵それぞれが受けているダメージ（毎秒） */
+  foeDamage: Map<UnitView, number>;
+}
+
+/** 交戦中の味方 ally の戦いを見積もる。見えている相手の敵がいなければ undefined */
+function estimateFight(ally: UnitView, view: BattlefieldView): Fight | undefined {
+  const rules = view.combat;
+  const foes = inContact(ally, view.enemies, rules);
+  if (foes.length === 0) return undefined;
+  // 自分は交戦していない（交戦中なら援護しない）ので、味方の側は自分を除く味方
+  const friends = view.allies;
+  const intoAlly = incomingDamage(ally, foes, friends, rules);
+  const foeDamage = new Map(foes.map((foe) => [foe, incomingDamage(foe, friends, view.enemies, rules)] as const));
+  const win = Math.max(...foes.map((foe) => foe.strength / foeDamage.get(foe)!));
+  return { ally, foes, fall: intoAlly > 0 ? ally.strength / intoAlly : Infinity, win, foeDamage };
+}
+
+/** 自分が target へ向かって接敵するまで（秒）。まっすぐ進み、まず進む向きへ回る */
+function arrivalTime(view: BattlefieldView, target: UnitView): number {
+  const { self, combat } = view;
+  const dx = target.pos.x - self.pos.x;
+  const dy = target.pos.y - self.pos.y;
+  const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - self.heading), Math.cos(Math.atan2(dy, dx) - self.heading)));
+  return Math.max(0, Math.hypot(dx, dy) - combat.contactDistance) / combat.speed + turn / combat.turnSpeed;
+}
+
+/** 自分が arrival 秒後に target を攻める側に加わったときの、相手の敵を倒しきるまで（秒） */
+function winWithSelf(fight: Fight, view: BattlefieldView, target: UnitView, arrival: number): number {
+  const rules = view.combat;
+  return Math.max(...fight.foes.map((foe) => {
+    const before = fight.foeDamage.get(foe)!;
+    if (before * arrival >= foe.strength) return foe.strength / before;
+    // 'all' なら、加わった自分は相手の敵の全員を攻撃するとみなす（味方の周りに固まっているため）。'single' なら向かう敵だけ
+    const added = rules.damageMode === 'all' || foe === target ? damageRate(view.self, foe, rules) : 0;
+    return arrival + (foe.strength - before * arrival) / (before + added);
+  }));
+}
+
+/**
+ * 狙い「劣勢な味方を援護する」（個性「援護」。#138）：交戦中の味方それぞれの戦いを、倒れるまでの時間で見積もり、助けに行く味方を選ぶ。
+ * - 救援：味方が先に倒れる（抜かれる）見積もりで、自分が倒れる前に着け、自分が加われば味方より先に相手の敵を倒しきれる味方
+ * - 加勢：救援に加えて、抜かれない味方にも、戦いが終わる前に着けるなら加わる
+ * 助ける味方の順は、救援が要る味方 → 守勢の味方 → 倒れるまでが短い味方 → 近い味方。加勢だけの味方は、救援が要る味方がいないときに近い順。
+ * 向かう敵は、味方の相手の敵のうち、味方に一番ダメージを与えている敵（同じなら自分に近い敵）。
+ * 敵は見えている敵だけを数える。援護しない段階のとき、自分が交戦中のとき（自分の戦いを離れられないため）、助ける味方がいないときは選べない
  */
 function supportAlly(view: BattlefieldView): AimCandidate | undefined {
-  const { self, reactionRadius } = view;
-  const reach = SUPPORT_REACH[view.traits.support];
-  if (reach <= 0 || self.engaged) return undefined;
-  let best: { foes: UnitView[]; ratio: number; distance: number } | undefined;
+  const level = view.traits.support;
+  if (level === 'none' || view.self.engaged) return undefined;
+  type Choice = { fight: Fight; target: UnitView; rescue: boolean; distance: number };
+  let best: Choice | undefined;
+  const better = (a: Choice, b: Choice): boolean => {
+    if (a.rescue !== b.rescue) return a.rescue;
+    if (a.rescue) {
+      const aDefense = a.fight.ally.operation === 'defense';
+      if (aDefense !== (b.fight.ally.operation === 'defense')) return aDefense;
+      if (a.fight.fall !== b.fight.fall) return a.fight.fall < b.fight.fall;
+    }
+    return a.distance < b.distance;
+  };
   for (const ally of view.allies) {
-    const distance = dist(self.pos, ally.pos);
-    if (!ally.engaged || distance > reach) continue;
-    const foes = view.enemies.filter((enemy) => dist(ally.pos, enemy.pos) <= reactionRadius);
-    if (foes.length === 0) continue;
-    const friends = view.allies.filter((other) => dist(ally.pos, other.pos) <= reactionRadius);
-    const ratio = supportPower(foes, friends) / supportPower(friends, foes);
-    if (ratio <= 1) continue;
-    if (!best || ratio > best.ratio || (ratio === best.ratio && distance < best.distance)) best = { foes, ratio, distance };
+    if (!ally.engaged) continue;
+    const fight = estimateFight(ally, view);
+    if (!fight) continue;
+    // 味方に一番ダメージを与えている敵（同じなら自分に近い敵、それも同じなら先に並んでいる敵）
+    let target = fight.foes[0];
+    for (const foe of fight.foes.slice(1)) {
+      const diff = damageRate(foe, ally, view.combat) - damageRate(target, ally, view.combat);
+      if (diff > 0 || (diff === 0 && dist(view.self.pos, foe.pos) < dist(view.self.pos, target.pos))) target = foe;
+    }
+    const arrival = arrivalTime(view, target);
+    const losing = fight.fall < fight.win;
+    const rescue = losing && arrival < fight.fall && winWithSelf(fight, view, target, arrival) < fight.fall;
+    const reinforce = level === 'reinforce' && !losing && arrival < fight.win;
+    if (!rescue && !reinforce) continue;
+    const choice = { fight, target, rescue, distance: dist(view.self.pos, ally.pos) };
+    if (!best || better(choice, best)) best = choice;
   }
-  const target = best && nearestUnit(self.pos, best.foes);
-  if (!target) return undefined;
+  if (!best) return undefined;
+  const { target } = best;
   return { aim: 'support', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' } };
 }
 

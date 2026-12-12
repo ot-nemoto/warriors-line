@@ -18,8 +18,8 @@ describe('個性の見本（#120）', () => {
     }
   });
 
-  it('相性・援護の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
-    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect']);
+  it('見本は迎撃と援護（#138）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support']);
   });
 
   it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の個性だけ', (_, demo: TraitDemo) => {
@@ -153,6 +153,32 @@ describe('個性の見本（#120）', () => {
         return Math.hypot(enemy.x - 5, enemy.y);
       };
       expect(meet('early')).toBeGreaterThan(meet('normal'));
+    });
+  });
+
+  describe('援護（#138）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'support')!;
+    const ALLY = battleUnitId('player', 'ally');
+    const ARCHER = battleUnitId('enemy', 'archer');
+    const destroyedAt = (events: readonly BattleEvent[], unit: string) =>
+      events.find((e) => e.kind === 'destroyed' && e.unit === unit)?.time;
+
+    it('選べるのは援護だけ。最初は左がなし、右が救援', () => {
+      expect(demo.choices).toEqual(['support']);
+      expect(demo.initial).toEqual([{ support: 'none' }, { support: 'rescue' }]);
+    });
+
+    it('なしでは助けに行かず、味方の槍隊が倒れる', () => {
+      const { events } = runTraitDemo(demo, { support: 'none' });
+      expect(aims(events)).not.toContain('support');
+      expect(destroyed(events, ALLY)).toBe(true);
+    });
+
+    it.each(['rescue', 'reinforce'] as const)('%s では、すぐ弓隊へ向かい、味方の槍隊が倒れる前に弓隊を倒す', (support) => {
+      const { events } = runTraitDemo(demo, { support });
+      expect(aimAt(events, ME, 0)).toBe('support');
+      expect(destroyed(events, ALLY)).toBe(false);
+      expect(destroyedAt(events, ARCHER)).toBeDefined();
     });
   });
 });
