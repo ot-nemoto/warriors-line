@@ -304,26 +304,15 @@ describe('個性の見本（#120）', () => {
       expect(contact?.time).toBeLessThan(7);
     });
 
-    it('至近では、間に合う地点がないので、敵の到達予想地点（自軍の本陣の側の端）へ向かうが、敵が本陣に着いて終わる', () => {
-      const result = run({ sight: 'r1', target: 'nearest' });
+    it.each(['r1', 'r2'] as const)('索敵 %s では、間に合わないので、敵の目的（自軍の本陣）へ真っすぐ向かうが、敵が本陣に着いて終わる', (sight) => {
+      const result = run({ sight, target: 'nearest' });
       expect(result).toMatchObject({ winner: 'enemy', reason: 'goal' });
       expect(result.events.some((e) => e.kind === 'contact')).toBe(false);
-      // 敵を見つけた（4.0 秒）あとは、敵の今の位置（右）ではなく、到達予想地点（ほぼ真下の x = 5 付近）へ下がっていく
-      const before = unitAt(result, ME, 6.5)!;
-      const after = unitAt(result, ME, 10)!;
-      expect(after.y).toBeLessThan(before.y - 2);
-      expect(Math.abs(after.x - 5)).toBeLessThan(0.1);
-    });
-
-    it('近距離では、敵のすぐ近くまで迫るが、反応する距離に入ってからは後ろから追う形になり、届かない', () => {
-      const result = run({ sight: 'r2', target: 'nearest' });
-      expect(result).toMatchObject({ winner: 'enemy', reason: 'goal' });
-      const closest = Math.min(...result.frames.flatMap((f) => {
-        const me = f.units.find((u) => u.id === ME);
-        const en = f.units.find((u) => u.id === SPEAR);
-        return me && en ? [Math.hypot(me.x - en.x, me.y - en.y)] : [];
-      }));
-      expect(closest).toBeLessThan(1.1);
+      // 敵を見つけたあとは、回り込まずに（横にずれずに）自軍の本陣 (5, 0) へ下がる
+      const found = result.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'nearest')!.time;
+      const xs = result.frames.filter((f) => f.time >= found).flatMap((f) => f.units.filter((u) => u.id === ME).map((u) => u.x));
+      expect(Math.max(...xs.map((x) => Math.abs(x - 5)))).toBeLessThan(0.01);
+      expect(unitAt(result, ME, 10)!.y).toBeLessThan(unitAt(result, ME, found)!.y - 2);
     });
 
     it('目標が本陣なら、敵に向かわず、敵より先に敵の本陣に着く', () => {

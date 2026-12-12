@@ -816,12 +816,12 @@ describe('個性「目標」（#144）：攻勢の部隊が何を目指して進
       expect(pathOf([{ ...moving(5, 5, -Math.PI / 2), engaged: true }])).toEqual([{ x: 5, y: 5 }]);
     });
 
-    it('向かってくる敵へは、接敵する距離の手前に着ける一番早い地点へ向かう', () => {
-      // 正面 3 マス先（索敵範囲の中）から、こちらへ毎秒 0.8 マスで来る。t 秒後の敵 (5, 5 - 0.8t) に、旋回なしで (3 - 0.8t - 1) / 0.8 秒で着く。
-      // それが t 以下になる一番早い時刻は t = 1.25 秒、地点は (5, 4)
+    it('向かってくる敵へは、敵が来る地点の 0.5 マス手前に、0.25 秒の余裕を持って着ける一番早い地点へ向かう', () => {
+      // 正面 3 マス先（索敵範囲の中）から、こちらへ毎秒 0.8 マスで来る。t 秒後の敵 (5, 5 - 0.8t) の 0.5 マス手前に、旋回なしで
+      // (3 - 0.8t - 0.5) / 0.8 秒で着く。それに余裕 0.25 秒を足して t 以下になる一番早い刻み（0.05 秒ごと）は t = 1.7 秒、地点は (5, 3.64)
       const [point] = pathOf([moving(5, 5, -Math.PI / 2)])!;
       expect(point.x).toBeCloseTo(5, 6);
-      expect(point.y).toBeCloseTo(4, 6);
+      expect(point.y).toBeCloseTo(3.64, 6);
     });
 
     it('横切る敵へは、敵の進む先（今の位置より先の、敵の進む線の上）へ向かう', () => {
@@ -837,13 +837,16 @@ describe('個性「目標」（#144）：攻勢の部隊が何を目指して進
       expect(pathOf([run], 'favorable')).toEqual(pathOf([run], 'nearest'));
     });
 
-    it('間に合う地点がなければ、敵の到達予想地点（今の向きのまま進んで戦場の端に着く地点）へ向かう', () => {
-      // 同じ速さで、真っすぐ遠ざかる敵には追いつけない：敵陣の側の端に着く地点
-      expect(pathOf([moving(5, 5, Math.PI / 2)])).toEqual([{ x: 5, y: 10 }]);
-      // 後ろを自軍の本陣の方へ進む敵（振り向くあいだに端に着く）：自軍の側の端に着く地点
-      const [point] = pathOf([moving(5.5, 0.8, -Math.PI / 2)])!;
-      expect(point.x).toBeCloseTo(5.5, 6);
-      expect(point.y).toBeCloseTo(0, 6);
+    it('間に合う地点がなければ、敵の目的へ真っすぐ向かう：敵が今の向きのまま進んでぶつかる味方、いなければ自軍の本陣', () => {
+      const ally = (id: string, x: number, y: number): UnitView => ({ ...self, id, type: 'spear', pos: { x, y } });
+      // 同じ速さで、真っすぐ遠ざかる敵には追いつけない。ぶつかる味方がいなければ、自軍の本陣
+      expect(pathOf([moving(5, 5, Math.PI / 2)])).toEqual([{ x: 5, y: 0 }]);
+      // 後ろを自軍の本陣の方へ進む敵（振り向くあいだに着かれる）：自軍の本陣
+      expect(pathOf([moving(5.5, 0.8, -Math.PI / 2)])).toEqual([{ x: 5, y: 0 }]);
+      // 敵の進む先（接敵する距離以内）に味方がいれば、敵が先に出会う味方の位置
+      expect(pathOf([moving(5, 5, Math.PI / 2), ally('P:far', 5.5, 9), ally('P:near', 4.2, 7)])).toEqual([{ x: 4.2, y: 7 }]);
+      // 進む先から外れた味方や、敵の後ろの味方は数えない
+      expect(pathOf([moving(5, 5, Math.PI / 2), ally('P:side', 7, 7), ally('P:behind', 5, 4.5)])).toEqual([{ x: 5, y: 0 }]);
     });
   });
 
