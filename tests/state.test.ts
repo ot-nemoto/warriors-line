@@ -199,6 +199,34 @@ describe('保存した作戦の読み込み', () => {
     expect(units[0].traits).toEqual({ support: 'reinforce' });
     expect('traits' in units[1]).toBe(false);
   });
+
+  it('前の版の個性「目標」（target）は、個性「交戦」（engage）に読み替える。交戦の指定もあれば、そちらを使う（#148）', () => {
+    const saved = defaultPlan();
+    saved.army.units[0].traits = { target: 'nearest' } as never;
+    saved.army.units[1].traits = { target: 'nearest', engage: 'favorable' } as never;
+    saved.army.units[2].traits = { target: 'nowhere' } as never;
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units[0].traits).toEqual({ engage: 'nearest' });
+    expect(units[1].traits).toEqual({ engage: 'favorable' });
+    expect('traits' in units[2]).toBe(false);
+  });
+
+  it('指示「目標」を保存して読み込める。本陣（既定）・今はない目標・守勢の部隊の目標は持たない（#148）', () => {
+    const saved = defaultPlan();
+    saved.army.units[0].objective = 'left';
+    saved.army.units[1].objective = 'base';
+    saved.army.units[2].objective = 'back' as never;
+    Object.assign(saved.army.units[3], { operation: 'defense', objective: 'right' });
+    saved.enemy.units[0].objective = 'frontRight';
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const plan = loadPlan();
+    const units = plan.army.units;
+    expect(units[0].objective).toBe('left');
+    for (const unit of units.slice(1, 4)) expect('objective' in unit).toBe(false);
+    expect(units[3].operation).toBe('defense');
+    expect(plan.enemy.units[0].objective).toBe('frontRight');
+  });
 });
 
 describe('青と赤を同じように変える（#106）', () => {

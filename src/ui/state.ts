@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG, makeConfig, type DamageMode, type GameConfig } from '../core/config';
-import { DEFAULT_OPERATION, isOperation, type Operation } from '../core/operations';
+import { DEFAULT_OBJECTIVE, DEFAULT_OPERATION, isObjective, isOperation, type Operation } from '../core/operations';
 import { TRAITS, TRAIT_IDS, type TraitId, type TraitSetup } from '../core/traits';
 import type { ArmySetup, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange } from '../core/validate';
@@ -152,6 +152,8 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   let saved: object = Object.hasOwn(raw, 'insight') && !Object.hasOwn(raw, 'sight')
     ? { ...raw, sight: (raw as Record<string, unknown>).insight }
     : raw;
+  // 前の版の個性「目標」（target）は、名前を「交戦」（engage）に変えた（#148）。段階はそのまま引き継ぐ
+  if (Object.hasOwn(saved, 'target') && !Object.hasOwn(saved, 'engage')) saved = { ...saved, engage: (saved as Record<string, unknown>).target };
   // 前の版の援護の段階（1〜3：届く範囲）は、救援にする（#138）
   const support = (saved as Record<string, unknown>).support;
   if (Object.hasOwn(saved, 'support') && (support === 's1' || support === 's2' || support === 's3')) saved = { ...saved, support: 'rescue' };
@@ -176,6 +178,7 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
  *   ただし、その型では効かなかった個性は捨てる
  * - 個性は、今ある個性と段階の指定だけを残す（normalizeTraits）。前の版の個性「守り」の段階（1〜3・迎撃）は、既定の段階になる
  * - 作戦は、守勢だけを残す（攻勢は既定なので持たない）。前の版の個性「持ち場」が「本陣の前」の部隊は守勢にする
+ * - 目標は、攻勢の部隊の、本陣以外の今ある目標だけを残す（本陣は既定なので持たない。守勢の部隊には効かないので捨てる。#148）
  * - 前の版の、敵の部隊に付けた武将（enemyCommanders）は捨てる
  * - 赤の編制も、同じように部隊の形をそろえる。赤の編制がない（前の版）か、形が崩れていれば、選んでいたプリセットの写しにする
  * - 知らないプリセットを選んでいたら、最初のプリセットにする
@@ -217,6 +220,7 @@ function normalizeUnits(units: UnitSetup[]): void {
     const operation = isOperation(unit.operation) ? unit.operation : legacyPost ? 'defense' : legacy?.operation;
     if (operation && operation !== DEFAULT_OPERATION) unit.operation = operation;
     else delete unit.operation;
+    if (unit.operation || !isObjective(unit.objective) || unit.objective === DEFAULT_OBJECTIVE) delete unit.objective;
     // 保存した個性は、先に今ある個性と段階だけにそろえる（形の崩れた値で、読み替えた個性を消さないため）
     const saved: Record<string, unknown> = { ...normalizeTraits(unit.traits) };
     for (const id of legacy?.dropped ?? []) delete saved[id];
