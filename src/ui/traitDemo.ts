@@ -1,8 +1,9 @@
 import type { Frame } from '../core/types';
-import { TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel, type TraitSetup } from '../core/traits';
+import { TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
+import { OPERATION_IDS, OPERATIONS, isOperation } from '../core/operations';
 import { aimLabel } from '../data/aims';
 import {
-  aimAt, battleUnitId, demoConfig, demoSight, runTraitDemo, TRAIT_DEMOS, type TraitDemo,
+  aimAt, battleUnitId, DEMO_TRAITS, demoConfig, demoSight, runTraitDemo, TRAIT_DEMOS, type DemoSettings, type TraitDemo,
 } from '../data/traitDemos';
 import { drawField, drawSightRange, drawUnit, setupCanvas, View, VIEW } from './render';
 import type { GameConfig } from '../core/config';
@@ -10,7 +11,7 @@ import type { Vec } from '../core/types';
 
 /**
  * 「戦闘の仕様」の画面の「個性の見本」（#120）。
- * 同じ場面を、左右の盤面で見る部隊の個性を選んで動かし、同じ時刻にそろえて並べて再生する（左右それぞれで個性を選べる。#131）。
+ * 同じ場面を、左右の盤面で見る部隊の作戦と個性を選んで動かし、同じ時刻にそろえて並べて再生する（左右それぞれで作戦と個性を選べる。#131・#140）。
  */
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -27,7 +28,7 @@ export function traitDemoSection(): string {
   return `
     <section class="rules-card rules-demo" aria-labelledby="demo-title">
       <h2 id="demo-title">個性の見本</h2>
-      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の個性を選んで動かします。見る部隊だけに武将と個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま選んだ個性の違いの効き目です。ルールは既定の値で動かします。</p>
+      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の作戦と個性（索敵・迎撃・援護）を選んで動かします。見る部隊だけに武将と作戦・個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま選んだ作戦・個性の違いの効き目です。選べない個性と、ルールは既定の値で動かします。</p>
       ${TRAIT_DEMOS.length > 1 ? `<div class="rules-demo-choice row">
         <label for="demo-trait">見本</label>
         <select id="demo-trait">${TRAIT_DEMOS.map((demo) => `<option value="${demo.id}">${esc(demo.name)}</option>`).join('')}</select>
@@ -116,8 +117,8 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   });
 
   let demo: TraitDemo = TRAIT_DEMOS[0];
-  /** 左右の盤面の、見る部隊の個性 */
-  let picks: [TraitSetup, TraitSetup] = [{}, {}];
+  /** 左右の盤面の、見る部隊の作戦と個性 */
+  let picks: [DemoSettings, DemoSettings] = [{ operation: 'offense', traits: {} }, { operation: 'offense', traits: {} }];
   let runs: [DemoRun, DemoRun] | undefined;
   let view: View | undefined;
   let t = 0;
@@ -129,21 +130,22 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   const frameAt = (run: DemoRun): Frame => run.frames[Math.min(run.frames.length - 1, Math.max(0, Math.floor(t / view!.cfg.dt + 1e-9)))];
   const levelName = (trait: TraitId, lv: string) => traitLevelInfo(trait, lv as TraitLevel<TraitId>).name;
   /** 個性 trait の、見る部隊の段階（選んでいなければ既定の段階） */
-  const levelOf = (traits: TraitSetup, trait: TraitId): string => traits[trait] ?? TRAITS[trait].defaultLevel;
+  const levelOf = (settings: DemoSettings, trait: TraitId): string => settings.traits[trait] ?? TRAITS[trait].defaultLevel;
+  /** 欄 1 つ（作戦か個性）。見出しの「左」「右」は欄の読み上げ名に入らないので、aria-label に左右を入れる */
+  const field = (side: string, key: string, name: string, options: string) =>
+    `<label for="demo-${side}-${key}">${esc(name)}</label><select id="demo-${side}-${key}" data-pick="${key}" aria-label="${side === 'left' ? '左' : '右'}の${esc(name)}">${options}</select>`;
 
   function selectDemo(id: string): void {
     demo = TRAIT_DEMOS.find((d) => d.id === id) ?? TRAIT_DEMOS[0];
-    picks = [{ ...demo.initial[0] }, { ...demo.initial[1] }];
+    picks = [0, 1].map((i) => ({ operation: demo.initial[i].operation, traits: { ...demo.initial[i].traits } })) as [DemoSettings, DemoSettings];
     root.querySelector('#demo-scene')!.textContent = demo.scene;
     root.querySelector('#demo-point')!.textContent = demo.point;
     boards.forEach((board, i) => {
-      board.pick.innerHTML = demo.choices.map((trait) => {
-        const id = `demo-${i === 0 ? 'left' : 'right'}-${trait}`;
-        const options = traitLevels(trait).map((lv) =>
-          `<option value="${lv}"${lv === levelOf(picks[i], trait) ? ' selected' : ''}>${esc(levelName(trait, lv))}</option>`).join('');
-        // 見出しの「左」「右」は欄の読み上げ名に入らないので、aria-label に左右を入れる
-        return `<label for="${id}">${esc(TRAITS[trait].name)}</label><select id="${id}" data-trait="${trait}" aria-label="${board.side}の${esc(TRAITS[trait].name)}">${options}</select>`;
-      }).join('');
+      const side = i === 0 ? 'left' : 'right';
+      const operation = field(side, 'operation', '作戦', OPERATION_IDS.map((op) =>
+        `<option value="${op}"${op === picks[i].operation ? ' selected' : ''}>${esc(OPERATIONS[op].name)}</option>`).join(''));
+      board.pick.innerHTML = operation + DEMO_TRAITS.map((trait) => field(side, trait, TRAITS[trait].name, traitLevels(trait).map((lv) =>
+        `<option value="${lv}"${lv === levelOf(picks[i], trait) ? ' selected' : ''}>${esc(levelName(trait, lv))}</option>`).join(''))).join('');
     });
     rerun();
   }
@@ -156,12 +158,15 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
     boards.forEach((board, i) => {
       // 見出しは左右だけにする（選んだ段階は、すぐ下の欄に出ている）。盤面の読み上げには、選んだ段階も入れる
       board.title.textContent = board.side;
-      // 選んだ段階の説明を、欄のツールチップに出す
+      // 選んだ作戦・段階の説明を、欄のツールチップに出す
       for (const select of board.pick.querySelectorAll<HTMLSelectElement>('select')) {
-        const trait = select.dataset.trait as TraitId;
-        select.title = traitLevelInfo(trait, levelOf(picks[i], trait) as TraitLevel<TraitId>).description;
+        const key = select.dataset.pick!;
+        select.title = key === 'operation'
+          ? OPERATIONS[picks[i].operation].description
+          : traitLevelInfo(key as TraitId, levelOf(picks[i], key as TraitId) as TraitLevel<TraitId>).description;
       }
-      board.summary = `${board.side}（${demo.choices.map((trait) => `${TRAITS[trait].name} ${levelName(trait, levelOf(picks[i], trait))}`).join('・')}）`;
+      const traitNames = DEMO_TRAITS.map((trait) => `${TRAITS[trait].name} ${levelName(trait, levelOf(picks[i], trait))}`);
+      board.summary = `${board.side}（${[`作戦 ${OPERATIONS[picks[i].operation].name}`, ...traitNames].join('・')}）`;
       board.ctx = setupCanvas(board.canvas, view!);
       board.canvas.style.width = '';
     });
@@ -173,17 +178,17 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   }
 
   function legend(cfg: GameConfig): string {
-    const sizes = (radius: (traits: TraitSetup) => number | undefined) =>
+    const sizes = (radius: (settings: DemoSettings) => number | undefined) =>
       boards.map((board, i) => { const r = radius(picks[i]); return `${board.side} ${r === undefined ? '円なし' : `${r} マス`}`; }).join('、');
     const parts = [
       '丸で囲んだ部隊＝見る部隊（個性を付けた部隊）。黒の点線＝見る部隊が通った道',
-      `<span class="rules-demo-sight">橙の破線</span>＝見る部隊の索敵範囲（${sizes((traits) => cfg.sightRange[demoSight(traits)])}。見えている敵にだけ、考えて動く）`,
+      `<span class="rules-demo-sight">橙の破線</span>＝見る部隊の索敵範囲（${sizes((settings) => cfg.sightRange[demoSight(settings.traits)])}。見えている敵にだけ、考えて動く）`,
     ];
     if (demo.range) {
       // 凡例には半径だけを出すので、位置はどこでもよい
-      const ranges = picks.map((traits) => demo.range!(traits, { x: 0, y: 0 }));
+      const ranges = picks.map((settings) => demo.range!(settings, { x: 0, y: 0 }));
       const label = (ranges[0] ?? ranges[1])?.label;
-      if (label) parts.push(`<span class="rules-demo-range">緑の破線</span>＝${esc(label)}（${sizes((traits) => demo.range!(traits, { x: 0, y: 0 })?.radius)}）`);
+      if (label) parts.push(`<span class="rules-demo-range">緑の破線</span>＝${esc(label)}（${sizes((settings) => demo.range!(settings, { x: 0, y: 0 })?.radius)}）`);
       if (demo.noRangeNote && ranges.some((range) => range === undefined)) parts.push(esc(demo.noRangeNote));
     }
     return parts.join('　');
@@ -197,7 +202,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       const f = frameAt(run);
       drawField(ctx!, view!, []);
       const self = f.units.find((u) => u.id === subject);
-      if (self) drawSightRange(ctx!, view!, self, view!.cfg.sightRange[demoSight(picks[i])]);
+      if (self) drawSightRange(ctx!, view!, self, view!.cfg.sightRange[demoSight(picks[i].traits)]);
       // 段階の距離の円（見る部隊が中心の円は、見る部隊が全滅していれば range が undefined を返す）
       const range = demo.range?.(picks[i], self);
       if (range) drawLevelRange(ctx!, view!, range.center, range.radius);
@@ -234,7 +239,12 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   traitSelect?.addEventListener('change', () => selectDemo(traitSelect.value));
   boards.forEach((board, i) => board.pick.addEventListener('change', (event) => {
     const select = event.target as HTMLSelectElement;
-    picks[i] = { ...picks[i], [select.dataset.trait as TraitId]: select.value };
+    const key = select.dataset.pick!;
+    if (key === 'operation') {
+      if (isOperation(select.value)) picks[i] = { ...picks[i], operation: select.value };
+    } else {
+      picks[i] = { ...picks[i], traits: { ...picks[i].traits, [key]: select.value } };
+    }
     rerun();
   }));
   playBtn.addEventListener('click', () => {

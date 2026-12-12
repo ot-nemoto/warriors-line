@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, type TraitId, type TraitSetup } from '../src/core';
 import type { BattleEvent } from '../src/core/simulation';
 import { PROTECT_RANGE } from '../src/data/aims';
-import { aimAt, battleUnitId, demoConfig, runTraitDemo, TRAIT_DEMOS, type TraitDemo } from '../src/data/traitDemos';
+import { aimAt, battleUnitId, DEMO_TRAITS, demoConfig, runTraitDemo, TRAIT_DEMOS, type TraitDemo } from '../src/data/traitDemos';
 
 const ME = battleUnitId('player', 'me');
 /** 部隊 unit が選んだ狙いの一覧（選んだ順） */
@@ -11,10 +11,11 @@ const aims = (events: readonly BattleEvent[], unit = ME) =>
 const destroyed = (events: readonly BattleEvent[], unit: string) => events.some((e) => e.kind === 'destroyed' && e.unit === unit);
 
 describe('個性の見本（#120）', () => {
-  it('見本の id は重ならず、最初の個性は選べる個性だけを持つ', () => {
+  it('見本の id は重ならず、最初の個性は選べる個性（索敵・迎撃・援護）だけを持つ（#140）', () => {
+    expect(DEMO_TRAITS).toEqual(['sight', 'protect', 'support']);
     expect(new Set(TRAIT_DEMOS.map((d) => d.id)).size).toBe(TRAIT_DEMOS.length);
     for (const demo of TRAIT_DEMOS) {
-      for (const traits of demo.initial) expect(Object.keys(traits).every((k) => demo.choices.includes(k as TraitId)), demo.id).toBe(true);
+      for (const { traits } of demo.initial) expect(Object.keys(traits).every((k) => DEMO_TRAITS.includes(k as TraitId)), demo.id).toBe(true);
     }
   });
 
@@ -22,14 +23,17 @@ describe('個性の見本（#120）', () => {
     expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support']);
   });
 
-  it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の個性だけ', (_, demo: TraitDemo) => {
-    const [left, right] = demo.initial.map((traits) => demo.setup(traits));
+  it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の作戦と個性だけ', (_, demo: TraitDemo) => {
+    // 左右で作戦も変えて確かめる
+    const [left, right] = [demo.setup({ operation: 'offense', traits: demo.initial[0].traits }), demo.setup({ operation: 'defense', traits: demo.initial[1].traits })];
     const commanded = [...right.player.units, ...right.enemy.units].filter((u) => u.commanderId !== undefined);
     expect(commanded.map((u) => u.id)).toEqual([demo.subject]);
-    // 見る部隊の個性を外すと、左右の配置はまったく同じ
-    const strip = (setup: typeof left) => JSON.stringify(setup, (key, value) => (key === 'traits' ? undefined : value));
+    // 見る部隊の作戦と個性を外すと、左右の配置はまったく同じ
+    const strip = (setup: typeof left) => JSON.stringify(setup, (key, value) => (key === 'traits' || key === 'operation' ? undefined : value));
     expect(strip(right)).toBe(strip(left));
-    expect(right.player.units.find((u) => u.id === demo.subject)!.traits).toEqual(demo.initial[1]);
+    const subjectOf = (setup: typeof left) => setup.player.units.find((u) => u.id === demo.subject)!;
+    expect(subjectOf(right)).toMatchObject({ operation: 'defense', traits: demo.initial[1].traits });
+    expect(subjectOf(left)).toMatchObject({ operation: 'offense', traits: demo.initial[0].traits });
   });
 
   it('見本の設定は配置の範囲だけを広げ、ゲームの配置の決まりは変えない', () => {
@@ -69,7 +73,8 @@ describe('個性の見本（#120）', () => {
     const ENEMY = battleUnitId('enemy', 'spear');
     const PROTECTS = ['near', 'normal', 'early'] as const;
     const SIGHTS = ['r1', 'r2', 'r3', 'r4', 'r5'] as const;
-    const run = (sight: string, protect: string) => runTraitDemo(demo, { sight, protect } as TraitSetup);
+    const run = (sight: string, protect: string, operation: 'offense' | 'defense' = 'defense') =>
+      runTraitDemo(demo, { operation, traits: { sight, protect } as TraitSetup });
     /** 迎え撃ちに出た時刻と、そのときと 1 つ前の判断のときの、敵の見る部隊からの距離（迎撃の距離は自分から測る。#135） */
     const sortie = (sight: string, protect: string) => {
       const r = run(sight, protect);
@@ -86,10 +91,24 @@ describe('個性の見本（#120）', () => {
       return { r, time: order.time, distance: distanceAt(order.time), previous: before >= 0 ? distanceAt(before) : undefined };
     };
 
-    it('見る部隊は左右とも守勢で、選べるのは索敵と迎撃。最初は左が索敵 近距離・迎撃 標準、右が索敵 近距離・迎撃 積極', () => {
-      expect(demo.choices).toEqual(['sight', 'protect']);
-      expect(demo.initial).toEqual([{ sight: 'r2', protect: 'normal' }, { sight: 'r2', protect: 'early' }]);
-      for (const traits of demo.initial) expect(demo.setup(traits).player.units[0].operation).toBe('defense');
+    it('最初は左右とも守勢で、左が索敵 近距離・迎撃 標準、右が索敵 近距離・迎撃 積極', () => {
+      expect(demo.initial).toEqual([
+        { operation: 'defense', traits: { sight: 'r2', protect: 'normal' } },
+        { operation: 'defense', traits: { sight: 'r2', protect: 'early' } },
+      ]);
+    });
+
+    it('攻勢にすると、迎え撃ちに出ず、迎撃の距離の円も描かない（迎撃は守勢にだけ効く。#140）', () => {
+      for (const protect of PROTECTS) {
+        const r = run('r5', protect, 'offense');
+        expect(aims(r.events)).not.toContain('defend');
+        // 敵の槍隊は止められないが、見る部隊が先に敵の本陣に着いて終わる（見どころの説明）
+        expect(destroyed(r.events, ENEMY)).toBe(false);
+        expect(r.reason).toBe('goal');
+      }
+      expect(demo.range!({ operation: 'offense', traits: { protect: 'early' } }, { x: 5, y: 2 })).toBeUndefined();
+      expect(demo.range!({ operation: 'defense', traits: { protect: 'early' } }, { x: 5, y: 2 })).toMatchObject({ radius: PROTECT_RANGE.early });
+      expect(demo.noRangeNote).toBeDefined();
     });
 
     it.each(SIGHTS.flatMap((sight) => PROTECTS.map((protect) => [sight, protect] as const)))(
@@ -162,7 +181,8 @@ describe('個性の見本（#120）', () => {
     const RIGHT = battleUnitId('player', 'right');
     const ARCHER = battleUnitId('enemy', 'archer');
     const CAVALRY = battleUnitId('enemy', 'cavalry');
-    const run = (support: 'none' | 'rescue' | 'reinforce') => runTraitDemo(demo, { support });
+    const run = (support: 'none' | 'rescue' | 'reinforce', operation: 'offense' | 'defense' = 'offense') =>
+      runTraitDemo(demo, { operation, traits: { support } });
     const destroyedAt = (events: readonly BattleEvent[], unit: string) =>
       events.find((e) => e.kind === 'destroyed' && e.unit === unit)?.time;
     /** 部隊 unit を狙って出した援護の指示の、最初の時刻 */
@@ -170,9 +190,24 @@ describe('個性の見本（#120）', () => {
       events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'support' && e.intent.kind === 'attack' && e.intent.target === target)?.time;
     const left = (result: ReturnType<typeof run>, unit: string) => result.frames.at(-1)!.units.find((u) => u.id === unit)?.strength;
 
-    it('選べるのは援護だけ。最初は左が救援、右が加勢', () => {
-      expect(demo.choices).toEqual(['support']);
-      expect(demo.initial).toEqual([{ support: 'rescue' }, { support: 'reinforce' }]);
+    it('最初は左右とも攻勢で、左が救援、右が加勢', () => {
+      expect(demo.initial).toEqual([
+        { operation: 'offense', traits: { support: 'rescue' } },
+        { operation: 'offense', traits: { support: 'reinforce' } },
+      ]);
+    });
+
+    it('守勢にすると、敵の本陣へ向かわず、迎撃の距離（標準 3 マス）に入った敵を迎え撃つ（#140）', () => {
+      expect(aims(run('none').events)).toContain('raid');
+      const defense = run('none', 'defense');
+      expect(aims(defense.events)).not.toContain('raid');
+      expect(aims(defense.events)).toContain('defend');
+      expect(destroyed(defense.events, battleUnitId('player', 'left'))).toBe(false);
+      // 援護の段階によらず、左の弓隊と右の騎馬隊を順に倒す（見どころの説明）
+      for (const support of ['none', 'rescue', 'reinforce'] as const) {
+        const { events } = run(support, 'defense');
+        expect(destroyedAt(events, ARCHER)!).toBeLessThan(destroyedAt(events, CAVALRY)!);
+      }
     });
 
     it('なしでは助けに行かず、左の槍隊が倒れる', () => {
