@@ -67,9 +67,14 @@ function estimateFight(ally: UnitView, view: BattlefieldView): Fight | undefined
 
 /** 自分が target へ向かって接敵するまで（秒）。まっすぐ進み、まず進む向きへ回る */
 function arrivalTime(view: BattlefieldView, target: UnitView): number {
+  return arrivalAt(view, target.pos);
+}
+
+/** 自分が、地点 point から接敵する距離の手前まで着く時間（秒）。今の向きからの旋回の時間＋移動の時間 */
+function arrivalAt(view: BattlefieldView, point: Vec): number {
   const { self, combat } = view;
-  const dx = target.pos.x - self.pos.x;
-  const dy = target.pos.y - self.pos.y;
+  const dx = point.x - self.pos.x;
+  const dy = point.y - self.pos.y;
   const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - self.heading), Math.cos(Math.atan2(dy, dx) - self.heading)));
   return Math.max(0, Math.hypot(dx, dy) - combat.contactDistance) / combat.speed + turn / combat.turnSpeed;
 }
@@ -277,12 +282,43 @@ function marchForward(view: BattlefieldView): AimCandidate['order'] | undefined 
   return { intent: { kind: 'move', point }, path: [point, enemyGoal], reaction: 'pass' };
 }
 
+/** 先読みで、敵が t 秒後にいる地点を探す刻み（秒） */
+const LEAD_STEP = 0.05;
+
+/**
+ * 目標の敵へ向かう先（#146）。止まっている敵なら、敵の今の位置。
+ * 進んでいる敵は、今の向きのまま、全部隊に共通の速さで真っすぐ進み続けると見て（敵の経路は武将に見えない）、
+ * 敵が t 秒後にいる地点に、自分が敵より先に着ける（今の向きからの旋回＋移動の時間が t 以下）一番早い地点へ向かう。
+ * 着く時間は、援護と同じく、接敵する距離の手前までで見積もる。敵が反応する距離に入ったあとは、シミュレーションの側で、敵の今の位置へ向かって追う（反応「進む」）。
+ * 探すのは、敵が戦場の外へ出るまで。間に合う地点がなければ、敵の到達予想地点（真っすぐ進んで戦場の端に着く地点）へ向かう。
+ * 判断のたびに計算し直す。
+ * 地点そのものに着く時間で見積もる形や、地点で待って来る敵の方へ向き直す形も試したが、全部隊の速さが同じなので、
+ * 間に合う地点が減るか、接敵したときに敵と同じだけ振り向くことになって、勝てる場面が減った（#146）
+ */
+function leadPoint(view: BattlefieldView, target: UnitView): Vec {
+  if (target.moving === false) return target.pos;
+  const { speed } = view.combat;
+  const vx = Math.cos(target.heading) * speed;
+  const vy = Math.sin(target.heading) * speed;
+  // 戦場の端に着くまでの時間
+  const exit = (p: number, v: number) => (v > EPS ? (view.fieldSize - p) / v : v < -EPS ? -p / v : Infinity);
+  const end = Math.max(0, Math.min(exit(target.pos.x, vx), exit(target.pos.y, vy)));
+  if (!Number.isFinite(end)) return target.pos;
+  const at = (t: number): Vec => ({ x: target.pos.x + vx * t, y: target.pos.y + vy * t });
+  for (let t = 0; t < end; t += LEAD_STEP) {
+    const point = at(t);
+    if (arrivalAt(view, point) <= t + EPS) return point;
+  }
+  return at(end);
+}
+
 /**
  * 攻勢の部隊の基本の狙い。個性「目標」で決まる（#144）。
  * - 本陣：「敵の本陣を目指す」（rushGoal）
  * - 近くの敵：見えている敵のうち一番近い敵（同じなら先に並んでいる敵）へ向かう（反応「進む」。近づいた敵と戦う）
  * - 相性のいい敵：見えている敵のうち、相性で有利な一番近い敵へ向かう（反応「通り抜ける」。有利でない敵には、道をふさがれたときだけ向かう）
  * 目標の敵は、一度決めたら、見えなくなるか倒れるまで追い続ける（見えている敵だけが view.enemies に入り、倒れた敵は入らない）。
+ * 目標の敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
  * 目標の敵が見えなければ「真っすぐ前へ進む」、敵陣の端に着いていれば「敵の本陣を目指す」
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
@@ -299,7 +335,7 @@ function offenseAim(view: BattlefieldView): AimCandidate {
     return {
       aim: level,
       score: AIM_SCORE.base,
-      order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: level === 'nearest' ? 'advance' : 'pass' },
+      order: { intent: { kind: 'attack', target: target.id }, path: [leadPoint(view, target)], reaction: level === 'nearest' ? 'advance' : 'pass' },
     };
   }
   const forward = marchForward(view);

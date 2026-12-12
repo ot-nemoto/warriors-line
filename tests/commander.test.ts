@@ -734,8 +734,9 @@ describe('個性「目標」（#144）：攻勢の部隊が何を目指して進
   const self: UnitView = {
     id: 'P:me', side: 'player', type: 'cavalry', pos: { x: 3, y: 2 }, heading: 0, strength: 1000, engaged: false, contacted: false,
   };
+  // 止まっている敵（進んでいる敵の先読みは、下の「先読み」で確かめる）
   const enemy = (id: string, type: UnitView['type'], x: number, y: number): UnitView => ({
-    id, side: 'enemy', type, pos: { x, y }, heading: Math.PI, strength: 1000, engaged: false, contacted: false,
+    id, side: 'enemy', type, pos: { x, y }, heading: Math.PI, strength: 1000, engaged: false, contacted: false, moving: false,
   });
   const spear = enemy('E:spear', 'spear', 2, 4);
   const archer = enemy('E:archer', 'archer', 5, 4);
@@ -800,6 +801,46 @@ describe('個性「目標」（#144）：攻勢の部隊が何を目指して進
     expect(decide('nearest', [spear], chasing('E:gone', 'nearest'))?.intent).toEqual({ kind: 'attack', target: 'E:spear' });
     // 前の狙いが別の狙い（援護など）なら、引き継がずに選び直す
     expect(decide('nearest', [spear, archer], chasing('E:archer', 'support'))?.intent).toEqual({ kind: 'attack', target: 'E:spear' });
+  });
+
+  describe('先読み（#146）：進んでいる目標の敵へは、敵が今の向きのまま進むと見て、先に着ける地点へ向かう', () => {
+    const me = { ...self, pos: { x: 5, y: 2 }, heading: Math.PI / 2 };
+    const moving = (x: number, y: number, heading: number): UnitView => ({ ...enemy('E:run', 'spear', x, y), heading, moving: true });
+    const pathOf = (units: UnitView[], target: TraitSetup['target'] = 'nearest') => decide(target, units, { me })?.path;
+
+    it('止まっている敵へは、敵の今の位置へ向かう', () => {
+      expect(pathOf([enemy('E:still', 'spear', 5, 5)])).toEqual([{ x: 5, y: 5 }]);
+    });
+
+    it('向かってくる敵へは、接敵する距離の手前に着ける一番早い地点へ向かう', () => {
+      // 正面 3 マス先（索敵範囲の中）から、こちらへ毎秒 0.8 マスで来る。t 秒後の敵 (5, 5 - 0.8t) に、旋回なしで (3 - 0.8t - 1) / 0.8 秒で着く。
+      // それが t 以下になる一番早い時刻は t = 1.25 秒、地点は (5, 4)
+      const [point] = pathOf([moving(5, 5, -Math.PI / 2)])!;
+      expect(point.x).toBeCloseTo(5, 6);
+      expect(point.y).toBeCloseTo(4, 6);
+    });
+
+    it('横切る敵へは、敵の進む先（今の位置より先の、敵の進む線の上）へ向かう', () => {
+      // 右前から左へ進む敵
+      const run = moving(7.5, 4, Math.PI);
+      const [point] = pathOf([run])!;
+      expect(point.y).toBeCloseTo(4, 6);
+      expect(point.x).toBeLessThan(run.pos.x);
+    });
+
+    it('相性のいい敵でも、先読みした地点へ向かう', () => {
+      const run = { ...moving(7.5, 4, Math.PI), type: 'archer' as const };
+      expect(pathOf([run], 'favorable')).toEqual(pathOf([run], 'nearest'));
+    });
+
+    it('間に合う地点がなければ、敵の到達予想地点（今の向きのまま進んで戦場の端に着く地点）へ向かう', () => {
+      // 同じ速さで、真っすぐ遠ざかる敵には追いつけない：敵陣の側の端に着く地点
+      expect(pathOf([moving(5, 5, Math.PI / 2)])).toEqual([{ x: 5, y: 10 }]);
+      // 後ろを自軍の本陣の方へ進む敵（振り向くあいだに端に着く）：自軍の側の端に着く地点
+      const [point] = pathOf([moving(5.5, 0.8, -Math.PI / 2)])!;
+      expect(point.x).toBeCloseTo(5.5, 6);
+      expect(point.y).toBeCloseTo(0, 6);
+    });
   });
 
   it('守勢の部隊には効かない（持ち場を守る）', () => {

@@ -19,8 +19,8 @@ describe('個性の見本（#120）', () => {
     }
   });
 
-  it('見本は迎撃・援護（#138）・目標（#144）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
-    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'target']);
+  it('見本は迎撃・援護（#138）・目標（#144）・先読み（#146）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'target', 'lead']);
   });
 
   it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の作戦と個性だけ', (_, demo: TraitDemo) => {
@@ -286,6 +286,48 @@ describe('個性の見本（#120）', () => {
         expect(aims(result.events)[0], target).toBe('defend');
         expect(new Set(attackTargets(result.events)), target).toEqual(new Set([SPEAR]));
       }
+    });
+  });
+
+  describe('目標の先読み（#146）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'lead')!;
+    const run = (traits: TraitSetup) => runTraitDemo(demo, { operation: 'offense', traits });
+    const SPEAR = battleUnitId('enemy', 'spear');
+    const frameAt = (result: ReturnType<typeof run>, time: number) => result.frames.find((f) => f.time >= time - 1e-9)!;
+    const unitAt = (result: ReturnType<typeof run>, id: string, time: number) => frameAt(result, time).units.find((u) => u.id === id);
+
+    it('中距離では、敵の進む先へ向かって間に合い、横から接敵して敵を倒す', () => {
+      const result = run({ sight: 'r3', target: 'nearest' });
+      expect(destroyed(result.events, SPEAR)).toBe(true);
+      expect(result).toMatchObject({ winner: 'player', reason: 'annihilation' });
+      const contact = result.events.find((e) => e.kind === 'contact');
+      expect(contact?.time).toBeLessThan(7);
+    });
+
+    it('至近では、間に合う地点がないので、敵の到達予想地点（自軍の本陣の側の端）へ向かうが、敵が本陣に着いて終わる', () => {
+      const result = run({ sight: 'r1', target: 'nearest' });
+      expect(result).toMatchObject({ winner: 'enemy', reason: 'goal' });
+      expect(result.events.some((e) => e.kind === 'contact')).toBe(false);
+      // 敵を見つけた（4.0 秒）あとは、敵の今の位置（右）ではなく、到達予想地点（ほぼ真下の x = 5 付近）へ下がっていく
+      const before = unitAt(result, ME, 6.5)!;
+      const after = unitAt(result, ME, 10)!;
+      expect(after.y).toBeLessThan(before.y - 2);
+      expect(Math.abs(after.x - 5)).toBeLessThan(0.1);
+    });
+
+    it('近距離では、敵のすぐ近くまで迫るが、反応する距離に入ってからは後ろから追う形になり、届かない', () => {
+      const result = run({ sight: 'r2', target: 'nearest' });
+      expect(result).toMatchObject({ winner: 'enemy', reason: 'goal' });
+      const closest = Math.min(...result.frames.flatMap((f) => {
+        const me = f.units.find((u) => u.id === ME);
+        const en = f.units.find((u) => u.id === SPEAR);
+        return me && en ? [Math.hypot(me.x - en.x, me.y - en.y)] : [];
+      }));
+      expect(closest).toBeLessThan(1.1);
+    });
+
+    it('目標が本陣なら、敵に向かわず、敵より先に敵の本陣に着く', () => {
+      expect(run({ sight: 'r3', target: 'base' })).toMatchObject({ winner: 'player', reason: 'goal' });
     });
   });
 });
