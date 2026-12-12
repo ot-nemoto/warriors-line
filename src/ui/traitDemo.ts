@@ -198,7 +198,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       drawField(ctx!, view!, []);
       const self = f.units.find((u) => u.id === subject);
       if (self) drawSightRange(ctx!, view!, self, view!.cfg.sightRange[demoSight(picks[i])]);
-      // 守りの円は自軍の本陣が中心なので、見る部隊が全滅しても描く（見る部隊が中心の円は、range が undefined を返す）
+      // 迎撃の円は自軍の本陣が中心なので、見る部隊が全滅しても描く（見る部隊が中心の円は、range が undefined を返す）
       const range = demo.range?.(picks[i], self);
       if (range) drawLevelRange(ctx!, view!, range.center, range.radius);
       drawTrail(ctx!, view!, run.frames, subject, f);

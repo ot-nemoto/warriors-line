@@ -54,28 +54,28 @@ const subject = (id: string, type: UnitType, pos: Vec, traits: TraitSetup, opera
 /** 決まった経路を進む部隊（武将なし）。道をふさぐ敵とだけ戦い、ほかの敵は無視して進む */
 const march = (id: string, type: UnitType, pos: Vec, path: Vec[]): UnitSetup => ({ id, type, pos, path, reaction: 'pass' });
 
-/** 守りの見本で、敵が向かう自軍の本陣 */
+/** 迎撃の見本で、敵が向かう自軍の本陣 */
 const OWN_BASE = P(5, 0);
 
 const protectDemo: TraitDemo = {
   id: 'protect',
-  name: '守り',
+  name: '迎撃',
   choices: ['sight', 'protect'],
   initial: [{ sight: 'r2', protect: 'normal' }, { sight: 'r2', protect: 'early' }],
   scene: '槍隊（見る部隊）は作戦「守勢」で、自軍の本陣から 2 マスの持ち場で待つ。敵の騎馬隊が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。',
-  point: '守りの段階は、守勢の部隊が迎え撃ちに出るタイミング。見えている敵が自軍の本陣から緑の円の中に入ると、持ち場を出て迎え撃ちに行く（引きつけるは 2 マス、ふつうは 3 マス、早めは 5 マス）。見えたらすぐは、敵が索敵範囲（橙の円）に入って見えたらすぐ出るので、索敵が広いほど早く出る。早めでも、索敵が狭くて敵がまだ見えていなければ、見えるまで出ない。早く出るほど、本陣から遠いところで敵を止める（引きつけるとふつうは、敵が持ち場のすぐ横を通るので、ぶつかる所は同じになり、出る時刻だけが違う）。この場面では、どの組み合わせでも敵を止める。',
+  point: '迎撃の段階は、守勢の部隊が迎え撃ちに出るタイミング。見えている敵が自軍の本陣から緑の円の中に入ると、持ち場を出て迎え撃ちに行く（1 は 2 マス、2 は 3 マス、3 は 4 マス）。この場面では、敵がその距離に入る前に見えているので、1〜3 は索敵によらず同じ時刻に出る。4 は、敵が索敵範囲（橙の円）に入って見えたらすぐ出るので、索敵が広いほど早く出る。早く出るほど、本陣から遠いところで敵を止める（1 と 2 は、敵が持ち場のすぐ横を通るので、ぶつかる所は同じになり、出る時刻だけが違う）。この場面では、どの組み合わせでも敵を止める。',
   subject: 'me',
   setup: (traits) => ({
     player: { units: [subject('me', 'spear', P(5, 2), traits, 'defense')] },
     enemy: { units: [march('cavalry', 'cavalry', P(9.5, 8), [OWN_BASE])] },
   }),
   duration: 20,
-  // 見えたらすぐは距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円は描かない
+  // 段階 4（見えたらすぐ）は距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円は描かない
   range: (traits) => {
     const radius = PROTECT_RANGE[traits.protect ?? TRAITS.protect.defaultLevel];
     return Number.isFinite(radius) ? { center: OWN_BASE, radius, label: '迎え撃ちに出る距離（自軍の本陣から）' } : undefined;
   },
-  noRangeNote: '守りの「見えたらすぐ」は距離の制限がない（索敵範囲で見えたらすぐ出る）ので、円を描かない',
+  noRangeNote: '迎撃の「4」は距離の制限がない（索敵範囲に入って見えたらすぐ出る）ので、円を描かない',
 };
 
 /**

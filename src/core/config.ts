@@ -76,7 +76,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   moveTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   reactionRadius: 1.5,
   retreatReleaseMargin: Object.freeze({ low: 0, normal: 1, high: 2 }),
-  sightRange: Object.freeze({ r1: 2.5, r2: 4, r3: 5.5, r4: 7, r5: 8.5 }),
+  sightRange: Object.freeze({ r1: 3, r2: 3.5, r3: 4, r4: 4.5, r5: 5 }),
   battleRippleRadius: 2.5,
   battleRippleSpeed: 4,
   battleAlertDuration: 2,
