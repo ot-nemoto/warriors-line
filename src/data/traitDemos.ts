@@ -83,37 +83,22 @@ const supportDemo: TraitDemo = {
   id: 'support',
   name: '援護',
   choices: ['support'],
-  initial: [{ support: 'none' }, { support: 'rescue' }],
-  scene: '味方の槍隊が、槍に強い敵の弓隊と、その場で戦っている（どちらも動かない）。騎馬隊（見る部隊）は、弓隊から 2 マス離れたところにいる。',
-  point: '槍隊は弓隊より先に倒れる（このままでは抜かれる）。救援では、騎馬隊が「自分が着くまでの時間」と「加わったときに弓隊を倒しきるまでの時間」を見積もり、槍隊が倒れる前に倒しきれるので、すぐ弓隊へ向かって槍隊を救う。なしでは助けに行かず、槍隊が倒れる。加勢は、救援が要る味方には救援と同じに動く（違うのは、抜かれそうにない味方にも加わること）。',
-  subject: 'me',
-  setup: (traits) => ({
-    player: { units: [subject('me', 'cavalry', P(3, 2.4), traits), hold('ally', 'spear', P(5, 2.4))] },
-    enemy: { units: [hold('archer', 'archer', P(5, 3.4))] },
-  }),
-  duration: 20,
-};
-
-const reinforceDemo: TraitDemo = {
-  id: 'reinforce',
-  name: '加勢',
-  choices: ['support'],
   initial: [{ support: 'rescue' }, { support: 'reinforce' }],
-  scene: '味方の槍隊が、槍に弱い敵の騎馬隊と、その場で戦っている（どちらも動かない）。騎馬隊（見る部隊）は、敵の騎馬隊から 2 マス離れたところにいる。',
-  point: '槍隊は騎馬隊より後まで持ちこたえる（抜かれそうにない）。救援では、助けは要らないとみて、見る部隊は敵の本陣へ向かう。加勢では、戦いが終わる前に着けるので加わり、敵の騎馬隊を早く倒して、味方の槍隊の残兵を多く残す。その代わり、加わっているあいだは敵の本陣へ向かわない。',
+  scene: '騎馬隊（見る部隊）の左右に、味方の槍隊がいる（どちらもその場で戦う）。左の槍隊は、槍に強い敵の弓隊と、はじめから戦っている。右の槍隊には、槍に弱い敵の騎馬隊が奥から向かってきて、4.5 秒ごろにぶつかる。',
+  point: '左の槍隊は弓隊より先に倒れる（このままでは抜かれる）。右の槍隊は騎馬隊より後まで持ちこたえる（抜かれそうにない）。なしでは助けに行かず、敵の本陣へ向かい、左の槍隊が倒れる。救援では、自分が着くまでの時間と、加わったときに弓隊を倒しきるまでの時間を見積もり、左の槍隊が倒れる前に倒しきれるので、すぐ左の弓隊へ向かって左の槍隊を救う。そのあとは、右の槍隊は助けが要らないとみて、敵の本陣へ向かう。加勢では、左の槍隊を救ったあと、右の戦いにも加わり、敵の騎馬隊を早く倒して、右の槍隊の残兵を多く残す。',
   subject: 'me',
   setup: (traits) => ({
-    player: { units: [subject('me', 'cavalry', P(3, 2.4), traits), hold('ally', 'spear', P(5, 2.4))] },
-    enemy: { units: [hold('cavalry', 'cavalry', P(5, 3.4))] },
+    player: { units: [subject('me', 'cavalry', P(5, 2.4), traits), hold('left', 'spear', P(3.5, 2.4)), hold('right', 'spear', P(6.5, 2.4))] },
+    enemy: { units: [hold('archer', 'archer', P(3.5, 3.4)), march('cavalry', 'cavalry', P(6.5, 7), [P(6.5, 0)])] },
   }),
   duration: 20,
 };
 
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131。個性そのものは残す）。援護・加勢の見本は、援護を時間の見積もりにして足した（#138）
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131。個性そのものは残す）。援護の見本は、援護を時間の見積もりにして足した（#138）
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, reinforceDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {
