@@ -2,14 +2,14 @@ import { nearestUnit, type BattlefieldView, type CombatRules, type Commander, ty
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
-import type { Operation } from '../core/operations';
+import { objectivePoint, type Operation } from '../core/operations';
 import type { TraitId, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate } from './aims';
 
 /*
  * 武将は 1 人だけ（#100）。全部隊が同じ判断を使い、部隊の違いは個性だけで出す。
- * 基本の狙いは、攻勢なら個性「目標」で決まる狙い（既定は「敵の本陣を目指す」）、守勢なら「持ち場を守る」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
+ * 基本の狙いは、攻勢なら個性「交戦」と指示「目標」で決まる狙い（既定は「敵の本陣を目指す」）、守勢なら「持ち場を守る」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
  */
 
 /** attacker が target に与えるダメージ（毎秒）。正面を向いている前提 */
@@ -148,40 +148,53 @@ const PUSH_DETOUR_REACHED = 0.05;
 
 /**
  * 狙い「敵の本陣を目指す」での向かい方（前の個性「戦い方」の「押し通す」。戦い方は #142 で削除し、全部隊がこの向かい方になる）：敵の本陣へ向かい、道をふさぐ敵とだけ戦う（反応「通り抜ける」）。
+ * 向かい方は rushTo を参照
+ */
+function rushGoal(view: BattlefieldView): AimCandidate['order'] {
+  return rushTo(view, view.enemyGoal, 'raid');
+}
+
+/**
+ * 地点 goal（敵の本陣か、指示「目標」の地点）へ向かい、道をふさぐ敵とだけ戦う（反応「通り抜ける」）。goal が敵の本陣でなければ、goal を経由して敵の本陣へ進み続ける。
+ * aim は、この向かい方を使う狙いの id（選んでいた経由点を使い続けるかの判定に使う）。
  * 横や後ろの敵には向かわない（本陣へ向かうほうが早いのに、寄り道しないため。#101）。
- * 索敵範囲で見えている敵で、本陣へのまっすぐの道がふさがれていないかを見る（#125 までは個性「読み」のある部隊だけ）。
- * - 敵の本陣の周り（中心から反応する距離以内）の敵は、どこから入っても避けられないので、道をふさぐ敵に数えない
+ * 索敵範囲で見えている敵で、goal へのまっすぐの道がふさがれていないかを見る（#125 までは個性「読み」のある部隊だけ）。
+ * - goal の周り（中心から反応する距離以内）の敵は、どこから入っても避けられないので、道をふさぐ敵に数えない
  * - まっすぐの道が空いていれば、まっすぐ向かう（選んでいた経由点があっても）
  * - ふさがれていれば、選んでいた経由点が、まだ先にあり、ふさがれていなければ、そのまま進む
  * - そうでなければ、手前のふさぐ敵から順に、その高さで横にずらした経由点を通る道のうち、ふさがれていない一番短い道を探す
  *   （まっすぐの道より PUSH_DETOUR_MAX_EXTRA を超えて長い道は選ばない）。どの敵の高さでも見つからなければ、まっすぐ押し通す
  */
-function rushGoal(view: BattlefieldView): AimCandidate['order'] {
+function rushTo(view: BattlefieldView, goal: Vec, aim: string): AimCandidate['order'] {
   const { self, enemyGoal } = view;
-  const direct: AimCandidate['order'] = { intent: { kind: 'goal' }, path: [enemyGoal], reaction: 'pass' };
-  const avoidable: BattlefieldView = { ...view, enemies: view.enemies.filter((enemy) => dist(enemy.pos, enemyGoal) > view.reactionRadius) };
-  if (!routeBlocked(avoidable, [enemyGoal])) return direct;
-  const forward = Math.sign(enemyGoal.y - self.pos.y) || 1;
+  const toBase = goal.x === enemyGoal.x && goal.y === enemyGoal.y;
+  // 目標の地点へ向かうときは、地点に着いたあと、次の判断を待たずに敵の本陣へ進み続ける
+  const rest: Vec[] = toBase ? [] : [enemyGoal];
+  const direct: AimCandidate['order'] = { intent: toBase ? { kind: 'goal' } : { kind: 'move', point: goal }, path: [goal, ...rest], reaction: 'pass' };
+  const avoidable: BattlefieldView = { ...view, enemies: view.enemies.filter((enemy) => dist(enemy.pos, goal) > view.reactionRadius) };
+  if (!routeBlocked(avoidable, [goal])) return direct;
+  const forward = Math.sign(goal.y - self.pos.y) || 1;
   const ahead = (point: Vec) => (point.y - self.pos.y) * forward > PUSH_DETOUR_REACHED;
-  const detour = (point: Vec): AimCandidate['order'] => ({ intent: { kind: 'move', point }, path: [point, enemyGoal], reaction: 'pass' });
+  const detour = (point: Vec): AimCandidate['order'] => ({ intent: { kind: 'move', point }, path: [point, goal, ...rest], reaction: 'pass' });
   const current = view.currentIntent;
-  if (current?.kind === 'move' && view.currentAim === 'raid' && ahead(current.point) && !routeBlocked(avoidable, [current.point, enemyGoal])) {
+  if (current?.kind === 'move' && view.currentAim === aim && (current.point.x !== goal.x || current.point.y !== goal.y) &&
+    ahead(current.point) && !routeBlocked(avoidable, [current.point, goal])) {
     return detour(current.point);
   }
   const blockers = avoidable.enemies
     .filter((enemy) => {
       if (!ahead(enemy.pos)) return false;
-      const { distance, t } = segmentDistance(enemy.pos, self.pos, enemyGoal);
+      const { distance, t } = segmentDistance(enemy.pos, self.pos, goal);
       return distance <= view.reactionRadius && t > 0;
     })
     .sort((a, b) => dist(self.pos, a.pos) - dist(self.pos, b.pos));
-  const limit = dist(self.pos, enemyGoal) + PUSH_DETOUR_MAX_EXTRA;
+  const limit = dist(self.pos, goal) + PUSH_DETOUR_MAX_EXTRA;
   for (const blocker of blockers) {
     let best: { point: Vec; length: number } | undefined;
     for (const x of PUSH_DETOUR_XS) {
       const point = { x, y: blocker.pos.y };
-      const length = dist(self.pos, point) + dist(point, enemyGoal);
-      if (length > limit || routeBlocked(avoidable, [point, enemyGoal])) continue;
+      const length = dist(self.pos, point) + dist(point, goal);
+      if (length > limit || routeBlocked(avoidable, [point, goal])) continue;
       if (!best || length < best.length - EPS) best = { point, length };
     }
     if (best) return detour(best.point);
@@ -264,7 +277,7 @@ function holdPost(view: BattlefieldView): AimCandidate['order'] {
 const FRONT_EDGE_MARGIN = 1.5;
 
 /**
- * 狙い「真っすぐ前へ進む」（個性「目標」が敵のとき、目標の敵が見えないあいだ）での向かい方：今いる列（x）のまま、
+ * 狙い「真っすぐ前へ進む」（個性「交戦」が敵のとき、目標の敵が見えないあいだ）での向かい方：今いる列（x）のまま、
  * 敵陣の端（敵の本陣の高さから FRONT_EDGE_MARGIN 手前）まで進み、そのまま敵の本陣へ向かう。反応は「通り抜ける」（道をふさぐ敵とだけ戦う）。
  * 列は、真っすぐ前へ進み始めたときの列を、見失うか端に着くまで使い続ける（味方を避けて横にずれても、指示を出し直さないため）。
  * 端に着いていれば undefined（敵の本陣へ向かう）
@@ -337,8 +350,8 @@ function enemyObjective(view: BattlefieldView, from: Vec, to: Vec): Vec {
 }
 
 /**
- * 攻勢の部隊の基本の狙い。個性「目標」で決まる（#144）。
- * - 本陣：「敵の本陣を目指す」（rushGoal）
+ * 攻勢の部隊の基本の狙い。個性「交戦」（前の名前は「目標」）で決まる（#144）。
+ * - 本陣：指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、そうでなければ「敵の本陣を目指す」（rushGoal）
  * - 近くの敵：見えている敵のうち一番近い敵（同じなら先に並んでいる敵）へ向かう（反応「進む」。近づいた敵と戦う）
  * - 相性のいい敵：見えている敵のうち、相性で有利な一番近い敵へ向かう（反応「通り抜ける」。有利でない敵には、道をふさがれたときだけ向かう）
  * 目標の敵は、一度決めたら、見えなくなるか倒れるまで追い続ける（見えている敵だけが view.enemies に入り、倒れた敵は入らない）。
@@ -346,7 +359,11 @@ function enemyObjective(view: BattlefieldView, from: Vec, to: Vec): Vec {
  * 目標の敵が見えなければ「真っすぐ前へ進む」、敵陣の端に着いていれば「敵の本陣を目指す」
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
-  const level = view.traits.target;
+  const level = view.traits.engage;
+  if (level === 'base') {
+    const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
+    if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
+  }
   const raid: AimCandidate = { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
   if (level === 'base') return raid;
   const { self } = view;
@@ -372,7 +389,7 @@ function offenseAim(view: BattlefieldView): AimCandidate {
   return forward ? { aim: 'forward', score: AIM_SCORE.base, order: forward } : raid;
 }
 
-/** 部隊の基本の狙い。作戦が「守勢」なら「持ち場を守る」、「攻勢」なら個性「目標」で決まる狙い（offenseAim） */
+/** 部隊の基本の狙い。作戦が「守勢」なら「持ち場を守る」、「攻勢」なら個性「交戦」と指示「目標」で決まる狙い（offenseAim） */
 function baseAim(view: BattlefieldView): AimCandidate {
   if (view.operation === 'defense') return { aim: 'post', score: AIM_SCORE.base, order: holdPost(view) };
   return offenseAim(view);
@@ -385,7 +402,7 @@ function baseAim(view: BattlefieldView): AimCandidate {
 const general: Commander = {
   id: 'general',
   name: '武将',
-  description: '作戦が攻勢なら敵の本陣を目指し（途中で何を目指すかは個性「目標」で決まる）、守勢なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
+  description: '作戦が攻勢なら敵の本陣を目指し（どこから攻め込むかは指示「目標」、途中で何を目指すかは個性「交戦」で決まる）、守勢なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
   aims: AIM_PRIORITY,
   decide: (view) => chooseAim([interceptIntruder(view), supportAlly(view), baseAim(view)], AIM_PRIORITY),
 };
@@ -400,11 +417,11 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
- * - 目標は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
+ * - 交戦は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
  */
 export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId): boolean {
   if (id === 'protect') return operation === 'defense';
-  if (id === 'target') return operation === 'offense';
+  if (id === 'engage') return operation === 'offense';
   return true;
 }
 
