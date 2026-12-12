@@ -958,6 +958,8 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     for (const level of traitLevels('protect')) {
       expect(choice(level, [at18, at25], { operation: 'offense', me: attacker })).toEqual(['raid', false]);
     }
+    // 攻勢の部隊は、見えている敵の方へ先に向く待ち方をしない（#135）
+    expect(decide('normal', [at45], { operation: 'offense', me: attacker })?.intent).not.toMatchObject({ kind: 'hold' });
   });
 
   it('迎え撃ちは、「時機を待つ」・援護・相性より先に選ぶ（同じ点数で、優先順が先頭）', () => {
