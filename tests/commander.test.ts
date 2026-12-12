@@ -767,7 +767,8 @@ describe('個性「目標」（#144）：攻勢の部隊が何を目指して進
   });
 
   it('目標の敵が見えなければ、今いる列のまま、敵陣の端（敵の本陣の 1.5 マス手前）まで真っすぐ前へ進む', () => {
-    const forward = { aim: 'forward', intent: { kind: 'move', point: { x: 3, y: 8.5 } }, path: [{ x: 3, y: 8.5 }], reaction: 'pass' };
+    // 経路は、端の先の敵の本陣まで続く（端で止まらない。#145 のレビュー）
+    const forward = { aim: 'forward', intent: { kind: 'move', point: { x: 3, y: 8.5 } }, path: [{ x: 3, y: 8.5 }, { x: 5, y: 10 }], reaction: 'pass' };
     // 見えている敵がいない（遠くの敵は索敵範囲の外）
     expect(decide('nearest', [far])).toEqual(forward);
     // 有利な敵が見えていない（槍は見えているが、騎馬に有利でない）

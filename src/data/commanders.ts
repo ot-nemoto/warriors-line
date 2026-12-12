@@ -260,7 +260,7 @@ const FRONT_EDGE_MARGIN = 1.5;
 
 /**
  * 狙い「真っすぐ前へ進む」（個性「目標」が敵のとき、目標の敵が見えないあいだ）での向かい方：今いる列（x）のまま、
- * 敵陣の端（敵の本陣の高さから FRONT_EDGE_MARGIN 手前）まで進む。反応は「通り抜ける」（道をふさぐ敵とだけ戦う）。
+ * 敵陣の端（敵の本陣の高さから FRONT_EDGE_MARGIN 手前）まで進み、そのまま敵の本陣へ向かう。反応は「通り抜ける」（道をふさぐ敵とだけ戦う）。
  * 列は、真っすぐ前へ進み始めたときの列を、見失うか端に着くまで使い続ける（味方を避けて横にずれても、指示を出し直さないため）。
  * 端に着いていれば undefined（敵の本陣へ向かう）
  */
@@ -273,7 +273,8 @@ function marchForward(view: BattlefieldView): AimCandidate['order'] | undefined 
   const point = current?.kind === 'move' && view.currentAim === 'forward' && current.point.y === edgeY
     ? current.point
     : { x: self.pos.x, y: edgeY };
-  return { intent: { kind: 'move', point }, path: [point], reaction: 'pass' };
+  // 端に着いたら、次の判断を待たずに敵の本陣へ進み続ける（端で止まらないため。#145 のレビュー）
+  return { intent: { kind: 'move', point }, path: [point, enemyGoal], reaction: 'pass' };
 }
 
 /**
@@ -314,7 +315,7 @@ function baseAim(view: BattlefieldView): AimCandidate {
 const general: Commander = {
   id: 'general',
   name: '武将',
-  description: '作戦が攻勢なら敵の本陣を目指し、守勢なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
+  description: '作戦が攻勢なら敵の本陣を目指し（途中で何を目指すかは個性「目標」で決まる）、守勢なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
   aims: AIM_PRIORITY,
   decide: (view) => chooseAim([interceptIntruder(view), supportAlly(view), baseAim(view)], AIM_PRIORITY),
 };
