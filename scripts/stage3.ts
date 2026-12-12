@@ -1,6 +1,6 @@
 /**
  * 段階3：個性の組み合わせで勝敗が変わるかを調べる。
- * 配置と兵種はすべて標準型にそろえ、各部隊に付ける個性（戦い方・待ち）と作戦（攻勢・守勢）だけを変える。
+ * 配置と兵種はすべて標準型にそろえ、各部隊の作戦（攻勢・守勢）だけを変える（個性「戦い方」「待ち」の割り当ては、個性とともに削除した。#142）。
  * 1. 個性の割り当てごとに、敵プリセット（プリセットの個性で動く）と戦わせる
  * 2. 個性の割り当てどうしを総当たりで戦わせる（両軍とも標準型の配置）
  */
@@ -13,7 +13,6 @@ const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 /** 標準型の部隊 ID：前衛の槍 s1〜s4、中段の騎馬 c1・c2 と弓 a1、本陣前の騎馬 c3・弓 a2・a3 */
 const REAR = new Set(['c3', 'a2', 'a3']);
-const FRONT_CAVALRY = new Set(['c1', 'c2']);
 
 interface Plan {
   name: string;
@@ -21,19 +20,13 @@ interface Plan {
 }
 
 const PUSH: Pick<UnitSetup, 'traits'> = { traits: {} };
-const WAIT: Pick<UnitSetup, 'traits'> = { traits: { waiting: 'cue' } };
-const AVOID: Pick<UnitSetup, 'traits'> = { traits: { stance: 'avoid' } };
 /** 作戦「守勢」（前の版の、持ち場が「本陣の前」） */
 const POST: Pick<UnitSetup, 'operation'> = { operation: 'defense' };
 
 const PLANS: Plan[] = [
   { name: '全員押し通す', assign: () => PUSH },
-  { name: '全員待ち', assign: () => WAIT },
-  { name: '全員避ける', assign: () => AVOID },
   { name: '全員本陣の前', assign: () => POST },
   { name: '押し通す＋本陣前は持ち場', assign: (u) => (REAR.has(u.id) ? POST : PUSH) },
-  { name: '待ち＋本陣前は持ち場', assign: (u) => (REAR.has(u.id) ? POST : WAIT) },
-  { name: '中段の騎馬が避ける＋押し通す＋持ち場', assign: (u) => (REAR.has(u.id) ? POST : FRONT_CAVALRY.has(u.id) ? AVOID : PUSH) },
 ];
 
 /** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */

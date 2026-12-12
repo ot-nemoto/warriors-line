@@ -531,11 +531,11 @@ describe('進軍のタイミング', () => {
   });
 
   it('後退後の待機は直前の頂点ではなく実際の座標で記録する', () => {
-    // 索敵範囲の境目で見失い、経路へ戻るところを確かめるので、慎重さを「低い」にして、引く反応をやめる距離に余裕を持たせない
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, reactionRadius: 1.5, deployDepth: 6, timeLimit: 2 });
+    // 索敵範囲の境目で見失い、経路へ戻るところを確かめるので、引く反応をやめる距離に余裕を持たせない（retreatReleaseMargin: 0）
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, reactionRadius: 1.5, deployDepth: 6, timeLimit: 2, retreatReleaseMargin: 0 });
     const result = runBattle({
       player: soloArmy([{
-        id: 'march', type: 'spear', pos: { x: 3, y: 2 }, reaction: 'retreat', traits: { caution: 'low' },
+        id: 'march', type: 'spear', pos: { x: 3, y: 2 }, reaction: 'retreat',
         path: [{ x: 3, y: 2.2, next: { kind: 'time', seconds: 3 } }, { x: 3, y: 6 }],
       }]),
       enemy: soloArmy([{
@@ -551,12 +551,12 @@ describe('進軍のタイミング', () => {
   });
 
   it('索敵による経路の中断と同じ区間への再出発を記録する', () => {
-    // 索敵範囲の境目で見失い、同じ区間へ再出発するところを確かめるので、慎重さを「低い」にして、引く反応をやめる距離に余裕を持たせない
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, reactionRadius: 1.5, deployDepth: 6, timeLimit: 0.8 });
+    // 索敵範囲の境目で見失い、同じ区間へ再出発するところを確かめるので、引く反応をやめる距離に余裕を持たせない（retreatReleaseMargin: 0）
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, reactionRadius: 1.5, deployDepth: 6, timeLimit: 0.8, retreatReleaseMargin: 0 });
     const result = runBattle({
       player: soloArmy([{
         id: 'march', type: 'spear', pos: { x: 3, y: 3 },
-        path: [{ x: 3, y: 5 }], reaction: 'retreat', traits: { caution: 'low' },
+        path: [{ x: 3, y: 5 }], reaction: 'retreat',
       }]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 3, y: 4.2 }, reaction: 'hold' }]),
     }, cfg);
@@ -572,26 +572,24 @@ describe('進軍のタイミング', () => {
     }
   });
 
-  it.each(['low', 'normal', 'high'] as const)('慎重さが「%s」の引く部隊は、その段階の距離まで離れたところで、初めて敵を見失う', (caution) => {
-    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, reactionRadius: 1.5, deployDepth: 6, timeLimit: 4 });
+  it.each([0, 1, 2])('引く反応をやめる余裕の距離が %s マスなら、反応する距離にその距離を足したところで、初めて敵を見失う', (margin) => {
+    const cfg = makeConfig({ moveTurnSpeed: INSTANT_TURN, speed: 1, reactionRadius: 1.5, deployDepth: 6, timeLimit: 4, retreatReleaseMargin: margin });
     const result = runBattle({
-      player: soloArmy([{ id: 'march', type: 'spear', pos: { x: 3, y: 4 }, path: [{ x: 3, y: 5 }], reaction: 'retreat', traits: { caution } }]),
+      player: soloArmy([{ id: 'march', type: 'spear', pos: { x: 3, y: 4 }, path: [{ x: 3, y: 5 }], reaction: 'retreat' }]),
       enemy: soloArmy([{ id: 'enemy', type: 'spear', pos: { x: 3, y: 5.2 }, reaction: 'hold' }]),
     }, cfg);
     const end = result.events.find((event) => event.kind === 'reactEnd' && event.unit === 'P:march');
     expect(end).toBeDefined();
     const frame = result.frames[Math.round(end!.time / cfg.dt)];
     const [march, enemy] = ['P:march', 'E:enemy'].map((id) => frame.units.find((u) => u.id === id)!);
-    const release = cfg.reactionRadius + cfg.retreatReleaseMargin[caution];
+    const release = cfg.reactionRadius + cfg.retreatReleaseMargin;
     const distance = Math.hypot(march.x - enemy.x, march.y - enemy.y);
     expect(distance).toBeGreaterThan(release);
     expect(distance).toBeLessThan(release + cfg.speed * cfg.dt + 1e-9);
   });
 
-  it('慎重さの段階ごとの距離は、低いほど短い', () => {
-    const { low, normal, high } = makeConfig().retreatReleaseMargin;
-    expect(low).toBeLessThan(normal);
-    expect(normal).toBeLessThan(high);
+  it('引く反応をやめる余裕の距離は、全部隊で同じ 1 マス（前の個性「慎重さ」の既定の段階「ふつう」の値。#142）', () => {
+    expect(makeConfig().retreatReleaseMargin).toBe(1);
   });
 
   it('引く部隊は、狙っている敵が索敵範囲＋余裕の距離より遠くなるまで引き続ける', () => {
@@ -606,8 +604,8 @@ describe('進軍のタイミング', () => {
     const step = Math.round(ends[0].time / cfg.dt);
     const [march, enemy] = ['P:march', 'E:enemy'].map((id) => result.frames[step].units.find((u) => u.id === id)!);
     const distance = Math.hypot(march.x - enemy.x, march.y - enemy.y);
-    expect(distance).toBeGreaterThan(cfg.reactionRadius + cfg.retreatReleaseMargin.normal);
-    expect(distance).toBeLessThan(cfg.reactionRadius + cfg.retreatReleaseMargin.normal + cfg.speed * cfg.dt + 1e-9);
+    expect(distance).toBeGreaterThan(cfg.reactionRadius + cfg.retreatReleaseMargin);
+    expect(distance).toBeLessThan(cfg.reactionRadius + cfg.retreatReleaseMargin + cfg.speed * cfg.dt + 1e-9);
     // 索敵範囲の外へ出た後も、余裕の距離までは下がり続ける（その間に経路へ戻らない）
     const outside = result.frames.findIndex((frame) => {
       const [m, e] = ['P:march', 'E:enemy'].map((id) => frame.units.find((u) => u.id === id)!);
@@ -1222,16 +1220,14 @@ describe('上下を反転した対戦の対称性', () => {
 
   // 部隊に付ける個性と作戦（作戦を指定しなければ攻勢）
   type Assigned = Pick<UnitSetup, 'traits' | 'operation'>;
-  const AVOID: Assigned = { traits: { stance: 'avoid' } };
   const DEFENSE: Assigned = { operation: 'defense' };
-  const WAIT: Assigned = { traits: { waiting: 'cue' } };
-  const MIXED: Record<string, Assigned> = { c1: AVOID, c2: AVOID, c3: DEFENSE, a2: DEFENSE, a3: DEFENSE, a1: WAIT };
+  const RESCUE: Assigned = { traits: { support: 'rescue', sight: 'r5' } };
+  const MIXED: Record<string, Assigned> = { c1: RESCUE, c2: RESCUE, c3: DEFENSE, a2: DEFENSE, a3: DEFENSE, a1: { traits: { support: 'reinforce' } } };
   // null はプリセットの個性・作戦のまま動かす
   const assignments: [string, ((id: string) => Assigned) | null][] = [
     ['プリセットどおり', null],
     ['全員 個性なし', () => ({})],
-    ['全員 避ける', () => AVOID],
-    ['全員 待ち', () => WAIT],
+    ['全員 救援', () => RESCUE],
     ['全員 守勢', () => DEFENSE],
     ['混成', (id) => MIXED[id] ?? {}],
   ];
@@ -1249,12 +1245,12 @@ describe('上下を反転した対戦の対称性', () => {
     expect(sim.result!.winner).toBe('draw');
   });
 
-  it.each(traitLevels('sight').flatMap((sight) => (['low', 'normal'] as const).map((caution) => [sight, caution] as const)))(
-    '全部隊が避ける部隊（索敵：%s、慎重さ：%s）のミラー対戦も、両軍が丸めまで含めて上下対称に動く',
-    (sight, caution) => {
+  it.each(traitLevels('sight'))(
+    '全部隊が攻勢の部隊（索敵：%s）のミラー対戦も、両軍が丸めまで含めて上下対称に動く（道をふさぐ敵を避ける回り道は、索敵で変わる）',
+    (sight) => {
       const preset = getPreset('standard').army;
-      // 本陣の前の部隊（守勢）も含めて、全部隊を攻勢の避ける部隊にする
-      const army: ArmySetup = { units: preset.units.map((unit) => ({ ...unit, traits: { stance: 'avoid', sight, caution }, operation: undefined })) };
+      // 本陣の前の部隊（守勢）も含めて、全部隊を攻勢にする（前の、全部隊が避ける部隊の場面は、戦い方の削除でなくした。#142）
+      const army: ArmySetup = { units: preset.units.map((unit) => ({ ...unit, traits: { sight }, operation: undefined })) };
       const { mismatch } = runMirrored(army);
       expect(mismatch).toBeUndefined();
     },

@@ -24,7 +24,6 @@ describe('敵プリセット', () => {
   it('各プリセットの個性と作戦の割り当ては、説明どおり', () => {
     const assigned = (id: string) => Object.fromEntries(PRESETS.find((p) => p.id === id)!.army.units.map((u) => [u.id, u.traits]));
     const operations = (id: string) => Object.fromEntries(PRESETS.find((p) => p.id === id)!.army.units.map((u) => [u.id, u.operation]));
-    const AVOID = { stance: 'avoid' };
     expect(Object.values(assigned('standard')).every((traits) => traits === undefined)).toBe(true);
     // 標準型の本陣前の 3 部隊は守勢、ほかは攻勢（指定なし）
     expect(operations('standard')).toEqual({
@@ -32,10 +31,7 @@ describe('敵プリセット', () => {
       c3: 'defense', a2: 'defense', a3: 'defense',
     });
     for (const id of ['dango', 'spread']) expect(Object.values(operations(id)).every((operation) => operation === undefined)).toBe(true);
-    expect(Object.values(assigned('dango')).every((traits) => traits === undefined)).toBe(true);
-    expect(assigned('spread')).toEqual({
-      l1: AVOID, l2: AVOID, l3: AVOID, r1: AVOID, r2: AVOID, r3: AVOID,
-      m1: undefined, m2: undefined, m3: undefined, m4: undefined,
-    });
+    // どのプリセットも個性を付けない（分散型の左右の「避ける」は、個性「戦い方」とともに削除した。#142）
+    for (const id of ['dango', 'spread']) expect(Object.values(assigned(id)).every((traits) => traits === undefined)).toBe(true);
   });
 });

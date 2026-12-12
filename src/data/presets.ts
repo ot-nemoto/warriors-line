@@ -20,8 +20,6 @@ const P = (x: number, y: number): Vec => ({ x, y });
 const u = (id: string, type: UnitType, x: number, y: number, traits?: TraitSetup, operation?: Operation): UnitSetup => ({
   id, type, pos: P(x, y), path: [], reaction: 'advance', commanderId: GENERAL_ID, ...(traits && { traits }), ...(operation && { operation }),
 });
-/** 戦場の端を進み、敵を避けて本陣を狙う */
-const AVOID: TraitSetup = { stance: 'avoid' };
 /** 作戦「守勢」：自陣の本陣の前にとどまって守る */
 const DEFENSE: Operation = 'defense';
 
@@ -67,24 +65,24 @@ const dango: Preset = {
   },
 };
 
-/** 3. 分散型：左・中央・右に分散配置し、左右は敵を避けて端を進み（戦い方：避ける）、中央は押し通す */
+/** 3. 分散型：左・中央・右に分散配置し、全部隊で敵の本陣へ攻め込む（左右の「戦い方：避ける」は、個性とともに削除した。#142） */
 const spread: Preset = {
   id: 'spread',
   name: '分散型',
   description:
-    '左右に槍・騎馬・弓の3部隊ずつ（戦い方：避ける）、中央に槍2・騎馬1・弓1。中央はまっすぐ敵の本陣へ押し通し、左右は戦場の端を進んで横から本陣を狙う。',
+    '左右に槍・騎馬・弓の3部隊ずつ、中央に槍2・騎馬1・弓1を分けて置き、全部隊で敵の本陣へ攻め込む。',
   army: {
     units: [
-      u('l1', 'spear', 0.8, 7, AVOID),
-      u('l2', 'cavalry', 1.8, 7, AVOID),
-      u('l3', 'archer', 1.3, 7.9, AVOID),
+      u('l1', 'spear', 0.8, 7),
+      u('l2', 'cavalry', 1.8, 7),
+      u('l3', 'archer', 1.3, 7.9),
       u('m1', 'spear', 4.5, 7),
       u('m2', 'spear', 5.5, 7),
       u('m3', 'cavalry', 4.5, 8),
       u('m4', 'archer', 5.5, 8),
-      u('r1', 'spear', 9.2, 7, AVOID),
-      u('r2', 'cavalry', 8.2, 7, AVOID),
-      u('r3', 'archer', 8.7, 7.9, AVOID),
+      u('r1', 'spear', 9.2, 7),
+      u('r2', 'cavalry', 8.2, 7),
+      u('r3', 'archer', 8.7, 7.9),
     ],
   },
 };
