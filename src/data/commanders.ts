@@ -9,7 +9,7 @@ import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate } 
 
 /*
  * 武将は 1 人だけ（#100）。全部隊が同じ判断を使い、部隊の違いは個性だけで出す。
- * 基本の狙いは「敵の本陣を目指す」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
+ * 基本の狙いは、攻勢なら個性「目標」で決まる狙い（既定は「敵の本陣を目指す」）、守勢なら「持ち場を守る」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
  */
 
 /** attacker が target に与えるダメージ（毎秒）。正面を向いている前提 */
@@ -255,10 +255,56 @@ function holdPost(view: BattlefieldView): AimCandidate['order'] {
   return { intent: { kind: 'move', point: post }, path: [post], reaction: 'hold' };
 }
 
-/** 部隊の基本の狙い。作戦が「守勢」なら「持ち場を守る」、「攻勢」なら「敵の本陣を目指す」 */
+/** 敵陣の端：敵の本陣の高さから、この距離（マス）手前の高さ。目標の敵が見えずに真っすぐ前へ進む部隊は、ここまで来たら敵の本陣へ向かう */
+const FRONT_EDGE_MARGIN = 1.5;
+
+/**
+ * 狙い「真っすぐ前へ進む」（個性「目標」が敵のとき、目標の敵が見えないあいだ）での向かい方：今いる列（x）のまま、
+ * 敵陣の端（敵の本陣の高さから FRONT_EDGE_MARGIN 手前）まで進む。反応は「通り抜ける」（道をふさぐ敵とだけ戦う）。
+ * 列は、真っすぐ前へ進み始めたときの列を、見失うか端に着くまで使い続ける（味方を避けて横にずれても、指示を出し直さないため）。
+ * 端に着いていれば undefined（敵の本陣へ向かう）
+ */
+function marchForward(view: BattlefieldView): AimCandidate['order'] | undefined {
+  const { self, enemyGoal } = view;
+  const forward = Math.sign(enemyGoal.y - self.pos.y) || 1;
+  const edgeY = enemyGoal.y - FRONT_EDGE_MARGIN * forward;
+  if ((edgeY - self.pos.y) * forward <= PUSH_DETOUR_REACHED) return undefined;
+  const current = view.currentIntent;
+  const point = current?.kind === 'move' && view.currentAim === 'forward' && current.point.y === edgeY
+    ? current.point
+    : { x: self.pos.x, y: edgeY };
+  return { intent: { kind: 'move', point }, path: [point], reaction: 'pass' };
+}
+
+/**
+ * 攻勢の部隊の基本の狙い。個性「目標」で決まる（#144）。
+ * - 本陣：「敵の本陣を目指す」（rushGoal）
+ * - 近くの敵：見えている敵のうち一番近い敵（同じなら先に並んでいる敵）へ向かう（反応「進む」。近づいた敵と戦う）
+ * - 相性のいい敵：見えている敵のうち、相性で有利な一番近い敵へ向かう（反応「通り抜ける」。有利でない敵には、道をふさがれたときだけ向かう）
+ * 目標の敵が見えなければ「真っすぐ前へ進む」、敵陣の端に着いていれば「敵の本陣を目指す」
+ */
+function offenseAim(view: BattlefieldView): AimCandidate {
+  const level = view.traits.target;
+  const raid: AimCandidate = { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
+  if (level === 'base') return raid;
+  const { self } = view;
+  const candidates = level === 'favorable' ? view.enemies.filter((enemy) => matchup(self.type, enemy.type) > 0) : view.enemies;
+  const target = nearestUnit(self.pos, candidates);
+  if (target) {
+    return {
+      aim: level,
+      score: AIM_SCORE.base,
+      order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: level === 'nearest' ? 'advance' : 'pass' },
+    };
+  }
+  const forward = marchForward(view);
+  return forward ? { aim: 'forward', score: AIM_SCORE.base, order: forward } : raid;
+}
+
+/** 部隊の基本の狙い。作戦が「守勢」なら「持ち場を守る」、「攻勢」なら個性「目標」で決まる狙い（offenseAim） */
 function baseAim(view: BattlefieldView): AimCandidate {
   if (view.operation === 'defense') return { aim: 'post', score: AIM_SCORE.base, order: holdPost(view) };
-  return { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
+  return offenseAim(view);
 }
 
 /**
@@ -283,9 +329,11 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
+ * - 目標は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
  */
 export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId): boolean {
   if (id === 'protect') return operation === 'defense';
+  if (id === 'target') return operation === 'offense';
   return true;
 }
 

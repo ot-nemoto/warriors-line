@@ -102,7 +102,7 @@ ${traitDemoSection()}
           <tr><th scope="row">反応と接敵</th><td>部隊は、中心間${cfg.reactionRadius}マス（反応する距離。全部隊で同じ）に入った敵に反応する（戦う・通り抜ける・引く）。敵から引いている部隊は、狙っている敵が反応する距離の外へ出ても、距離の中にほかの敵がおらず、まだ下がれるなら、中心間${fmt(cfg.reactionRadius + cfg.retreatReleaseMargin)}マスより遠くなるまで引き続ける。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
           <tr><th scope="row">武将</th><td>部隊は、付けた武将の判断で自動で動く（経路や反応は指示しない）。武将は${fmt(cfg.commanderDecisionInterval)}秒ごとと、接敵・撃破が起きたときに、進む先と敵への反応を決める。全部隊が同じ武将の判断を使い、作戦で何を目指すかが決まる。部隊ごとの動き方の違いは、個性で決まる。</td></tr>
           <tr><th scope="row">作戦</th><td>軍として、部隊（武将）ごとに選ぶ（個性とは別）。${OPERATION_IDS.map((id) => `${OPERATIONS[id].name}${id === DEFAULT_OPERATION ? '（既定）' : ''}：${OPERATIONS[id].description}`).join(' ')}</td></tr>
-          <tr><th scope="row">個性</th><td>部隊ごとに動き方の癖を段階で選ぶ。作戦によっては効かない個性がある（攻勢の部隊には迎撃が効かない）。指定しない個性は既定の段階になる。${traitRows(cfg)}</td></tr>
+          <tr><th scope="row">個性</th><td>部隊ごとに動き方の癖を段階で選ぶ。作戦によっては効かない個性がある（攻勢の部隊には迎撃、守勢の部隊には目標が効かない）。指定しない個性は既定の段階になる。${traitRows(cfg)}</td></tr>
           <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は設定画面の「戦闘のルール」で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。感知した敵へどう動くか（追って援護する・その場を守る・離れる）は、武将が決める。</td></tr>
           <tr><th scope="row">味方の間隔</th><td>戦闘中は中心間${cfg.allyCollisionDistance}マス。味方2部隊の間を直進するには、その中心間が${fmt(cfg.allyCollisionDistance * 2)}マス以上必要。</td></tr>
           <tr><th scope="row">ダメージ</th><td>接敵した相手1部隊につき毎秒${cfg.baseDamagePerSec}が基準。兵種で有利なら${cfg.advantageMultiplier}倍、不利ならその逆数。旋回完了後、「接敵中の全員へ」では接敵中の各相手にダメージを与える。「1部隊だけへ」では旋回先の相手に与える。角度の倍率は現在100%。</td></tr>
