@@ -297,6 +297,9 @@ export class Simulation {
       }
     }
 
+    // 待っている部隊が、武将の決めた敵の方へ、向きだけを変える（交戦中の部隊は、上で相手の方へ回る。#135）
+    for (const [u, es] of engaged) if (es.length === 0) this.turnWhileHolding(u);
+
     // 3. 全滅の判定
     const pAlive = this.alive('player').length;
     const eAlive = this.alive('enemy').length;
@@ -438,6 +441,23 @@ export class Simulation {
     const maxTurn = this.cfg.combatTurnSpeed * this.cfg.dt;
     unit.heading = Math.abs(turn) <= maxTurn + EPS ? heading : unit.heading + Math.sign(turn) * maxTurn;
     return true;
+  }
+
+  /**
+   * 待つ指示（hold）に向く敵（face）があれば、その場にとどまったまま、その敵の方へ移動と同じ速さで回る。
+   * 経路が残っている部隊（まだ動いている部隊）は回さない
+   */
+  private turnWhileHolding(unit: UnitState): void {
+    const intent = unit.orderIntent;
+    if (!unit.alive || intent?.kind !== 'hold' || intent.face === undefined || unit.pathIdx < unit.path.length) return;
+    const target = this.units.find((other) => other.id === intent.face && other.alive);
+    if (!target) return;
+    const direction = sub(target.pos, unit.pos);
+    if (len(direction) <= EPS) return;
+    const heading = headingOf(direction, unit.side);
+    const turn = this.turnAngle(unit, heading);
+    const maxTurn = this.maxMoveTurn();
+    unit.heading = Math.abs(turn) <= maxTurn + EPS ? heading : unit.heading + Math.sign(turn) * maxTurn;
   }
 
   /** 移動の向きを変えるとき、1 ステップで回れる角度 */

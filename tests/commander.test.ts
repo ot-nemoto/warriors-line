@@ -427,23 +427,24 @@ describe('武将', () => {
     });
   });
 
-  it('守勢の部隊は、本陣から外れた敵には動かず、本陣に近づいた敵だけを迎え撃つ（迎撃：2）', () => {
+  it('守勢の部隊は、自分から外れた敵には動かず、自分に近づいた敵だけを迎え撃つ（迎撃：標準）', () => {
     const run = (path: { x: number; y: number }[]) => runBattle({
-      player: soloArmy([{ id: 'g', type: 'spear', pos: { x: 5, y: 1.5 }, commanderId: G, operation: DEFENSE }]),
+      // 止まる敵が見えるように、索敵を超遠距離（5 マス）にする
+      player: soloArmy([{ id: 'g', type: 'spear', pos: { x: 5, y: 1.5 }, commanderId: G, operation: DEFENSE, traits: { sight: 'r5' } }]),
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 8, y: 8 }, path, reaction: 'hold' }]),
     }, makeConfig({ timeLimit: 30 }), COMMANDERS);
 
-    // 本陣から 3 マスより遠くで止まる敵：その場を動かない
+    // 自分から 3 マスより遠く（4.72 マス）で止まる敵：見えているが、その場を動かない
     const passing = run([{ x: 9, y: 4 }]);
     expect(passing.reason).toBe('timeout');
     for (const frame of passing.frames) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ x: 5, y: 1.5 });
 
-    // 本陣へ向かう敵：3 マス以内に入ってから迎え撃つ
+    // 本陣へ向かう敵：自分から 3 マス以内に入ってから迎え撃つ
     const raid = run([{ x: 5, y: 0 }]);
     expect(raid).toMatchObject({ winner: 'player', reason: 'annihilation' });
     const attack = raid.events.find((ev) => ev.kind === 'order' && ev.intent.kind === 'attack')!;
     const enemyAt = raid.frames.find((f) => Math.abs(f.time - attack.time) < 1e-9)!.units.find((u) => u.id === 'E:e')!;
-    expect(dist(enemyAt, { x: 5, y: 0 })).toBeLessThanOrEqual(3);
+    expect(dist(enemyAt, { x: 5, y: 1.5 })).toBeLessThanOrEqual(3);
     const before = raid.frames.filter((f) => f.time < attack.time - 1e-9);
     for (const frame of before) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ x: 5, y: 1.5 });
   });
@@ -620,7 +621,9 @@ describe('個性が効くかどうか（traitInEffect）', () => {
     { player: () => defaultPlan().army, enemy: 'dango' },
     { player: () => mirrorArmy(getPreset('standard').army), enemy: 'spread' },
   ] as const;
-  const bases: [string, TraitSetup, Operation][] = [['個性なし', {}, 'offense'], ['待ちあり', WAIT, 'offense'], ['避ける', AVOID, 'offense'], ['守勢', {}, DEFENSE]];
+  // 守勢の部隊は、迎撃を「慎重」にする。迎撃を自分から測るので（#135）、既定の「標準」では、見えた敵（索敵 近距離 3.5 マス）の
+  // ほとんどに先に迎え撃ちに出て、援護などのほかの狙いを選ぶ場面が、この盤面ではなくなるため
+  const bases: [string, TraitSetup, Operation][] = [['個性なし', {}, 'offense'], ['待ちあり', WAIT, 'offense'], ['避ける', AVOID, 'offense'], ['守勢', { protect: 'near' }, DEFENSE]];
   const changes = (base: TraitSetup, operation: Operation, traitId: (typeof TRAIT_IDS)[number], board: (typeof boards)[number]) =>
     new Set(traitLevels(traitId).map((level) => {
       const units = board.player().units.map((unit) => ({ ...unit, commanderId: G, operation, traits: { ...base, [traitId]: level } }));
@@ -767,8 +770,8 @@ describe('個性「相性」', () => {
   });
 
   it('避ける部隊にも、守勢の部隊にも効く（型で縛らない）', () => {
-    const enemies = [enemyAt('E:good', 'cavalry', 3)];
-    // 守勢の部隊は、迎撃を「慎重」にして、本陣から 3 マスの敵を迎え撃たない場面で確かめる
+    const enemies = [enemyAt('E:good', 'cavalry', 3.5)];
+    // 守勢の部隊は、迎撃を「慎重」にして、自分から 2.5 マスの敵を迎え撃たない場面で確かめる
     for (const [base, operation] of [[AVOID, 'offense'], [{ protect: 'near' }, DEFENSE]] as const) {
       expect(general.decide(viewFor('none', enemies, 40, base, operation))?.aim).not.toBe('matchup');
       expect(general.decide(viewFor('m1', enemies, 40, base, operation))?.aim).toBe('matchup');
@@ -846,8 +849,9 @@ describe('個性「援護」', () => {
   });
 
   it('避ける部隊にも、守勢の部隊にも効く（型で縛らない）', () => {
-    const units = [near, ally('P:weak', 2, 4, 300), enemy('E:w', 2, 5, 1000)];
-    // 守勢の部隊は、迎撃を「慎重」にして、本陣から 3 マスの敵を迎え撃たない場面で確かめる
+    // 自分のすぐ前の敵を、自分から 2.5 マスに置く（自分から 2 マスの near では、迎撃「慎重」でも迎え撃つため）
+    const units = [enemy('E:near', 5, 3.5, 1000), ally('P:weak', 2, 4, 300), enemy('E:w', 2, 5, 1000)];
+    // 守勢の部隊は、迎撃を「慎重」にして、自分のすぐ前の敵を迎え撃たない場面で確かめる
     for (const [base, operation] of [[AVOID, 'offense'], [{ protect: 'near' }, DEFENSE]] as const) expect(choice('s3', units, self, base, operation)).toEqual(['support', 'E:w']);
   });
 });
@@ -871,29 +875,66 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     const order = decide(...args);
     return [order?.aim, order?.intent.kind === 'attack' && order.intent.target];
   };
-  // 自軍の本陣からの距離が 1.8・2.5・4・4.5・7 マスの敵
-  const at18 = enemy('E:18', 5, 1.8 + 0);
-  const at25 = enemy('E:25', 7.5, 0);
-  const at4 = enemy('E:4', 9, 0);
-  const at45 = enemy('E:45', 9.5, 0);
-  const at7 = enemy('E:7', 5, 7);
+  // 自分（持ち場 (5, 2)）からの距離が 1.8・2.5・4・4.5・7 マスの敵
+  const at18 = enemy('E:18', 5, 3.8);
+  const at25 = enemy('E:25', 7.5, 2);
+  const at4 = enemy('E:4', 9, 2);
+  const at45 = enemy('E:45', 9.5, 2);
+  const at7 = enemy('E:7', 5, 9);
 
-  it('迎撃の段階ごとに、見えている敵が本陣からその距離に入ったら迎え撃ちに出る（慎重 2・標準 3・積極 4）', () => {
+  it('迎撃の段階ごとに、見えている敵が自分からその距離に入ったら迎え撃ちに出る（慎重 2・標準 3・積極 4）', () => {
     expect(PROTECT_RANGE).toEqual({ near: 2, normal: 3, early: 4 });
-    // 本陣から 7 マスの敵
+    // 自分から 7 マスの敵
     expect(choice('near', [at7])).toEqual(['post', false]);
     expect(choice('normal', [at7])).toEqual(['post', false]);
     expect(choice('early', [at7])).toEqual(['post', false]);
-    // 本陣から 4.5 マスの敵（積極の 4 マスの外。#133 で 5 マスから 4 マスにした）
+    // 自分から 4.5 マスの敵（積極の 4 マスの外）
     expect(choice('early', [at45])).toEqual(['post', false]);
-    // 本陣から 4 マスの敵（積極の境目。境目を含む）
+    // 自分から 4 マスの敵（積極の境目。境目を含む）
     expect(choice('normal', [at4])).toEqual(['post', false]);
     expect(choice('early', [at4])).toEqual(['defend', 'E:4']);
-    // 本陣から 2.5 マスの敵
+    // 自分から 2.5 マスの敵
     expect(choice('near', [at25])).toEqual(['post', false]);
     expect(choice('normal', [at25])).toEqual(['defend', 'E:25']);
-    // 本陣から 1.8 マスの敵
+    // 自分から 1.8 マスの敵
     expect(choice('near', [at18])).toEqual(['defend', 'E:18']);
+  });
+
+  it('迎撃の距離は、本陣からではなく自分から測る（#135）', () => {
+    // 本陣から 3.6 マスで、自分から 4.12 マスの敵：本陣には近いが、自分からは標準の 3 マスの外なので出ない
+    expect(choice('normal', [enemy('E:side', 1.4, 0)])).toEqual(['post', false]);
+    // 本陣から 4.8 マスで、自分から 2.8 マスの敵：本陣からは遠いが、自分からは 3 マスの中なので出る
+    expect(choice('normal', [enemy('E:front', 5, 4.8)])).toEqual(['defend', 'E:front']);
+  });
+
+  it('持ち場で待つ間は、見えている敵のうち自分に一番近い敵を向く相手にする。見えている敵がいなければ、向く相手はない（#135）', () => {
+    // 4.5 マスの敵（積極でも迎え撃たない）と、7 マスの敵
+    expect(decide('early', [at7, at45])).toMatchObject({ aim: 'post', intent: { kind: 'hold', face: 'E:45' } });
+    // 索敵範囲（4 マス）の外の敵には向かない
+    expect(decide('early', [at45], { sightRange: 4 })?.intent).toEqual({ kind: 'hold' });
+    // 持ち場へ戻る間は、向く相手を決めない（移動の向きのまま戻る）
+    expect(decide('normal', [at45], { me: { ...self, pos: { x: 5, y: 4 } } })?.intent).toEqual({ kind: 'move', point: { x: 5, y: 2 } });
+  });
+
+  it('持ち場で待つ部隊は、敵が見えてから、その場にとどまったまま、向く相手の方へ移動と同じ速さで向きを変える（#135）', () => {
+    // 敵は右の端を下りてきて、自分から 3.5 マス右（8.5, 2）で止まる。止まる地点で初めて索敵 近距離（3.5 マス）に入り、
+    // 迎撃 標準（3 マス）には入らない
+    const r = runBattle({
+      player: soloArmy([{ id: 'g', type: 'spear', pos: { x: 5, y: 2 }, commanderId: G, operation: DEFENSE }]),
+      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 8.5, y: 8 }, path: [{ x: 8.5, y: 2 }], reaction: 'hold' }]),
+    }, makeConfig({ timeLimit: 12 }), COMMANDERS);
+    const frameAt = (time: number) => r.frames.find((f) => f.time >= time - 1e-9)!;
+    const me = (time: number) => frameAt(time).units.find((u) => u.id === 'P:g')!;
+    const enemyY = (time: number) => frameAt(time).units.find((u) => u.id === 'E:e')!.y;
+    // 敵が止まる（見える）までは、敵の本陣の方（上）を向いたまま
+    const seen = r.frames.find((f) => f.units.find((u) => u.id === 'E:e')!.y <= 2 + 1e-9)!.time;
+    expect(enemyY(seen - 0.5)).toBeGreaterThan(2);
+    expect(me(seen - 0.05).heading).toBeCloseTo(Math.PI / 2);
+    // 見えたあとの判断から回り始め、90° 回るには 1.25 秒かかる（移動と同じ速さ）。回り終えたら、敵（右）を向いたまま
+    expect(me(seen + 2).heading).toBeCloseTo(0);
+    expect(me(12).heading).toBeCloseTo(0);
+    for (const frame of r.frames) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ x: 5, y: 2 });
+    expect(r.events.some((ev) => ev.kind === 'order' && ev.aim === 'defend')).toBe(false);
   });
 
   it('迎え撃つ敵がいなければ、持ち場で待つ（離れていれば持ち場へ戻る）', () => {
@@ -906,10 +947,10 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     expect(choice('early', [at25, at4])).toEqual(['defend', 'E:25']);
   });
 
-  it('見えていない敵には出ない（本陣からの距離に入っていても、索敵範囲の外の敵には出ない）', () => {
-    // 本陣から 4 マス（積極の距離の中）で、持ち場から 4.47 マスの敵
-    expect(choice('early', [at4], { sightRange: 4 })).toEqual(['post', false]);
-    expect(choice('early', [at4], { sightRange: 4.5 })).toEqual(['defend', 'E:4']);
+  it('見えていない敵には出ない（迎撃の距離に入っていても、索敵範囲の外の敵には出ない）', () => {
+    // 自分から 4 マス（積極の距離の境目）の敵
+    expect(choice('early', [at4], { sightRange: 3.9 })).toEqual(['post', false]);
+    expect(choice('early', [at4], { sightRange: 4 })).toEqual(['defend', 'E:4']);
   });
 
   it('攻勢の部隊は、どの段階でも止めに戻らない', () => {
@@ -923,8 +964,8 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     // 待ちのある守勢の部隊：きっかけがなく、まだ待つ場面
     expect(decide('normal', [at7], { base: WAIT, time: 0 })?.aim).toBe('wait');
     expect(choice('normal', [at25, at7], { base: WAIT, time: 0 })).toEqual(['defend', 'E:25']);
-    // 槍に有利な騎馬が近くにいても、本陣に迫った敵を先に迎え撃つ
-    const cavalry: UnitView = { ...enemy('E:c', 5, 4), type: 'cavalry' };
+    // 槍に有利な騎馬が近く（自分から 3.5 マス、標準の 3 マスの外）にいても、迎撃の距離に入った敵を先に迎え撃つ
+    const cavalry: UnitView = { ...enemy('E:c', 5, 5.5), type: 'cavalry' };
     expect(choice('normal', [cavalry], { base: { matchup: 'm3' } })).toEqual(['matchup', 'E:c']);
     expect(choice('normal', [cavalry, at25], { base: { matchup: 'm3' } })).toEqual(['defend', 'E:25']);
   });

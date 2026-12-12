@@ -64,13 +64,13 @@ describe('個性の見本（#120）', () => {
   });
 
   // 見どころ（point）に書いた動きを確かめる。決まりを変えて見本の動きが変わったら、説明を直す
-  describe('迎撃（#127・#131・#133）', () => {
+  describe('迎撃（#127・#131・#133・#135）', () => {
     const demo = TRAIT_DEMOS.find((d) => d.id === 'protect')!;
     const CAVALRY = battleUnitId('enemy', 'cavalry');
     const PROTECTS = ['near', 'normal', 'early'] as const;
     const SIGHTS = ['r1', 'r2', 'r3', 'r4', 'r5'] as const;
     const run = (sight: string, protect: string) => runTraitDemo(demo, { sight, protect } as TraitSetup);
-    /** 迎え撃ちに出た時刻と、そのときと 1 つ前の判断のときの、敵の自軍の本陣からの距離 */
+    /** 迎え撃ちに出た時刻と、そのときと 1 つ前の判断のときの、敵の見る部隊からの距離（迎撃の距離は自分から測る。#135） */
     const sortie = (sight: string, protect: string) => {
       const r = run(sight, protect);
       const order = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'defend');
@@ -78,7 +78,8 @@ describe('個性の見本（#120）', () => {
       const distanceAt = (time: number) => {
         const frame = r.frames.find((f) => f.time >= time - 1e-9)!;
         const enemy = frame.units.find((u) => u.id === CAVALRY)!;
-        return Math.hypot(enemy.x - 5, enemy.y);
+        const me = frame.units.find((u) => u.id === ME)!;
+        return Math.hypot(enemy.x - me.x, enemy.y - me.y);
       };
       // previous: 1 つ前の判断の時刻（武将は commanderDecisionInterval ごとに判断する）の敵の距離。開戦と同時に出たときは undefined
       const before = order.time - DEFAULT_CONFIG.commanderDecisionInterval;
@@ -116,9 +117,33 @@ describe('個性の見本（#120）', () => {
       for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThan(times[i - 1]);
     });
 
-    it.each(PROTECTS)('迎撃 %s は、どの索敵でも同じ時刻に出る（この場面では、敵がその距離に入る前に見えている）', (protect) => {
-      const times = SIGHTS.map((sight) => sortie(sight, protect).time);
-      expect(new Set(times).size).toBe(1);
+    it('慎重・標準は、どの索敵でも同じ時刻に出る（迎撃の距離が索敵範囲より狭く、敵がその距離に入る前に見えている）', () => {
+      for (const protect of ['near', 'normal'] as const) expect(new Set(SIGHTS.map((sight) => sortie(sight, protect).time)).size).toBe(1);
+    });
+
+    it('積極（4 マス）は、索敵範囲が 4 マスより狭いと、敵が見えてから出るので遅れる', () => {
+      const time = (sight: string) => sortie(sight, 'early').time;
+      // 至近（3 マス）では、標準（3 マス）と同じ時刻に出る
+      expect(time('r1')).toBe(sortie('r1', 'normal').time);
+      expect(time('r1')).toBeGreaterThan(time('r2'));
+      expect(time('r2')).toBeGreaterThan(time('r3'));
+      // 中距離（4 マス）より広ければ、索敵によらない
+      expect(time('r4')).toBe(time('r3'));
+      expect(time('r5')).toBe(time('r3'));
+    });
+
+    it('出る前に、敵が見えたら敵の方へ向きを変えておく（#135）', () => {
+      // 索敵 超遠距離・迎撃 慎重：敵が見えてから出るまでに時間がある
+      const r = run('r5', 'near');
+      const firstFace = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.intent.kind === 'hold' && e.intent.face === CAVALRY);
+      const out = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'defend')!;
+      expect(firstFace!.time).toBeLessThan(out.time);
+      // 出る直前には、敵の方を向いている
+      const frame = r.frames.find((f) => f.time >= out.time - 1e-9)!;
+      const me = frame.units.find((u) => u.id === ME)!;
+      const enemy = frame.units.find((u) => u.id === CAVALRY)!;
+      const toward = Math.atan2(enemy.y - me.y, enemy.x - me.x);
+      expect(Math.abs(Math.atan2(Math.sin(toward - me.heading), Math.cos(toward - me.heading)))).toBeLessThan(0.1);
     });
 
     it('積極は、標準より本陣から遠いところで敵とぶつかる（索敵 5）', () => {
