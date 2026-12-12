@@ -1,7 +1,7 @@
 /**
  * 作戦。軍として、各武将（部隊）に「攻勢」か「守勢」かを指定する（#126）。
  * 個性（部隊の動き方の癖）とは別で、武将が何のために動くか（敵の本陣を目指すか、自軍の本陣を守るか）を決める。
- * 個性「守り」は、守勢の武将が、いつ迎え撃ちに出るかを決める（docs/decisions/0014-operations.md）。
+ * 個性「迎撃」は、守勢の武将が、いつ迎え撃ちに出るかを決める（docs/decisions/0014-operations.md）。
  */
 export type Operation = 'offense' | 'defense';
 
@@ -12,7 +12,7 @@ export interface OperationDefinition {
 
 export const OPERATIONS: Readonly<Record<Operation, OperationDefinition>> = Object.freeze({
   offense: { name: '攻勢', description: '敵の本陣を目指す。自軍の本陣に敵が迫っても、止めに戻らない。' },
-  defense: { name: '守勢', description: '自軍の本陣から 2 マスの地点で待ち、見えている敵が本陣に近づいたら迎え撃ちに出る（いつ出るかは個性「守り」で決まる）。' },
+  defense: { name: '守勢', description: '自軍の本陣から 2 マスの地点で待ち、見えている敵が本陣に近づいたら迎え撃ちに出る（いつ出るかは個性「迎撃」で決まる）。' },
 });
 
 /** 指定しないときの作戦 */

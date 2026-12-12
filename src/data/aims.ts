@@ -37,10 +37,9 @@ export const AIM_PRIORITY: readonly AimId[] = Object.freeze(['defend', 'wait', '
 export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Object.freeze({ none: 0, m1: 1.5, m2: 3, m3: 4.5 });
 
 /**
- * 個性「守り」の段階ごとの、守勢の部隊が迎え撃ちに出る距離（見えている敵の、自軍の本陣の中心からの距離、マス）。
- * 「見えたらすぐ」は距離を問わない（索敵範囲で見えたら出る）
+ * 個性「迎撃」の段階ごとの、守勢の部隊が迎え撃ちに出る距離（見えている敵の、自軍の本陣の中心からの距離、マス）。
  */
-export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ near: 2, normal: 3, early: 5, sighted: Infinity });
+export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ near: 2, normal: 3, early: 4 });
 
 /** 個性「援護」の段階ごとの、助けに行く味方までの距離（マス）。0 なら助けに行かない */
 export const SUPPORT_REACH: Readonly<Record<TraitLevel<'support'>, number>> = Object.freeze({ none: 0, s1: 3, s2: 5, s3: 8 });
