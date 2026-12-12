@@ -1,7 +1,7 @@
 import { makeConfig, type GameConfig } from '../core/config';
 import { runBattle, type BattleEvent } from '../core/simulation';
 import { TRAITS, type TraitId, type TraitSetup } from '../core/traits';
-import type { Operation } from '../core/operations';
+import { DEFAULT_OPERATION, type Operation } from '../core/operations';
 import type { BattleSetup, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { PROTECT_RANGE } from './aims';
 import { COMMANDERS, GENERAL_ID } from './commanders';
@@ -9,8 +9,8 @@ import { COMMANDERS, GENERAL_ID } from './commanders';
 /**
  * 個性の見本（#120）。見本ごとに、個性が効く小さな場面を持つ。
  * 見る部隊（プレイヤー側の 1 部隊）にだけ武将を付け、ほかの部隊には武将を付けない（決まった経路を進むか、その場にとどまる）。
- * 同じ場面を左右の盤面で、見る部隊の個性だけを変えて動かす（左右それぞれで、見本の choices の個性を選べる。#131）。
- * 武将の判断で動くのは見る部隊だけなので、左右の動きの差が、そのまま選んだ個性の違いの効き目になる。
+ * 同じ場面を左右の盤面で、見る部隊の作戦と個性だけを変えて動かす（左右それぞれで、どの見本でも作戦と DEMO_TRAITS の個性を選べる。#131・#140）。
+ * 武将の判断で動くのは見る部隊だけなので、左右の動きの差が、そのまま選んだ作戦・個性の違いの効き目になる。
  * 座標は盤面の座標（プレイヤーの本陣が (5, 0)、敵の本陣が (5, 10)）。
  */
 export interface TraitDemo {
@@ -18,25 +18,32 @@ export interface TraitDemo {
   id: string;
   /** 見本の名前（画面に出す） */
   name: string;
-  /** 左右の盤面で選べる、見る部隊の個性（画面の欄の順） */
-  choices: readonly TraitId[];
-  /** 画面を開いたときの、左右の見る部隊の個性（choices の個性だけを持つ） */
-  initial: readonly [TraitSetup, TraitSetup];
+  /** 画面を開いたときの、左右の見る部隊の作戦と個性（個性は DEMO_TRAITS の個性だけを持つ。持たない個性は既定の段階） */
+  initial: readonly [DemoSettings, DemoSettings];
   /** 場面の説明（どんな配置か） */
   scene: string;
   /** 見どころ（個性を変えるとどう動くか） */
   point: string;
   /** 見る部隊の id（プレイヤー側） */
   subject: string;
-  /** 見る部隊の個性から、場面の配置を作る */
-  setup: (traits: TraitSetup) => BattleSetup;
+  /** 見る部隊の作戦と個性から、場面の配置を作る */
+  setup: (settings: DemoSettings) => BattleSetup;
   /** 場面を動かす長さ（秒）。本陣への到着や全滅で先に終わることがある */
   duration: number;
-  /** 見る部隊の個性 traits での、個性の届く範囲（盤面に円で描く）。self は見る部隊の今の位置（全滅していれば undefined）。描かないときは undefined */
-  range?: (traits: TraitSetup, self: Vec | undefined) => DemoRange | undefined;
-  /** range が円を描かない段階を選んだ盤面があるとき、凡例に出す説明 */
+  /** 見る部隊の作戦と個性 settings での、個性の届く範囲（盤面に円で描く）。self は見る部隊の今の位置（全滅していれば undefined）。描かないときは undefined */
+  range?: (settings: DemoSettings, self: Vec | undefined) => DemoRange | undefined;
+  /** range が円を描かない作戦・段階を選んだ盤面があるとき、凡例に出す説明 */
   noRangeNote?: string;
 }
+
+/** 見本の左右の盤面で選ぶ、見る部隊の作戦と個性 */
+export interface DemoSettings {
+  operation: Operation;
+  traits: TraitSetup;
+}
+
+/** どの見本でも、左右の盤面で選べる個性（画面の欄の順。作戦の欄はこの前に出す。#140） */
+export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support']);
 
 /** 見本の盤面に描く、個性の届く範囲 */
 export interface DemoRange {
@@ -47,9 +54,9 @@ export interface DemoRange {
 }
 
 const P = (x: number, y: number): Vec => ({ x, y });
-/** 見る部隊（武将を付け、個性を持たせる）。作戦を付けるときは operation（左右で同じにする） */
-const subject = (id: string, type: UnitType, pos: Vec, traits: TraitSetup, operation?: Operation): UnitSetup => ({
-  id, type, pos, path: [], reaction: 'advance', commanderId: GENERAL_ID, traits, ...(operation ? { operation } : {}),
+/** 見る部隊（武将を付け、選んだ作戦と個性を持たせる） */
+const subject = (id: string, type: UnitType, pos: Vec, { operation, traits }: DemoSettings): UnitSetup => ({
+  id, type, pos, path: [], reaction: 'advance', commanderId: GENERAL_ID, traits, operation,
 });
 /** 決まった経路を進む部隊（武将なし）。道をふさぐ敵とだけ戦い、ほかの敵は無視して進む */
 const march = (id: string, type: UnitType, pos: Vec, path: Vec[]): UnitSetup => ({ id, type, pos, path, reaction: 'pass' });
@@ -60,20 +67,23 @@ const OWN_BASE = P(5, 0);
 const protectDemo: TraitDemo = {
   id: 'protect',
   name: '迎撃',
-  choices: ['sight', 'protect'],
-  initial: [{ sight: 'r2', protect: 'normal' }, { sight: 'r2', protect: 'early' }],
+  initial: [
+    { operation: 'defense', traits: { sight: 'r2', protect: 'normal' } },
+    { operation: 'defense', traits: { sight: 'r2', protect: 'early' } },
+  ],
   scene: '槍隊（見る部隊）は作戦「守勢」で、自軍の本陣から 2 マスの持ち場で待つ。敵の槍隊（見る部隊と同じ兵種）が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。',
   point: '迎撃の段階は、守勢の部隊が迎え撃ちに出るタイミング。敵が索敵範囲（橙の円）に入って見えると、持ち場にとどまったまま、敵の方へ向きだけを変えておく。見えている敵が見る部隊の周りの緑の円の中に入ると、持ち場を出て迎え撃ちに行く（慎重は 2 マス、標準は 3 マス、積極は 4 マス）。積極の 4 マスより索敵範囲が狭い（至近・近距離）と、敵が見えてから出るので遅れる（至近では標準と同じ時刻）。早く出るほど、本陣から遠いところで敵を止める。この場面では、どの組み合わせでも敵を止める。',
   subject: 'me',
-  setup: (traits) => ({
-    player: { units: [subject('me', 'spear', P(5, 2), traits, 'defense')] },
+  setup: (settings) => ({
+    player: { units: [subject('me', 'spear', P(5, 2), settings)] },
     enemy: { units: [march('spear', 'spear', P(9.5, 8), [OWN_BASE])] },
   }),
   duration: 20,
-  // 迎撃の距離は、見る部隊から測る（#135）。見る部隊が全滅したら描かない
-  range: (traits, self) => self && {
+  // 迎撃の距離は、見る部隊から測る（#135）。見る部隊が全滅したら描かない。迎撃は守勢にだけ効くので、攻勢では描かない（#140）
+  range: ({ operation, traits }, self) => (self && operation === 'defense' ? {
     center: self, radius: PROTECT_RANGE[traits.protect ?? TRAITS.protect.defaultLevel], label: '迎え撃ちに出る距離（見る部隊から）',
-  },
+  } : undefined),
+  noRangeNote: '攻勢の盤面は、迎撃が効かない（止めに戻らない）ので、緑の円を描かない',
 };
 
 /** その場にとどまって戦う部隊（武将なし） */
@@ -82,13 +92,15 @@ const hold = (id: string, type: UnitType, pos: Vec): UnitSetup => ({ id, type, p
 const supportDemo: TraitDemo = {
   id: 'support',
   name: '援護',
-  choices: ['support'],
-  initial: [{ support: 'rescue' }, { support: 'reinforce' }],
+  initial: [
+    { operation: 'offense', traits: { support: 'rescue' } },
+    { operation: 'offense', traits: { support: 'reinforce' } },
+  ],
   scene: '騎馬隊（見る部隊）の左右に、味方の槍隊がいる（どちらもその場で戦う）。左の槍隊は、槍に強い敵の弓隊と、はじめから戦っている。右の槍隊には、槍に弱い敵の騎馬隊が奥から向かってきて、4.5 秒ごろにぶつかる。',
   point: '左の槍隊は弓隊より先に倒れる（このままでは抜かれる）。右の槍隊は騎馬隊より後まで持ちこたえる（抜かれそうにない）。なしでは助けに行かず、敵の本陣へ向かい、左の槍隊が倒れる。救援では、自分が着くまでの時間と、加わったときに弓隊を倒しきるまでの時間を見積もり、左の槍隊が倒れる前に倒しきれるので、すぐ左の弓隊へ向かって左の槍隊を救う。そのあとは、右の槍隊は助けが要らないとみて、敵の本陣へ向かう。加勢では、左の槍隊を救ったあと、右の戦いにも加わり、敵の騎馬隊を早く倒して、右の槍隊の残兵を多く残す。',
   subject: 'me',
-  setup: (traits) => ({
-    player: { units: [subject('me', 'cavalry', P(5, 2.4), traits), hold('left', 'spear', P(3.5, 2.4)), hold('right', 'spear', P(6.5, 2.4))] },
+  setup: (settings) => ({
+    player: { units: [subject('me', 'cavalry', P(5, 2.4), settings), hold('left', 'spear', P(3.5, 2.4)), hold('right', 'spear', P(6.5, 2.4))] },
     enemy: { units: [hold('archer', 'archer', P(3.5, 3.4)), march('cavalry', 'cavalry', P(6.5, 7), [P(6.5, 0)])] },
   }),
   duration: 20,
@@ -111,9 +123,9 @@ export function demoConfig(demo: TraitDemo): GameConfig {
   return makeConfig({ deployDepth: base.fieldSize, timeLimit: demo.duration });
 }
 
-/** 見本を、見る部隊の個性 traits で動かす */
-export function runTraitDemo(demo: TraitDemo, traits: TraitSetup) {
-  return runBattle(demo.setup(traits), demoConfig(demo), COMMANDERS);
+/** 見本を、見る部隊の作戦と個性 settings で動かす。作戦を指定しなければ、既定の作戦（攻勢） */
+export function runTraitDemo(demo: TraitDemo, settings: { operation?: Operation; traits?: TraitSetup }) {
+  return runBattle(demo.setup({ operation: settings.operation ?? DEFAULT_OPERATION, traits: settings.traits ?? {} }), demoConfig(demo), COMMANDERS);
 }
 
 /** 戦闘の中の部隊の id（軍ごとに頭に付ける。src/core/simulation.ts と同じ） */
