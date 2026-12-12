@@ -286,7 +286,7 @@ function marchForward(view: BattlefieldView): AimCandidate['order'] | undefined 
 const LEAD_STEP = 0.05;
 
 /**
- * 目標の敵へ向かう先（#146）。止まっている敵なら、敵の今の位置。
+ * 目標の敵へ向かう先（#146）。止まっている敵と、交戦中の敵なら、敵の今の位置。
  * 進んでいる敵は、今の向きのまま、全部隊に共通の速さで真っすぐ進み続けると見て（敵の経路は武将に見えない）、
  * 敵が t 秒後にいる地点に、自分が敵より先に着ける（今の向きからの旋回＋移動の時間が t 以下）一番早い地点へ向かう。
  * 着く時間は、援護と同じく、接敵する距離の手前までで見積もる。敵が反応する距離に入ったあとは、シミュレーションの側で、敵の今の位置へ向かって追う（反応「進む」）。
@@ -296,7 +296,8 @@ const LEAD_STEP = 0.05;
  * 間に合う地点が減るか、接敵したときに敵と同じだけ振り向くことになって、勝てる場面が減った（#146）
  */
 function leadPoint(view: BattlefieldView, target: UnitView): Vec {
-  if (target.moving === false) return target.pos;
+  // 交戦中の敵は、経路が残っていても（moving が true でも）その場で戦っているので、先読みしない（#147 のレビュー）
+  if (target.moving === false || target.engaged) return target.pos;
   const { speed } = view.combat;
   const vx = Math.cos(target.heading) * speed;
   const vy = Math.sin(target.heading) * speed;
