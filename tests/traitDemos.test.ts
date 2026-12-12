@@ -66,7 +66,7 @@ describe('個性の見本（#120）', () => {
   // 見どころ（point）に書いた動きを確かめる。決まりを変えて見本の動きが変わったら、説明を直す
   describe('迎撃（#127・#131・#133・#135）', () => {
     const demo = TRAIT_DEMOS.find((d) => d.id === 'protect')!;
-    const CAVALRY = battleUnitId('enemy', 'cavalry');
+    const ENEMY = battleUnitId('enemy', 'spear');
     const PROTECTS = ['near', 'normal', 'early'] as const;
     const SIGHTS = ['r1', 'r2', 'r3', 'r4', 'r5'] as const;
     const run = (sight: string, protect: string) => runTraitDemo(demo, { sight, protect } as TraitSetup);
@@ -77,7 +77,7 @@ describe('個性の見本（#120）', () => {
       if (!order) throw new Error(`${sight}・${protect}: 迎え撃ちに出ない`);
       const distanceAt = (time: number) => {
         const frame = r.frames.find((f) => f.time >= time - 1e-9)!;
-        const enemy = frame.units.find((u) => u.id === CAVALRY)!;
+        const enemy = frame.units.find((u) => u.id === ENEMY)!;
         const me = frame.units.find((u) => u.id === ME)!;
         return Math.hypot(enemy.x - me.x, enemy.y - me.y);
       };
@@ -100,7 +100,7 @@ describe('個性の見本（#120）', () => {
         // 開戦と同時には出ず、出るまでに選ぶ狙いは「持ち場を守る」だけ
         expect(time).toBeGreaterThan(0);
         expect(new Set(chosen.slice(0, chosen.indexOf('defend')))).toEqual(new Set(['post']));
-        expect(destroyed(r.events, CAVALRY)).toBe(true);
+        expect(destroyed(r.events, ENEMY)).toBe(true);
         expect(destroyed(r.events, ME)).toBe(false);
         expect(r.reason).toBe('annihilation');
       },
@@ -135,13 +135,13 @@ describe('個性の見本（#120）', () => {
     it('出る前に、敵が見えたら敵の方へ向きを変えておく（#135）', () => {
       // 索敵 超遠距離・迎撃 慎重：敵が見えてから出るまでに時間がある
       const r = run('r5', 'near');
-      const firstFace = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.intent.kind === 'hold' && e.intent.face === CAVALRY);
+      const firstFace = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.intent.kind === 'hold' && e.intent.face === ENEMY);
       const out = r.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'defend')!;
       expect(firstFace!.time).toBeLessThan(out.time);
       // 出る直前には、敵の方を向いている
       const frame = r.frames.find((f) => f.time >= out.time - 1e-9)!;
       const me = frame.units.find((u) => u.id === ME)!;
-      const enemy = frame.units.find((u) => u.id === CAVALRY)!;
+      const enemy = frame.units.find((u) => u.id === ENEMY)!;
       const toward = Math.atan2(enemy.y - me.y, enemy.x - me.x);
       expect(Math.abs(Math.atan2(Math.sin(toward - me.heading), Math.cos(toward - me.heading)))).toBeLessThan(0.1);
     });
@@ -149,7 +149,7 @@ describe('個性の見本（#120）', () => {
     it('積極は、標準より本陣から遠いところで敵とぶつかる（索敵 5）', () => {
       const meet = (protect: string) => {
         const frame = run('r5', protect).frames.find((f) => f.units.some((u) => u.engaged))!;
-        const enemy = frame.units.find((u) => u.id === CAVALRY)!;
+        const enemy = frame.units.find((u) => u.id === ENEMY)!;
         return Math.hypot(enemy.x - 5, enemy.y);
       };
       expect(meet('early')).toBeGreaterThan(meet('normal'));
