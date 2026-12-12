@@ -790,6 +790,18 @@ describe('個性「目標」（#144）：攻勢の部隊が何を目指して進
     expect(decide('nearest', [enemy('E:guard', 'spear', 4, 9.5)], { me: atEdge })).toMatchObject({ aim: 'nearest' });
   });
 
+  it('一度決めた目標の敵は、もっと近い敵が現れても乗り換えず、見えなくなるか倒れたら選び直す', () => {
+    const chasing = (id: string, aim: string) => ({ currentIntent: { kind: 'attack', target: id } as OrderIntent, currentAim: aim });
+    // 弓を追っているあいだに、もっと近い槍が見えても、弓を追い続ける
+    expect(decide('nearest', [spear, archer], chasing('E:archer', 'nearest'))).toMatchObject({ aim: 'nearest', intent: { kind: 'attack', target: 'E:archer' } });
+    expect(decide('favorable', [enemy('E:archer2', 'archer', 3, 3), archer], chasing('E:archer', 'favorable'))?.intent).toEqual({ kind: 'attack', target: 'E:archer' });
+    // 追っていた敵が見えない（索敵範囲の外・倒れた）なら、見えている敵から選び直す
+    expect(decide('nearest', [spear, far], chasing('E:far', 'nearest'))?.intent).toEqual({ kind: 'attack', target: 'E:spear' });
+    expect(decide('nearest', [spear], chasing('E:gone', 'nearest'))?.intent).toEqual({ kind: 'attack', target: 'E:spear' });
+    // 前の狙いが別の狙い（援護など）なら、引き継がずに選び直す
+    expect(decide('nearest', [spear, archer], chasing('E:archer', 'support'))?.intent).toEqual({ kind: 'attack', target: 'E:spear' });
+  });
+
   it('守勢の部隊には効かない（持ち場を守る）', () => {
     for (const target of ['base', 'nearest', 'favorable'] as const) {
       expect(decide(target, [far], { operation: 'defense' })?.aim, target).toBe('post');

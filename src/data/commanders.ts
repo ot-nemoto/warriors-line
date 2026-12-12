@@ -282,6 +282,7 @@ function marchForward(view: BattlefieldView): AimCandidate['order'] | undefined 
  * - 本陣：「敵の本陣を目指す」（rushGoal）
  * - 近くの敵：見えている敵のうち一番近い敵（同じなら先に並んでいる敵）へ向かう（反応「進む」。近づいた敵と戦う）
  * - 相性のいい敵：見えている敵のうち、相性で有利な一番近い敵へ向かう（反応「通り抜ける」。有利でない敵には、道をふさがれたときだけ向かう）
+ * 目標の敵は、一度決めたら、見えなくなるか倒れるまで追い続ける（見えている敵だけが view.enemies に入り、倒れた敵は入らない）。
  * 目標の敵が見えなければ「真っすぐ前へ進む」、敵陣の端に着いていれば「敵の本陣を目指す」
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
@@ -289,8 +290,11 @@ function offenseAim(view: BattlefieldView): AimCandidate {
   const raid: AimCandidate = { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
   if (level === 'base') return raid;
   const { self } = view;
+  // 一度決めた目標の敵は、見えなくなるか倒れるまで追い続ける（もっと近い敵が現れても乗り換えない。旋回の途中で乗り換えると、回り直して時間を失うため）
+  const current = view.currentIntent;
+  const kept = view.currentAim === level && current?.kind === 'attack' ? view.enemies.find((enemy) => enemy.id === current.target) : undefined;
   const candidates = level === 'favorable' ? view.enemies.filter((enemy) => matchup(self.type, enemy.type) > 0) : view.enemies;
-  const target = nearestUnit(self.pos, candidates);
+  const target = kept ?? nearestUnit(self.pos, candidates);
   if (target) {
     return {
       aim: level,
