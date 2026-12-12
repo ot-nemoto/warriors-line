@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPreset, mirrorArmy } from '../src/data/presets';
 import { GENERAL_ID } from '../src/data/commanders';
-import { makeConfig, runBattle, validateArmy } from '../src/core';
+import { makeConfig, resolveTraits, runBattle, validateArmy } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import {
   armiesFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy,
@@ -161,6 +161,17 @@ describe('保存した作戦の読み込み', () => {
       ['defense', { protect: 'early' }],
       [undefined, undefined],
     ]);
+  });
+
+  it('前の版の迎撃の段階「見えたらすぐ」（sighted）は、今の段階にないので、既定の段階（標準）にそろえる（#133）', () => {
+    const saved = defaultPlan();
+    saved.army.units[0] = { ...saved.army.units[0], operation: 'defense', traits: { protect: 'sighted', sight: 'r4' } as never };
+    saved.army.units[1] = { ...saved.army.units[1], operation: 'defense', traits: { protect: 'sighted' } as never };
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const units = loadPlan().army.units;
+    expect(units[0].traits).toEqual({ sight: 'r4' });
+    expect('traits' in units[1]).toBe(false);
+    expect(resolveTraits(units[1].traits).protect).toBe('normal');
   });
 
   it('前の版の「読み」の段階（様子を見る・先を読む）は、既定の段階にそろえる', () => {

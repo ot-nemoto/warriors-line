@@ -67,7 +67,7 @@ describe('個性の見本（#120）', () => {
   describe('迎撃（#127・#131・#133）', () => {
     const demo = TRAIT_DEMOS.find((d) => d.id === 'protect')!;
     const CAVALRY = battleUnitId('enemy', 'cavalry');
-    const PROTECTS = ['near', 'normal', 'early', 'sighted'] as const;
+    const PROTECTS = ['near', 'normal', 'early'] as const;
     const SIGHTS = ['r1', 'r2', 'r3', 'r4', 'r5'] as const;
     const run = (sight: string, protect: string) => runTraitDemo(demo, { sight, protect } as TraitSetup);
     /** 迎え撃ちに出た時刻と、そのときと 1 つ前の判断のときの、敵の自軍の本陣からの距離 */
@@ -85,7 +85,7 @@ describe('個性の見本（#120）', () => {
       return { r, time: order.time, distance: distanceAt(order.time), previous: before >= 0 ? distanceAt(before) : undefined };
     };
 
-    it('見る部隊は左右とも守勢で、選べるのは索敵と迎撃。最初は左が索敵 2・迎撃 2、右が索敵 2・迎撃 3', () => {
+    it('見る部隊は左右とも守勢で、選べるのは索敵と迎撃。最初は左が索敵 近距離・迎撃 標準、右が索敵 近距離・迎撃 積極', () => {
       expect(demo.choices).toEqual(['sight', 'protect']);
       expect(demo.initial).toEqual([{ sight: 'r2', protect: 'normal' }, { sight: 'r2', protect: 'early' }]);
       for (const traits of demo.initial) expect(demo.setup(traits).player.units[0].operation).toBe('defense');
@@ -96,8 +96,9 @@ describe('個性の見本（#120）', () => {
       (sight, protect) => {
         const { r, time } = sortie(sight, protect);
         const chosen = aims(r.events);
-        // 出るまでに選ぶ狙いは「持ち場を守る」だけ（開戦と同時に出るときは待たない）
-        expect(new Set(chosen.slice(0, chosen.indexOf('defend')))).toEqual(new Set(time === 0 ? [] : ['post']));
+        // 開戦と同時には出ず、出るまでに選ぶ狙いは「持ち場を守る」だけ
+        expect(time).toBeGreaterThan(0);
+        expect(new Set(chosen.slice(0, chosen.indexOf('defend')))).toEqual(new Set(['post']));
         expect(destroyed(r.events, CAVALRY)).toBe(true);
         expect(destroyed(r.events, ME)).toBe(false);
         expect(r.reason).toBe('annihilation');
@@ -110,29 +111,23 @@ describe('個性の見本（#120）', () => {
       expect(previous!).toBeGreaterThan(PROTECT_RANGE[protect]);
     });
 
-    it('索敵 5 では、段階が上がるほど先に出る', () => {
+    it('索敵 5 では、迎撃の段階が上がるほど先に出る', () => {
       const times = PROTECTS.map((protect) => sortie('r5', protect).time);
       for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThan(times[i - 1]);
     });
 
-    it('迎撃 4（見えたらすぐ）は、索敵が狭いほど遅く出る（敵が索敵範囲に入って見えてから出る）', () => {
-      const times = SIGHTS.map((sight) => sortie(sight, 'sighted').time);
-      for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThan(times[i - 1]);
-    });
-
-    it.each(['near', 'normal', 'early'] as const)('迎撃 %s は、どの索敵でも同じ時刻に出る（この場面では、敵がその距離に入る前に見えている）', (protect) => {
+    it.each(PROTECTS)('迎撃 %s は、どの索敵でも同じ時刻に出る（この場面では、敵がその距離に入る前に見えている）', (protect) => {
       const times = SIGHTS.map((sight) => sortie(sight, protect).time);
       expect(new Set(times).size).toBe(1);
     });
 
-    it('迎撃 3 と 4 は、2 より本陣から遠いところで敵とぶつかる（索敵 5）', () => {
+    it('積極は、標準より本陣から遠いところで敵とぶつかる（索敵 5）', () => {
       const meet = (protect: string) => {
         const frame = run('r5', protect).frames.find((f) => f.units.some((u) => u.engaged))!;
         const enemy = frame.units.find((u) => u.id === CAVALRY)!;
         return Math.hypot(enemy.x - 5, enemy.y);
       };
       expect(meet('early')).toBeGreaterThan(meet('normal'));
-      expect(meet('sighted')).toBeGreaterThan(meet('early'));
     });
   });
 });

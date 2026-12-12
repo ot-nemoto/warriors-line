@@ -38,9 +38,8 @@ export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Ob
 
 /**
  * 個性「迎撃」の段階ごとの、守勢の部隊が迎え撃ちに出る距離（見えている敵の、自軍の本陣の中心からの距離、マス）。
- * 段階「4」（見えたらすぐ）は距離を問わない（索敵範囲で見えたら出る）
  */
-export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ near: 2, normal: 3, early: 4, sighted: Infinity });
+export const PROTECT_RANGE: Readonly<Record<TraitLevel<'protect'>, number>> = Object.freeze({ near: 2, normal: 3, early: 4 });
 
 /** 個性「援護」の段階ごとの、助けに行く味方までの距離（マス）。0 なら助けに行かない */
 export const SUPPORT_REACH: Readonly<Record<TraitLevel<'support'>, number>> = Object.freeze({ none: 0, s1: 3, s2: 5, s3: 8 });

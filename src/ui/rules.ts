@@ -17,8 +17,7 @@ export function traitLevelNote(id: TraitId, level: string, cfg: GameConfig): str
   }
   if (id === 'support' && level !== 'none') return `届く範囲 ${fmt(SUPPORT_REACH[level as keyof typeof SUPPORT_REACH])} マス`;
   if (id === 'protect') {
-    const range = PROTECT_RANGE[level as keyof typeof PROTECT_RANGE];
-    return Number.isFinite(range) ? `見えている敵が本陣から ${fmt(range)} マスに入ったら出る` : '敵が索敵範囲に入ったら出る';
+    return `見えている敵が本陣から ${fmt(PROTECT_RANGE[level as keyof typeof PROTECT_RANGE])} マスに入ったら出る`;
   }
   return '';
 }

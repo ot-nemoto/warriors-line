@@ -878,16 +878,15 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
   const at45 = enemy('E:45', 9.5, 0);
   const at7 = enemy('E:7', 5, 7);
 
-  it('迎撃の段階ごとに、見えている敵が本陣からその距離に入ったら迎え撃ちに出る（1：2・2：3・3：4・4：見えたらすぐ）', () => {
-    expect(PROTECT_RANGE).toEqual({ near: 2, normal: 3, early: 4, sighted: Infinity });
+  it('迎撃の段階ごとに、見えている敵が本陣からその距離に入ったら迎え撃ちに出る（慎重 2・標準 3・積極 4）', () => {
+    expect(PROTECT_RANGE).toEqual({ near: 2, normal: 3, early: 4 });
     // 本陣から 7 マスの敵
     expect(choice('near', [at7])).toEqual(['post', false]);
     expect(choice('normal', [at7])).toEqual(['post', false]);
     expect(choice('early', [at7])).toEqual(['post', false]);
-    expect(choice('sighted', [at7])).toEqual(['defend', 'E:7']);
-    // 本陣から 4.5 マスの敵（段階 3 の 4 マスの外。#133 で 5 マスから 4 マスにした）
+    // 本陣から 4.5 マスの敵（積極の 4 マスの外。#133 で 5 マスから 4 マスにした）
     expect(choice('early', [at45])).toEqual(['post', false]);
-    // 本陣から 4 マスの敵（段階 3 の境目。境目を含む）
+    // 本陣から 4 マスの敵（積極の境目。境目を含む）
     expect(choice('normal', [at4])).toEqual(['post', false]);
     expect(choice('early', [at4])).toEqual(['defend', 'E:4']);
     // 本陣から 2.5 マスの敵
@@ -907,9 +906,10 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     expect(choice('early', [at25, at4])).toEqual(['defend', 'E:25']);
   });
 
-  it('見えていない敵には出ない（段階 4 の「見えたらすぐ」でも、索敵範囲の外の敵には出ない）', () => {
-    expect(choice('sighted', [at7], { sightRange: 4 })).toEqual(['post', false]);
-    expect(choice('sighted', [at7], { sightRange: 5.5 })).toEqual(['defend', 'E:7']);
+  it('見えていない敵には出ない（本陣からの距離に入っていても、索敵範囲の外の敵には出ない）', () => {
+    // 本陣から 4 マス（積極の距離の中）で、持ち場から 4.47 マスの敵
+    expect(choice('early', [at4], { sightRange: 4 })).toEqual(['post', false]);
+    expect(choice('early', [at4], { sightRange: 4.5 })).toEqual(['defend', 'E:4']);
   });
 
   it('攻勢の部隊は、どの段階でも止めに戻らない', () => {
