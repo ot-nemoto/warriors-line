@@ -30,7 +30,7 @@ const G = GENERAL_ID;
 /** 前の型と同じ動きになる個性（読み替え） */
 const WAIT: TraitSetup = { waiting: 'cue' };
 const AVOID: TraitSetup = { stance: 'avoid' };
-/** 索敵の段階「5」を、戦場の全体が見える広さにした設定（開戦から遠くの敵が見えている場面で、索敵範囲と関係のない動きを確かめるため） */
+/** 索敵の段階「超遠距離」を、戦場の全体が見える広さにした設定（開戦から遠くの敵が見えている場面で、索敵範囲と関係のない動きを確かめるため） */
 const wideSight = (overrides: Parameters<typeof makeConfig>[0] = {}) =>
   makeConfig({ ...overrides, sightRange: { ...makeConfig().sightRange, r5: 20 } });
 /** 作戦「守勢」（前の版の、持ち場が「本陣の前」） */
@@ -768,7 +768,7 @@ describe('個性「相性」', () => {
 
   it('避ける部隊にも、守勢の部隊にも効く（型で縛らない）', () => {
     const enemies = [enemyAt('E:good', 'cavalry', 3)];
-    // 守勢の部隊は、迎撃を「1」にして、本陣から 3 マスの敵を迎え撃たない場面で確かめる
+    // 守勢の部隊は、迎撃を「慎重」にして、本陣から 3 マスの敵を迎え撃たない場面で確かめる
     for (const [base, operation] of [[AVOID, 'offense'], [{ protect: 'near' }, DEFENSE]] as const) {
       expect(general.decide(viewFor('none', enemies, 40, base, operation))?.aim).not.toBe('matchup');
       expect(general.decide(viewFor('m1', enemies, 40, base, operation))?.aim).toBe('matchup');
@@ -847,7 +847,7 @@ describe('個性「援護」', () => {
 
   it('避ける部隊にも、守勢の部隊にも効く（型で縛らない）', () => {
     const units = [near, ally('P:weak', 2, 4, 300), enemy('E:w', 2, 5, 1000)];
-    // 守勢の部隊は、迎撃を「1」にして、本陣から 3 マスの敵を迎え撃たない場面で確かめる
+    // 守勢の部隊は、迎撃を「慎重」にして、本陣から 3 マスの敵を迎え撃たない場面で確かめる
     for (const [base, operation] of [[AVOID, 'offense'], [{ protect: 'near' }, DEFENSE]] as const) expect(choice('s3', units, self, base, operation)).toEqual(['support', 'E:w']);
   });
 });
