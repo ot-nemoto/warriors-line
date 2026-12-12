@@ -18,8 +18,8 @@ describe('個性の見本（#120）', () => {
     }
   });
 
-  it('見本は迎撃と援護（#138）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
-    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support']);
+  it('見本は迎撃・援護・加勢（#138）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'reinforce']);
   });
 
   it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の個性だけ', (_, demo: TraitDemo) => {
@@ -179,6 +179,33 @@ describe('個性の見本（#120）', () => {
       expect(aimAt(events, ME, 0)).toBe('support');
       expect(destroyed(events, ALLY)).toBe(false);
       expect(destroyedAt(events, ARCHER)).toBeDefined();
+    });
+  });
+
+  describe('加勢（#138）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'reinforce')!;
+    const ALLY = battleUnitId('player', 'ally');
+    const CAVALRY = battleUnitId('enemy', 'cavalry');
+    const run = (support: 'rescue' | 'reinforce') => runTraitDemo(demo, { support });
+    const destroyedAt = (events: readonly BattleEvent[], unit: string) =>
+      events.find((e) => e.kind === 'destroyed' && e.unit === unit)?.time;
+    const allyLeft = (result: ReturnType<typeof run>) => result.frames.at(-1)!.units.find((u) => u.id === ALLY)!.strength;
+
+    it('選べるのは援護だけ。最初は左が救援、右が加勢', () => {
+      expect(demo.choices).toEqual(['support']);
+      expect(demo.initial).toEqual([{ support: 'rescue' }, { support: 'reinforce' }]);
+    });
+
+    it('救援では、抜かれそうにない味方を助けに行かない。加勢では加わり、敵を早く倒して、味方の残兵を多く残す', () => {
+      const rescue = run('rescue');
+      const reinforce = run('reinforce');
+      expect(aims(rescue.events)).not.toContain('support');
+      expect(aimAt(reinforce.events, ME, 0)).toBe('support');
+      // どちらも味方の槍隊は残る（抜かれない）
+      expect(destroyed(rescue.events, ALLY)).toBe(false);
+      expect(destroyed(reinforce.events, ALLY)).toBe(false);
+      expect(destroyedAt(reinforce.events, CAVALRY)!).toBeLessThan(destroyedAt(rescue.events, CAVALRY)!);
+      expect(allyLeft(reinforce)).toBeGreaterThan(allyLeft(rescue));
     });
   });
 });

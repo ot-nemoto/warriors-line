@@ -94,11 +94,26 @@ const supportDemo: TraitDemo = {
   duration: 20,
 };
 
+const reinforceDemo: TraitDemo = {
+  id: 'reinforce',
+  name: '加勢',
+  choices: ['support'],
+  initial: [{ support: 'rescue' }, { support: 'reinforce' }],
+  scene: '味方の槍隊が、槍に弱い敵の騎馬隊と、その場で戦っている（どちらも動かない）。騎馬隊（見る部隊）は、敵の騎馬隊から 2 マス離れたところにいる。',
+  point: '槍隊は騎馬隊より後まで持ちこたえる（抜かれそうにない）。救援では、助けは要らないとみて、見る部隊は敵の本陣へ向かう。加勢では、戦いが終わる前に着けるので加わり、敵の騎馬隊を早く倒して、味方の槍隊の残兵を多く残す。その代わり、加わっているあいだは敵の本陣へ向かわない。',
+  subject: 'me',
+  setup: (traits) => ({
+    player: { units: [subject('me', 'cavalry', P(3, 2.4), traits), hold('ally', 'spear', P(5, 2.4))] },
+    enemy: { units: [hold('cavalry', 'cavalry', P(5, 3.4))] },
+  }),
+  duration: 20,
+};
+
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131。個性そのものは残す）。援護の見本は、援護を時間の見積もりにして足した（#138）
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131。個性そのものは残す）。援護・加勢の見本は、援護を時間の見積もりにして足した（#138）
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, reinforceDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {
