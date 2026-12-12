@@ -939,6 +939,9 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
     const path = result.frames.flatMap((f) => f.units.filter((u) => u.id === id));
     expect(Math.min(...path.map((u) => dist(u, { x: 3, y: enemyBaseY })))).toBeLessThanOrEqual(0.5);
     expect(result).toMatchObject({ winner: side, reason: 'goal' });
+    // 地点に着いたら、敵の本陣を目指す狙いに移る（敵の軍でも着いたと分かる。#149 のレビュー）
+    const aims = result.events.flatMap((e) => (e.kind === 'order' && e.unit === id ? [e.aim] : []));
+    expect(aims).toEqual(['objective', 'raid']);
   });
 
   it('存在しない目標は、検証でエラーになる', () => {
