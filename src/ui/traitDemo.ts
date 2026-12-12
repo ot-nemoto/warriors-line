@@ -28,7 +28,7 @@ export function traitDemoSection(): string {
   return `
     <section class="rules-card rules-demo" aria-labelledby="demo-title">
       <h2 id="demo-title">個性の見本</h2>
-      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の作戦と個性（索敵・迎撃・援護）を選んで動かします。見る部隊だけに武将と作戦・個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま選んだ作戦・個性の違いの効き目です。選べない個性と、ルールは既定の値で動かします。</p>
+      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の作戦と個性（${DEMO_TRAITS.map((trait) => TRAITS[trait].name).join('・')}）を選んで動かします。見る部隊だけに武将と作戦・個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま選んだ作戦・個性の違いの効き目です。選べない個性と、ルールは既定の値で動かします。</p>
       ${TRAIT_DEMOS.length > 1 ? `<div class="rules-demo-choice row">
         <label for="demo-trait">見本</label>
         <select id="demo-trait">${TRAIT_DEMOS.map((demo) => `<option value="${demo.id}">${esc(demo.name)}</option>`).join('')}</select>

@@ -43,7 +43,7 @@ export interface DemoSettings {
 }
 
 /** どの見本でも、左右の盤面で選べる個性（画面の欄の順。作戦の欄はこの前に出す。#140） */
-export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support']);
+export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support', 'target']);
 
 /** 見本の盤面に描く、個性の届く範囲 */
 export interface DemoRange {
@@ -106,11 +106,28 @@ const supportDemo: TraitDemo = {
   duration: 20,
 };
 
+const targetDemo: TraitDemo = {
+  id: 'target',
+  name: '目標',
+  initial: [
+    { operation: 'offense', traits: { target: 'nearest' } },
+    { operation: 'offense', traits: { target: 'favorable' } },
+  ],
+  scene: '騎馬隊（見る部隊）の左前に敵の槍隊（騎馬に強い）、右前の少し遠くに敵の弓隊（騎馬に弱い）がいる。敵はどちらも、その場で戦う。どちらの敵も、見る部隊の本陣へのまっすぐの道からは外れている。',
+  point: '最初の値の攻勢で見る。本陣では、どちらの敵にも寄らず、敵の本陣へまっすぐ向かって着く。近くの敵では、一番近い左の槍隊へ向かい、相性で負けて倒れる。相性のいい敵では、近い槍隊には向かわず、右の弓隊を倒してから、相性で有利な敵が見えないので（槍隊は見えているが、目標にしない）、今いる列のまま真っすぐ前へ進み、敵陣の端（敵の本陣の 1.5 マス手前）まで来たら、敵の本陣へ向かう。索敵を至近にすると、相性のいい敵では、はじめは弓隊が見えないので真っすぐ前へ進み、少し進んで弓隊が見えたところで向かう。守勢にすると、目標は効かず、迎撃の距離（標準は 3 マス）に入っている左の槍隊を迎え撃ちに出て、倒れる。',
+  subject: 'me',
+  setup: (settings) => ({
+    player: { units: [subject('me', 'cavalry', P(3, 2), settings)] },
+    enemy: { units: [hold('spear', 'spear', P(1.5, 4)), hold('archer', 'archer', P(5.5, 4))] },
+  }),
+  duration: 25,
+};
+
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。目標の見本は #144 で足した
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, targetDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {

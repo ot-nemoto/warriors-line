@@ -354,6 +354,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     protect: '作戦が「守勢」の部隊',
+    target: '作戦が「攻勢」の部隊',
   };
 
   /** 選んだ部隊の作戦の選択欄（個性とは別の欄）。prefix は、軍ごとの欄で id を分けるため */

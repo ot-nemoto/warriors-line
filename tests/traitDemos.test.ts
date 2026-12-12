@@ -11,16 +11,16 @@ const aims = (events: readonly BattleEvent[], unit = ME) =>
 const destroyed = (events: readonly BattleEvent[], unit: string) => events.some((e) => e.kind === 'destroyed' && e.unit === unit);
 
 describe('個性の見本（#120）', () => {
-  it('見本の id は重ならず、最初の個性は選べる個性（索敵・迎撃・援護）だけを持つ（#140）', () => {
-    expect(DEMO_TRAITS).toEqual(['sight', 'protect', 'support']);
+  it('見本の id は重ならず、最初の個性は選べる個性（索敵・迎撃・援護・目標）だけを持つ（#140・#144）', () => {
+    expect(DEMO_TRAITS).toEqual(['sight', 'protect', 'support', 'target']);
     expect(new Set(TRAIT_DEMOS.map((d) => d.id)).size).toBe(TRAIT_DEMOS.length);
     for (const demo of TRAIT_DEMOS) {
       for (const { traits } of demo.initial) expect(Object.keys(traits).every((k) => DEMO_TRAITS.includes(k as TraitId)), demo.id).toBe(true);
     }
   });
 
-  it('見本は迎撃と援護（#138）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
-    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support']);
+  it('見本は迎撃・援護（#138）・目標（#144）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'target']);
   });
 
   it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の作戦と個性だけ', (_, demo: TraitDemo) => {
@@ -237,6 +237,55 @@ describe('個性の見本（#120）', () => {
       expect(turned).toBeLessThan(archerDown - 0.5 * dt);
       expect(destroyedAt(reinforce.events, CAVALRY)!).toBeLessThan(destroyedAt(rescue.events, CAVALRY)!);
       expect(left(reinforce, RIGHT)!).toBeGreaterThan(left(rescue, RIGHT)!);
+    });
+  });
+
+  describe('目標（#144）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'target')!;
+    const run = (target: TraitSetup['target'], extra: TraitSetup = {}, operation: 'offense' | 'defense' = 'offense') =>
+      runTraitDemo(demo, { operation, traits: { ...extra, target } });
+    const SPEAR = battleUnitId('enemy', 'spear');
+    const ARCHER = battleUnitId('enemy', 'archer');
+    const attackTargets = (events: readonly BattleEvent[]) =>
+      events.flatMap((e) => (e.kind === 'order' && e.unit === ME && e.intent.kind === 'attack' ? [e.intent.target] : []));
+
+    it('本陣では、どちらの敵にも向かわず、敵の本陣に着く', () => {
+      const result = run('base');
+      expect(new Set(aims(result.events))).toEqual(new Set(['raid']));
+      expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
+    });
+
+    it('近くの敵では、一番近い槍隊へ向かい、相性で負けて倒れる', () => {
+      const result = run('nearest');
+      expect(aims(result.events)[0]).toBe('nearest');
+      expect(new Set(attackTargets(result.events))).toEqual(new Set([SPEAR]));
+      expect(destroyed(result.events, ME)).toBe(true);
+      expect(result).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
+    });
+
+    it('相性のいい敵では、槍隊に向かわず弓隊を倒し、真っすぐ前へ進んでから、敵陣の端で敵の本陣へ向かう', () => {
+      const result = run('favorable');
+      expect(aims(result.events)).toEqual(['favorable', 'forward', 'raid']);
+      expect(new Set(attackTargets(result.events))).toEqual(new Set([ARCHER]));
+      expect(destroyed(result.events, ARCHER)).toBe(true);
+      expect(destroyed(result.events, SPEAR)).toBe(false);
+      expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
+      // 真っすぐ前へ進む先は、今いる列のまま敵陣の端（敵の本陣の 1.5 マス手前）
+      const forward = result.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'forward');
+      expect(forward?.kind === 'order' && forward.intent.kind === 'move' && forward.intent.point.y).toBe(8.5);
+    });
+
+    it('索敵が至近の相性のいい敵では、弓隊が見えるまで真っすぐ前へ進む', () => {
+      const result = run('favorable', { sight: 'r1' });
+      expect(aims(result.events)).toEqual(['forward', 'favorable', 'forward', 'raid']);
+    });
+
+    it('守勢では目標は効かず、迎撃の距離にいる槍隊を迎え撃ちに出る', () => {
+      for (const target of ['base', 'nearest', 'favorable'] as const) {
+        const result = run(target, {}, 'defense');
+        expect(aims(result.events)[0], target).toBe('defend');
+        expect(new Set(attackTargets(result.events)), target).toEqual(new Set([SPEAR]));
+      }
     });
   });
 });
