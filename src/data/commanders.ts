@@ -268,16 +268,16 @@ const POST_DISTANCE = 2;
 const POST_ROUNDING = 0.01;
 
 /**
- * 狙い「自軍の本陣を守る」（作戦が「守勢」の部隊が迎え撃ちに出る）：索敵範囲で見えている敵のうち、自軍の本陣から
- * 個性「迎撃」の段階の距離（PROTECT_RANGE）以内にいる敵の、自分に一番近い敵（同じなら先に並んでいる敵）へ向かう。
+ * 狙い「自軍の本陣を守る」（作戦が「守勢」の部隊が迎え撃ちに出る）：索敵範囲で見えている敵のうち、自分から
+ * 個性「迎撃」の段階の距離（PROTECT_RANGE）以内にいる敵の、自分に一番近い敵（同じなら先に並んでいる敵）へ向かう（#135）。
  * 点数は基本の狙いと同じで、優先順が先頭なので、援護・相性・持ち場で待つより先に選ぶ（本陣を取られると負けるため）。
  * 作戦が「攻勢」の部隊と、迎え撃つ敵がいないときは選べない
  */
 function interceptIntruder(view: BattlefieldView): AimCandidate | undefined {
   if (view.operation !== 'defense') return undefined;
-  const { self, ownGoal } = view;
+  const { self } = view;
   const range = PROTECT_RANGE[view.traits.protect];
-  const intruder = nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, ownGoal) <= range));
+  const intruder = nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, self.pos) <= range));
   if (!intruder) return undefined;
   return { aim: 'defend', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: intruder.id }, path: [intruder.pos], reaction: 'advance' } };
 }
@@ -287,7 +287,11 @@ function holdPost(view: BattlefieldView): AimCandidate['order'] {
   const { self, ownGoal } = view;
   const distance = dist(self.pos, ownGoal);
   // 戻り先は丸めてあるので、丸めの誤差の分だけ遠くても着いたとみなす
-  if (distance <= POST_DISTANCE + POST_ROUNDING) return { intent: { kind: 'hold' }, path: [], reaction: 'hold' };
+  if (distance <= POST_DISTANCE + POST_ROUNDING) {
+    // 見えている敵がいれば、自分に一番近い敵の方へ、向きだけを先に変えておく（迎え撃ちに出たとき・接敵したときに振り向かずに済む。#135）
+    const nearest = nearestUnit(self.pos, view.enemies);
+    return { intent: { kind: 'hold', ...(nearest && { face: nearest.id }) }, path: [], reaction: 'hold' };
+  }
   // 本陣へ向かう線の上で、本陣から POST_DISTANCE の地点まで戻る
   const round = (value: number) => Math.round(value / POST_ROUNDING) * POST_ROUNDING;
   const ratio = POST_DISTANCE / distance;

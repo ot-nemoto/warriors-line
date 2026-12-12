@@ -64,8 +64,11 @@ export interface BattlefieldView {
 
 /** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う（戦闘イベントの move の地点は盤面の座標に直して残す） */
 export type OrderIntent =
-  /** その場で待つ。point は、待っている間も覚えておく向かう先（待ち終えたら向かう地点。武将が次の判断で使う） */
-  | { kind: 'hold'; point?: Vec }
+  /**
+   * その場で待つ。point は、待っている間も覚えておく向かう先（待ち終えたら向かう地点。武将が次の判断で使う）。
+   * face は、待っている間に向きだけを変えて向く敵の id（守勢の部隊が、見えた敵へ先に向く。#135）
+   */
+  | { kind: 'hold'; point?: Vec; face?: string }
   | { kind: 'goal' }
   | { kind: 'attack'; target: string }
   | { kind: 'move'; point: Vec };
@@ -136,6 +139,7 @@ export function nearestUnit(from: Vec, units: readonly UnitView[]): UnitView | u
 export function sameIntent(a: OrderIntent | undefined, b: OrderIntent): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === 'attack') return a.target === (b as typeof a).target;
+  if (a.kind === 'hold' && a.face !== (b as typeof a).face) return false;
   if (a.kind === 'move' || a.kind === 'hold') {
     const p = a.point;
     const q = (b as typeof a).point;
