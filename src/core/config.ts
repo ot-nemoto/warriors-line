@@ -28,9 +28,9 @@ export interface GameConfig {
   reactionRadius: number;
   /**
    * 「引く」反応の部隊が、狙っている敵を見失ったとみなすまでの、反応する距離に足す距離（境目で見つける・見失うを繰り返さないため）。
-   * 部隊の個性「慎重さ」の段階ごとに決める
+   * 全部隊で同じ（段階ごとに決めていた個性「慎重さ」は削除した。値は前の既定の段階「ふつう」のもの。#142）
    */
-  retreatReleaseMargin: Readonly<Record<TraitLevel<'caution'>, number>>;
+  retreatReleaseMargin: number;
   /**
    * 個性「索敵」の段階ごとの、索敵範囲（部隊の中心から、武将に見えている敵までの距離）。
    * 武将は、索敵範囲で見えている敵に対してだけ考えて動く（狙いを選び、進む道を決める。#125）
@@ -75,7 +75,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   combatTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   moveTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   reactionRadius: 1.5,
-  retreatReleaseMargin: Object.freeze({ low: 0, normal: 1, high: 2 }),
+  retreatReleaseMargin: 1,
   sightRange: Object.freeze({ r1: 3, r2: 3.5, r3: 4, r4: 4.5, r5: 5 }),
   battleRippleRadius: 2.5,
   battleRippleSpeed: 4,

@@ -3,10 +3,10 @@ import type { TraitLevel } from '../core/traits';
 
 /**
  * 武将の狙い（何を目指すか）。武将は判断のたびに、狙いの候補に点数を付け、一番高い狙いを選ぶ。
- * どう向かうか（道の選び方・敵を見つけたときの反応）は、選んだ狙いの中で、個性（戦い方・索敵・慎重さ）が決める。
+ * どう向かうか（道の選び方・敵を見つけたときの反応）は、選んだ狙いの中で決める（見えている敵は個性「索敵」で決まる）。
  * 点数の基準は docs/decisions/0007-commander-aims.md、型をなくしたあとの狙いの候補は docs/decisions/0008-no-commander-types.md。
  */
-export type AimId = 'defend' | 'wait' | 'support' | 'matchup' | 'post' | 'raid';
+export type AimId = 'defend' | 'support' | 'post' | 'raid';
 
 export interface AimDefinition {
   id: AimId;
@@ -16,25 +16,17 @@ export interface AimDefinition {
 
 export const AIMS: Readonly<Record<AimId, AimDefinition>> = Object.freeze({
   defend: { id: 'defend', label: '自軍の本陣を守る' },
-  wait: { id: 'wait', label: '時機を待つ' },
   support: { id: 'support', label: '交戦中の味方を援護する' },
-  matchup: { id: 'matchup', label: '相性の良い敵を攻める' },
   post: { id: 'post', label: '持ち場を守る' },
   raid: { id: 'raid', label: '敵の本陣を目指す' },
 });
 
 /**
  * 同じ点数のときの狙いの優先順（前ほど優先）。作戦・個性で足す狙いを先に、部隊の基本の狙い（持ち場を守る・敵の本陣を目指す）を最後に置く。
- * 「自軍の本陣を守る」（守勢の部隊が迎え撃ちに出る）は先頭に置く。基本の狙いと同じ点数なので、この順で、援護・相性・持ち場で待つより先に選ぶ（本陣を取られると負けるため）。
- * 援護を相性より先にするのは、劣勢な味方を放っておくと、全滅（負け条件）に近づくため
+ * 「自軍の本陣を守る」（守勢の部隊が迎え撃ちに出る）は先頭に置く。基本の狙いと同じ点数なので、この順で、援護・持ち場で待つより先に選ぶ（本陣を取られると負けるため）。
+ * 狙い「時機を待つ」（個性「待ち」）と「相性の良い敵を攻める」（個性「相性」）は、個性とともに削除した（#142）
  */
-export const AIM_PRIORITY: readonly AimId[] = Object.freeze(['defend', 'wait', 'support', 'matchup', 'post', 'raid']);
-
-/**
- * 個性「相性」の段階ごとの、相性で見かけの距離をずらす幅（マス）。
- * 有利な敵はこの幅だけ近く、不利な敵はこの幅だけ遠くに見て、向かう敵を選ぶ。0 なら相性を見ない
- */
-export const MATCHUP_REACH: Readonly<Record<TraitLevel<'matchup'>, number>> = Object.freeze({ none: 0, m1: 1.5, m2: 3, m3: 4.5 });
+export const AIM_PRIORITY: readonly AimId[] = Object.freeze(['defend', 'support', 'post', 'raid']);
 
 /**
  * 個性「迎撃」の段階ごとの、守勢の部隊が迎え撃ちに出る距離（見えている敵の、自分（部隊の中心）からの距離、マス。#135）。

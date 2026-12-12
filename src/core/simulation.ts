@@ -588,7 +588,7 @@ export class Simulation {
   /** 引く部隊が、反応する距離の外へ出た敵 target から、まだ引き続けるか */
   private keepsRetreating(u: UnitState, target: UnitState, sight: number): boolean {
     if (u.reaction !== 'retreat' || u.targetFromRipple || !target.alive) return false;
-    if (dist(u.pos, target.pos) > sight + this.cfg.retreatReleaseMargin[u.traits.caution]) return false;
+    if (dist(u.pos, target.pos) > sight + this.cfg.retreatReleaseMargin) return false;
     // 下がれないなら、とどまらずに見失う（範囲の外の敵を狙ったまま動けなくならないため）
     const away = sub(u.pos, target.pos);
     const distance = len(away);

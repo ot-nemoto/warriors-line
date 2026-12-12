@@ -353,8 +353,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
-    stance: '作戦が「攻勢」の部隊',
-    caution: '作戦が「攻勢」で、戦い方が「避ける」部隊',
     protect: '作戦が「守勢」の部隊',
   };
 

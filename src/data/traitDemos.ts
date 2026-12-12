@@ -108,7 +108,7 @@ const supportDemo: TraitDemo = {
 
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131。個性そのものは残す）。援護の見本は、援護を時間の見積もりにして足した（#138）
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）
  */
 export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo]);
 

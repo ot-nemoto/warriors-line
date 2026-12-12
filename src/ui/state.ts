@@ -117,14 +117,14 @@ export function configFor(plan: PlayerPlan): GameConfig {
 
 /**
  * 前の版の武将の型を、同じ動きになる個性と作戦に読み替える（型は 0008 でなくした。守将型は作戦「守勢」）。
- * 突撃型（charger）は個性なしになる。
+ * 突撃型（charger）は個性なしになる。待機型（waiter）・本陣狙い型（raider）は、個性「待ち」「戦い方」を削除した（#142）ので、個性なしになる。
  * dropped は、その型では効かなかったので、保存してあっても捨てる個性（今はどの部隊にも効くので、残すと動きが変わる。#102 のレビュー）
  */
 const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, { traits: TraitSetup; operation?: Operation; dropped: readonly TraitId[] }>> = {
   charger: { traits: {}, dropped: [] },
-  waiter: { traits: { waiting: 'cue' }, dropped: [] },
-  raider: { traits: { stance: 'avoid' }, dropped: ['matchup', 'support'] },
-  guard: { traits: {}, operation: 'defense', dropped: ['matchup', 'support'] },
+  waiter: { traits: {}, dropped: [] },
+  raider: { traits: {}, dropped: ['support'] },
+  guard: { traits: {}, operation: 'defense', dropped: ['support'] },
 };
 
 /** 初期状態：青は槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通す）。赤は最初のプリセット */

@@ -11,7 +11,7 @@ describe('敵の部隊', () => {
   it('初期状態の赤は、最初のプリセットの写し。写しを変えても、プリセット自体は変わらない', () => {
     const plan = defaultPlan();
     expect(plan.enemy).toEqual(getPreset(plan.presetId).army);
-    plan.enemy.units[0].traits = { waiting: 'cue' };
+    plan.enemy.units[0].traits = { support: 'rescue' };
     expect(getPreset(plan.presetId).army.units[0].traits).toBeUndefined();
   });
 
@@ -42,48 +42,51 @@ describe('保存した作戦の読み込み', () => {
     expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
     expect(units[0].traits).toBeUndefined();
     expect(units[1].traits).toBeUndefined();
-    expect(units[2].traits).toEqual({ waiting: 'cue' });
+    // 待機型は、個性「待ち」を削除した（#142）ので、個性なしになる
+    expect(units[2].traits).toBeUndefined();
   });
 
-  it('前の版の武将の型は、同じ動きになる個性に読み替える。保存した個性は残し、型の読み替えより優先する', () => {
+  it('前の版の武将の型は、同じ動きになる個性・作戦に読み替える。保存した個性は残す（待機型・本陣狙い型の個性「待ち」「戦い方」は削除したので付けない。#142）', () => {
     const saved = defaultPlan();
     const ids = ['charger', 'waiter', 'raider', 'guard'];
     ids.forEach((commanderId, i) => { saved.army.units[i] = { ...saved.army.units[i], commanderId }; });
     saved.army.units[2].traits = { sight: 'r5' };
-    saved.army.units[4] = { ...saved.army.units[4], commanderId: 'raider', traits: { stance: 'push' } };
+    saved.army.units[4] = { ...saved.army.units[4], commanderId: 'raider', traits: { stance: 'push', protect: 'early' } as never };
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units.slice(0, 5).map((unit) => unit.traits)).toEqual([
       undefined,
-      { waiting: 'cue' },
-      { stance: 'avoid', sight: 'r5' },
       undefined,
-      { stance: 'push' },
+      { sight: 'r5' },
+      undefined,
+      { protect: 'early' },
     ]);
     // 守将型は、作戦「守勢」にする（#126）
     expect(units.slice(0, 5).map((unit) => unit.operation)).toEqual([undefined, undefined, undefined, 'defense', undefined]);
     expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
   });
 
-  it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の相性・援護）は捨てる。ほかの個性は残す。前の版の援護の段階（1〜3）は救援にする（#138）', () => {
+  it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の援護）は捨てる。ほかの個性は残す。前の版の援護の段階（1〜3）は救援にする（#138）。削除した相性は捨てる（#142）', () => {
     const plan = defaultPlan();
     plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'early', sight: 'r2' } as never };
     plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: { matchup: 'm1', support: 's1' } as never };
     plan.army.units[2] = { ...plan.army.units[2], commanderId: 'charger', traits: { matchup: 'm2', support: 's2' } as never };
     const units = normalizePlan(plan).army.units;
-    expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'early', sight: 'r2' });
+    expect(units[0].traits).toEqual({ protect: 'early', sight: 'r2' });
     expect('traits' in units[1]).toBe(false);
     expect(units[1].operation).toBe('defense');
-    expect(units[2].traits).toEqual({ matchup: 'm2', support: 'rescue' });
+    expect(units[2].traits).toEqual({ support: 'rescue' });
   });
 
   it('形の崩れた保存した個性があっても、型の読み替えは消えない', () => {
     const plan = defaultPlan();
-    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'waiter', traits: { waiting: 'bogus' } as never };
-    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'raider', traits: 'broken' as never };
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'guard', traits: { protect: 'bogus' } as never };
+    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: 'broken' as never };
     const units = normalizePlan(plan).army.units;
-    expect(units[0].traits).toEqual({ waiting: 'cue' });
-    expect(units[1].traits).toEqual({ stance: 'avoid' });
+    for (const unit of units.slice(0, 2)) {
+      expect('traits' in unit).toBe(false);
+      expect(unit.operation).toBe('defense');
+    }
   });
 
   it('最初の版（v1）の作戦は、配置と兵種を引き継ぎ、武将を付けて読み込む', () => {
@@ -103,13 +106,19 @@ describe('保存した作戦の読み込み', () => {
 
   it('部隊の個性を保存して読み込める。個性のない部隊は個性を持たない（すべて既定の段階）', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { caution: 'high', sight: 'r5' };
+    saved.army.units[0].traits = { support: 'reinforce', sight: 'r5' };
     saved.army.units[1].traits = { sight: 'r2' };
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ caution: 'high', sight: 'r5' });
+    expect(units[0].traits).toEqual({ support: 'reinforce', sight: 'r5' });
     expect(units[1].traits).toEqual({ sight: 'r2' });
     expect(units.slice(2).every((unit) => !('traits' in unit))).toBe(true);
+  });
+
+  it('削除した個性（相性・戦い方・待ち・慎重さ）は読み込むときに捨て、ほかの個性は残す（#142）', () => {
+    expect(normalizeTraits({ matchup: 'm3', stance: 'avoid', waiting: 'cue', caution: 'high', sight: 'r4', support: 'rescue' }))
+      .toEqual({ sight: 'r4', support: 'rescue' });
+    expect(normalizeTraits({ stance: 'avoid', waiting: 'cue' })).toBeUndefined();
   });
 
   it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {
@@ -140,13 +149,13 @@ describe('保存した作戦の読み込み', () => {
 
   it('前の版の個性「読み」は、個性「索敵」に読み替える。段階（1〜5）は引き継ぎ、今はない段階（なし）は既定の段階にそろえる', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { caution: 'low', insight: 'r4' } as never;
+    saved.army.units[0].traits = { support: 'rescue', insight: 'r4' } as never;
     saved.army.units[1].traits = { insight: 'none' } as never;
     // 索敵の指定もあれば、そちらを使う
     saved.army.units[2].traits = { insight: 'r5', sight: 'r1' } as never;
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ caution: 'low', sight: 'r4' });
+    expect(units[0].traits).toEqual({ support: 'rescue', sight: 'r4' });
     expect('traits' in units[1]).toBe(false);
     expect(units[2].traits).toEqual({ sight: 'r1' });
   });
@@ -154,7 +163,7 @@ describe('保存した作戦の読み込み', () => {
   it('前の版の個性「持ち場」が「本陣の前」の部隊は作戦「守勢」にし、前の版の守りの段階（1〜3・迎撃）は既定の段階にそろえる', () => {
     const saved = defaultPlan();
     saved.army.units[0].traits = { post: 'base', protect: 'p3' } as never;
-    saved.army.units[1].traits = { post: 'front', protect: 'intercept', caution: 'high' } as never;
+    saved.army.units[1].traits = { post: 'front', protect: 'intercept', sight: 'r5' } as never;
     // 保存した作戦があれば、そちらを使う
     saved.army.units[2] = { ...saved.army.units[2], operation: 'offense', traits: { post: 'base' } as never };
     saved.army.units[3] = { ...saved.army.units[3], operation: 'defense', traits: { protect: 'early' } };
@@ -163,7 +172,7 @@ describe('保存した作戦の読み込み', () => {
     const units = loadPlan().army.units;
     expect(units.slice(0, 5).map((unit) => [unit.operation, unit.traits])).toEqual([
       ['defense', undefined],
-      [undefined, { caution: 'high' }],
+      [undefined, { sight: 'r5' }],
       [undefined, undefined],
       ['defense', { protect: 'early' }],
       [undefined, undefined],
@@ -183,11 +192,11 @@ describe('保存した作戦の読み込み', () => {
 
   it('前の版の「読み」の段階（様子を見る・先を読む）は、既定の段階にそろえる', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { caution: 'low', insight: 'watch' } as never;
+    saved.army.units[0].traits = { support: 'reinforce', insight: 'watch' } as never;
     saved.army.units[1].traits = { insight: 'foresee' } as never;
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ caution: 'low' });
+    expect(units[0].traits).toEqual({ support: 'reinforce' });
     expect('traits' in units[1]).toBe(false);
   });
 });
@@ -259,14 +268,14 @@ describe('青と赤を同じように変える（#106）', () => {
   it('赤の編制を保存して読み込める。部隊の形は青と同じようにそろえる', () => {
     const plan = defaultPlan();
     plan.enemy.units.splice(2);
-    plan.enemy.units[0] = { ...plan.enemy.units[0], path: [{ x: 1, y: 1 }], commanderId: 'waiter', traits: { matchup: 'm1', nothing: 'x' } as never };
+    plan.enemy.units[0] = { ...plan.enemy.units[0], path: [{ x: 1, y: 1 }], commanderId: 'waiter', traits: { sight: 'r3', nothing: 'x' } as never };
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
     const loaded = loadPlan();
     expect(loaded.enemy.units).toHaveLength(2);
     const enemy = loaded.enemy.units[0];
     expect(enemy.path).toEqual([]);
     expect(enemy.commanderId).toBe(GENERAL_ID);
-    expect(enemy.traits).toEqual({ waiting: 'cue', matchup: 'm1' });
+    expect(enemy.traits).toEqual({ sight: 'r3' });
   });
 
   it('赤の編制がない前の版の作戦や、形の崩れた赤の編制は、選んでいたプリセットの写しにする', () => {
