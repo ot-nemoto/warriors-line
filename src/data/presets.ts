@@ -20,7 +20,6 @@ const P = (x: number, y: number): Vec => ({ x, y });
 const u = (id: string, type: UnitType, x: number, y: number, traits?: TraitSetup, operation?: Operation): UnitSetup => ({
   id, type, pos: P(x, y), path: [], reaction: 'advance', commanderId: GENERAL_ID, ...(traits && { traits }), ...(operation && { operation }),
 });
-/** 戦場の端を進み、敵を避けて本陣を狙う */
 /** 作戦「守勢」：自陣の本陣の前にとどまって守る */
 const DEFENSE: Operation = 'defense';
 
