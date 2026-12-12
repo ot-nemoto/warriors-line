@@ -65,16 +65,16 @@ describe('保存した作戦の読み込み', () => {
     expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
   });
 
-  it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の相性・援護）は捨てる。ほかの個性は残す', () => {
+  it('前の版で、その型に効かなかった個性（本陣狙い型・守将型の相性・援護）は捨てる。ほかの個性は残す。前の版の援護の段階（1〜3）は救援にする（#138）', () => {
     const plan = defaultPlan();
-    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'early', sight: 'r2' } };
-    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: { matchup: 'm1', support: 's1' } };
-    plan.army.units[2] = { ...plan.army.units[2], commanderId: 'charger', traits: { matchup: 'm2', support: 's2' } };
+    plan.army.units[0] = { ...plan.army.units[0], commanderId: 'raider', traits: { matchup: 'm3', support: 's3', protect: 'early', sight: 'r2' } as never };
+    plan.army.units[1] = { ...plan.army.units[1], commanderId: 'guard', traits: { matchup: 'm1', support: 's1' } as never };
+    plan.army.units[2] = { ...plan.army.units[2], commanderId: 'charger', traits: { matchup: 'm2', support: 's2' } as never };
     const units = normalizePlan(plan).army.units;
     expect(units[0].traits).toEqual({ stance: 'avoid', protect: 'early', sight: 'r2' });
     expect('traits' in units[1]).toBe(false);
     expect(units[1].operation).toBe('defense');
-    expect(units[2].traits).toEqual({ matchup: 'm2', support: 's2' });
+    expect(units[2].traits).toEqual({ matchup: 'm2', support: 'rescue' });
   });
 
   it('形の崩れた保存した個性があっても、型の読み替えは消えない', () => {
@@ -129,6 +129,13 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits(inherited)).toBeUndefined();
     expect(normalizeTraits({ toString: 'high' })).toBeUndefined();
     expect(normalizeTraits(null)).toBeUndefined();
+  });
+
+  it('前の版の援護の段階（1〜3：届く範囲）は、救援に読み替える。今の段階はそのまま残す（#138）', () => {
+    for (const level of ['s1', 's2', 's3']) expect(normalizeTraits({ support: level, sight: 'r3' })).toEqual({ support: 'rescue', sight: 'r3' });
+    expect(normalizeTraits({ support: 'reinforce' })).toEqual({ support: 'reinforce' });
+    expect(normalizeTraits({ support: 'none' })).toEqual({ support: 'none' });
+    expect(normalizeTraits({ support: 's4' })).toBeUndefined();
   });
 
   it('前の版の個性「読み」は、個性「索敵」に読み替える。段階（1〜5）は引き継ぎ、今はない段階（なし）は既定の段階にそろえる', () => {

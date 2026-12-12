@@ -1,4 +1,4 @@
-import { battlefieldViewFor, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
+import { battlefieldViewFor, combatRulesOf, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
 import { resolveOperation, type Operation } from './operations';
 import { resolveTraits, type Traits } from './traits';
@@ -384,12 +384,13 @@ export class Simulation {
       enemy: units.map((u) => this.unitView(u, 'enemy')),
     };
     const context = { time: t, fieldSize: this.cfg.fieldSize, reactionRadius: this.cfg.reactionRadius };
+    const combat = combatRulesOf(this.cfg);
     const goals = {
       player: { player: this.toCommander(this.goals.player, 'player'), enemy: this.toCommander(this.goals.enemy, 'player') },
       enemy: { player: this.toCommander(this.goals.player, 'enemy'), enemy: this.toCommander(this.goals.enemy, 'enemy') },
     };
     const orders = units.map((u, i) => u.commander?.decide(
-      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation, sightRange: this.cfg.sightRange[u.traits.sight] }),
+      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation, sightRange: this.cfg.sightRange[u.traits.sight], combat }),
     ));
     units.forEach((u, i) => {
       const order = orders[i];

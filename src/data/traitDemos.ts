@@ -76,11 +76,29 @@ const protectDemo: TraitDemo = {
   },
 };
 
+/** その場にとどまって戦う部隊（武将なし） */
+const hold = (id: string, type: UnitType, pos: Vec): UnitSetup => ({ id, type, pos, path: [], reaction: 'hold' });
+
+const supportDemo: TraitDemo = {
+  id: 'support',
+  name: '援護',
+  choices: ['support'],
+  initial: [{ support: 'rescue' }, { support: 'reinforce' }],
+  scene: '騎馬隊（見る部隊）の左右に、味方の槍隊がいる（どちらもその場で戦う）。左の槍隊は、槍に強い敵の弓隊と、はじめから戦っている。右の槍隊には、槍に弱い敵の騎馬隊が奥から向かってきて、4.5 秒ごろにぶつかる。',
+  point: '左の槍隊は弓隊より先に倒れる（このままでは抜かれる）。右の槍隊は騎馬隊より後まで持ちこたえる（抜かれそうにない）。なしでは助けに行かず、敵の本陣へ向かい、左の槍隊が倒れる。救援では、自分が着くまでの時間と、加わったときに弓隊を倒しきるまでの時間を見積もり、左の槍隊が倒れる前に倒しきれるので、すぐ左の弓隊へ向かって左の槍隊を救う。そのあとは、右の槍隊は助けが要らないとみて、敵の本陣へ向かう。加勢では、左の槍隊を救ったあと、右の戦いにも加わり、敵の騎馬隊を早く倒して、右の槍隊の残兵を多く残す。',
+  subject: 'me',
+  setup: (traits) => ({
+    player: { units: [subject('me', 'cavalry', P(5, 2.4), traits), hold('left', 'spear', P(3.5, 2.4)), hold('right', 'spear', P(6.5, 2.4))] },
+    enemy: { units: [hold('archer', 'archer', P(3.5, 3.4)), march('cavalry', 'cavalry', P(6.5, 7), [P(6.5, 0)])] },
+  }),
+  duration: 20,
+};
+
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性・援護の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131。個性そのものは残す）
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131。個性そのものは残す）。援護の見本は、援護を時間の見積もりにして足した（#138）
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {

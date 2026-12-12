@@ -1,8 +1,38 @@
-import { EPS } from './config';
+import { DEFAULT_CONFIG, EPS, type DamageMode, type GameConfig } from './config';
 import { dist } from './geometry';
 import { DEFAULT_OPERATION, type Operation } from './operations';
 import type { Traits } from './traits';
 import type { Reaction, Side, UnitType, Vec } from './types';
+
+/**
+ * 武将が戦いの先を見積もるための、戦闘の決まり（シミュレーションの設定と同じ値。武将の側に書き写さない。#138）
+ */
+export interface CombatRules {
+  /** 正面を向いて交戦している部隊が、相性が同じ敵に与えるダメージ（毎秒） */
+  damagePerSec: number;
+  /** 相性が有利なときにダメージに掛ける倍率（不利なら逆数） */
+  advantageMultiplier: number;
+  /** 部隊の速さ（マス毎秒） */
+  speed: number;
+  /** 接敵する、中心どうしの距離（マス） */
+  contactDistance: number;
+  /** 移動の向きを変える速さ（ラジアン毎秒） */
+  turnSpeed: number;
+  /** 'all' は交戦している敵の全員に、'single' は 1 部隊だけにダメージを与える */
+  damageMode: DamageMode;
+}
+
+/** 設定から、武将に渡す戦闘の決まりを作る */
+export function combatRulesOf(cfg: GameConfig): CombatRules {
+  return {
+    damagePerSec: cfg.baseDamagePerSec,
+    advantageMultiplier: cfg.advantageMultiplier,
+    speed: cfg.speed,
+    contactDistance: cfg.unitDiameter,
+    turnSpeed: cfg.moveTurnSpeed,
+    damageMode: cfg.damageMode,
+  };
+}
 
 /** 武将が見る部隊の様子（読み取り専用） */
 export interface UnitView {
@@ -60,6 +90,8 @@ export interface BattlefieldView {
   operation: Operation;
   /** 個性「索敵」の段階に応じた索敵範囲（マス）。部隊の中心から、この距離以内の敵が見えている */
   sightRange: number;
+  /** 戦いの先を見積もるための、戦闘の決まり（#138） */
+  combat: CombatRules;
 }
 
 /** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う（戦闘イベントの move の地点は盤面の座標に直して残す） */
@@ -101,7 +133,7 @@ export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
   context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'reactionRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'sightRange'>
-    & Partial<Pick<BattlefieldView, 'operation'>> & { goals: Record<Side, Vec> },
+    & Partial<Pick<BattlefieldView, 'operation' | 'combat'>> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -117,6 +149,8 @@ export function battlefieldViewFor(
     // 作戦を指定しなければ攻勢（UnitSetup と同じ）
     operation: context.operation ?? DEFAULT_OPERATION,
     sightRange: context.sightRange,
+    // 指定がなければ、既定の設定の決まり
+    combat: context.combat ?? combatRulesOf(DEFAULT_CONFIG),
     ...(context.currentIntent && { currentIntent: context.currentIntent }),
     ...(context.currentAim !== undefined && { currentAim: context.currentAim }),
   };

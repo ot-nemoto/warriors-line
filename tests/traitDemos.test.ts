@@ -18,8 +18,8 @@ describe('個性の見本（#120）', () => {
     }
   });
 
-  it('相性・援護の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
-    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect']);
+  it('見本は迎撃と援護（#138）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support']);
   });
 
   it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の個性だけ', (_, demo: TraitDemo) => {
@@ -153,6 +153,55 @@ describe('個性の見本（#120）', () => {
         return Math.hypot(enemy.x - 5, enemy.y);
       };
       expect(meet('early')).toBeGreaterThan(meet('normal'));
+    });
+  });
+
+  describe('援護（#138）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'support')!;
+    const LEFT = battleUnitId('player', 'left');
+    const RIGHT = battleUnitId('player', 'right');
+    const ARCHER = battleUnitId('enemy', 'archer');
+    const CAVALRY = battleUnitId('enemy', 'cavalry');
+    const run = (support: 'none' | 'rescue' | 'reinforce') => runTraitDemo(demo, { support });
+    const destroyedAt = (events: readonly BattleEvent[], unit: string) =>
+      events.find((e) => e.kind === 'destroyed' && e.unit === unit)?.time;
+    /** 部隊 unit を狙って出した援護の指示の、最初の時刻 */
+    const supportAt = (events: readonly BattleEvent[], target: string) =>
+      events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'support' && e.intent.kind === 'attack' && e.intent.target === target)?.time;
+    const left = (result: ReturnType<typeof run>, unit: string) => result.frames.at(-1)!.units.find((u) => u.id === unit)?.strength;
+
+    it('選べるのは援護だけ。最初は左が救援、右が加勢', () => {
+      expect(demo.choices).toEqual(['support']);
+      expect(demo.initial).toEqual([{ support: 'rescue' }, { support: 'reinforce' }]);
+    });
+
+    it('なしでは助けに行かず、左の槍隊が倒れる', () => {
+      const { events } = run('none');
+      expect(aims(events)).not.toContain('support');
+      expect(destroyed(events, LEFT)).toBe(true);
+    });
+
+    it('救援では、すぐ左の弓隊へ向かって左の槍隊を救い、右の戦いには加わらない', () => {
+      const { events } = run('rescue');
+      expect(supportAt(events, ARCHER)).toBe(0);
+      expect(destroyed(events, LEFT)).toBe(false);
+      expect(destroyed(events, ARCHER)).toBe(true);
+      expect(supportAt(events, CAVALRY)).toBeUndefined();
+    });
+
+    it('加勢では、左の槍隊を救ったあと右の戦いにも加わり、救援より早く敵の騎馬隊を倒して、右の槍隊の残兵を多く残す', () => {
+      const rescue = run('rescue');
+      const reinforce = run('reinforce');
+      expect(supportAt(reinforce.events, ARCHER)).toBe(0);
+      expect(destroyed(reinforce.events, LEFT)).toBe(false);
+      // 弓隊を倒したステップで、右の騎馬隊へ向かう。撃破はステップの終わりの時刻で記録されるので、指示の時刻は撃破の 1 ステップ前
+      const { dt } = demoConfig(demo);
+      const turned = supportAt(reinforce.events, CAVALRY)!;
+      const archerDown = destroyedAt(reinforce.events, ARCHER)!;
+      expect(turned).toBeGreaterThan(archerDown - 1.5 * dt);
+      expect(turned).toBeLessThan(archerDown - 0.5 * dt);
+      expect(destroyedAt(reinforce.events, CAVALRY)!).toBeLessThan(destroyedAt(rescue.events, CAVALRY)!);
+      expect(left(reinforce, RIGHT)!).toBeGreaterThan(left(rescue, RIGHT)!);
     });
   });
 });
