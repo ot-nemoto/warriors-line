@@ -194,8 +194,12 @@ describe('個性の見本（#120）', () => {
       const reinforce = run('reinforce');
       expect(supportAt(reinforce.events, ARCHER)).toBe(0);
       expect(destroyed(reinforce.events, LEFT)).toBe(false);
-      // 弓隊を倒したステップで、右の騎馬隊へ向かう（撃破はステップの終わりの時刻で記録されるので、指示の時刻と 1 ステップずれる）
-      expect(supportAt(reinforce.events, CAVALRY)!).toBeCloseTo(destroyedAt(reinforce.events, ARCHER)!, 1);
+      // 弓隊を倒したステップで、右の騎馬隊へ向かう。撃破はステップの終わりの時刻で記録されるので、指示の時刻は撃破の 1 ステップ前
+      const { dt } = demoConfig(demo);
+      const turned = supportAt(reinforce.events, CAVALRY)!;
+      const archerDown = destroyedAt(reinforce.events, ARCHER)!;
+      expect(turned).toBeGreaterThan(archerDown - 1.5 * dt);
+      expect(turned).toBeLessThan(archerDown - 0.5 * dt);
       expect(destroyedAt(reinforce.events, CAVALRY)!).toBeLessThan(destroyedAt(rescue.events, CAVALRY)!);
       expect(left(reinforce, RIGHT)!).toBeGreaterThan(left(rescue, RIGHT)!);
     });
