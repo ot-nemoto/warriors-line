@@ -1,6 +1,6 @@
 /**
  * 段階3：個性の組み合わせで勝敗が変わるかを調べる。
- * 配置と兵種はすべて標準型にそろえ、各部隊の作戦（攻勢・守勢）と個性「目標」だけを変える（個性「戦い方」「待ち」の割り当ては、個性とともに削除した。#142）。
+ * 配置と兵種はすべて標準型にそろえ、各部隊の作戦（攻勢・守勢）・目標（#148）と個性「交戦」（前の名前は「目標」）だけを変える（個性「戦い方」「待ち」の割り当ては、個性とともに削除した。#142）。
  * 1. 個性の割り当てごとに、敵プリセット（プリセットの個性で動く）と戦わせる
  * 2. 個性の割り当てどうしを総当たりで戦わせる（両軍とも標準型の配置）
  */
@@ -16,7 +16,7 @@ const REAR = new Set(['c3', 'a2', 'a3']);
 
 interface Plan {
   name: string;
-  assign: (unit: UnitSetup) => Pick<UnitSetup, 'traits' | 'operation'>;
+  assign: (unit: UnitSetup) => Pick<UnitSetup, 'traits' | 'operation' | 'objective'>;
 }
 
 const PUSH: Pick<UnitSetup, 'traits'> = { traits: {} };
@@ -27,17 +27,21 @@ const PLANS: Plan[] = [
   { name: '全員押し通す', assign: () => PUSH },
   { name: '全員本陣の前', assign: () => POST },
   { name: '押し通す＋本陣前は持ち場', assign: (u) => (REAR.has(u.id) ? POST : PUSH) },
-  // 個性「目標」（#144）。守勢の部隊はいないので、全部隊が目標どおりに動く
-  { name: '全員 近くの敵', assign: () => ({ traits: { target: 'nearest' } }) },
-  { name: '全員 相性のいい敵', assign: () => ({ traits: { target: 'favorable' } }) },
+  // 個性「交戦」（#144。前の名前は「目標」）。守勢の部隊はいないので、全部隊が交戦の段階どおりに動く
+  { name: '全員 近くの敵', assign: () => ({ traits: { engage: 'nearest' } }) },
+  { name: '全員 相性のいい敵', assign: () => ({ traits: { engage: 'favorable' } }) },
+  // 指示「目標」（#148）。左右は画面の左右（どちらの軍でも x が小さい側が左）
+  { name: '全員 本陣左', assign: () => ({ objective: 'left' }) },
+  { name: '全員 本陣手前', assign: () => ({ objective: 'front' }) },
+  { name: '左右に分ける', assign: (u) => ({ objective: u.pos.x < 5 ? 'left' : u.pos.x > 5 ? 'right' : 'base' }) },
 ];
 
 /** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */
 function army(plan: Plan, side: 'player' | 'enemy'): ArmySetup {
   const base = getPreset('standard').army;
   const units = base.units.map((u) => {
-    const { traits, operation } = plan.assign(u);
-    return { ...u, traits, operation };
+    const { traits, operation, objective } = plan.assign(u);
+    return { ...u, traits, operation, objective };
   });
   return side === 'enemy' ? { units } : mirrorArmy({ units });
 }
