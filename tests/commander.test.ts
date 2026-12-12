@@ -848,6 +848,18 @@ describe('個性「目標」（#144）：攻勢の部隊が何を目指して進
       // 進む先から外れた味方や、敵の後ろの味方は数えない
       expect(pathOf([moving(5, 5, Math.PI / 2), ally('P:side', 7, 7), ally('P:behind', 5, 4.5)])).toEqual([{ x: 5, y: 0 }]);
     });
+
+    it('間に合わずに敵の目的へ向かうあいだは、反応「通り抜ける」（近づいた敵に反応しない）。反応する距離の中で近づいてくる敵には反応する', () => {
+      const reactionOf = (units: UnitView[], m: UnitView = me) => decide('nearest', units, { me: m })?.reaction;
+      // 間に合う（先読みの地点へ向かう）なら「進む」
+      expect(reactionOf([moving(5, 5, -Math.PI / 2)])).toBe('advance');
+      // 間に合わない（遠ざかる敵）なら「通り抜ける」。反応する距離の中でも、遠ざかる敵には反応しない
+      expect(reactionOf([moving(5, 5, Math.PI / 2)])).toBe('pass');
+      expect(reactionOf([moving(5, 3.2, Math.PI / 2)])).toBe('pass');
+      // 後ろから反応する距離の中を近づいてくる敵には、間に合わない見込みでも反応する
+      const facingUp = { ...me, pos: { x: 5, y: 5 } };
+      expect(reactionOf([moving(5, 3.8, Math.PI / 2)], facingUp)).toBe('advance');
+    });
   });
 
   it('守勢の部隊には効かない（持ち場を守る）', () => {

@@ -300,26 +300,27 @@ const LEAD_MARGIN = 0.25;
  * 敵が t 秒後にいる地点の LEAD_REACH 手前まで、自分が敵より LEAD_MARGIN 以上先に着ける（今の向きからの旋回＋移動の時間＋余裕が t 以下）一番早い地点へ向かう。
  * 敵が反応する距離に入ったあとは、シミュレーションの側で、敵の今の位置へ向かって追う（反応「進む」）。
  * 探すのは、敵が戦場の外へ出るまで。間に合う地点がなければ、敵の目的へ真っすぐ向かう（enemyObjective。蛇行しても意味がないため。ユーザーの指示）。
+ * reachable は、間に合う（先読みの地点か、敵の今の位置へ向かう）か
  * 判断のたびに計算し直す。
  * 地点そのものに着く時間で見積もる形や、地点で待って来る敵の方へ向き直す形も試したが、全部隊の速さが同じなので、
  * 間に合う地点が減るか、接敵したときに敵と同じだけ振り向くことになって、勝てる場面が減った（#146）
  */
-function leadPoint(view: BattlefieldView, target: UnitView): Vec {
+function leadPoint(view: BattlefieldView, target: UnitView): { point: Vec; reachable: boolean } {
   // 交戦中の敵は、経路が残っていても（moving が true でも）その場で戦っているので、先読みしない（#147 のレビュー）
-  if (target.moving === false || target.engaged) return target.pos;
+  if (target.moving === false || target.engaged) return { point: target.pos, reachable: true };
   const { speed } = view.combat;
   const vx = Math.cos(target.heading) * speed;
   const vy = Math.sin(target.heading) * speed;
   // 戦場の端に着くまでの時間（先読みで探すのは、ここまで）
   const exit = (p: number, v: number) => (v > EPS ? (view.fieldSize - p) / v : v < -EPS ? -p / v : Infinity);
   const end = Math.max(0, Math.min(exit(target.pos.x, vx), exit(target.pos.y, vy)));
-  if (!Number.isFinite(end)) return target.pos;
+  if (!Number.isFinite(end)) return { point: target.pos, reachable: true };
   const at = (t: number): Vec => ({ x: target.pos.x + vx * t, y: target.pos.y + vy * t });
   for (let t = 0; t < end; t += LEAD_STEP) {
     const point = at(t);
-    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return point;
+    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, reachable: true };
   }
-  return enemyObjective(view, target.pos, at(end));
+  return { point: enemyObjective(view, target.pos, at(end)), reachable: false };
 }
 
 /**
@@ -355,10 +356,16 @@ function offenseAim(view: BattlefieldView): AimCandidate {
   const candidates = level === 'favorable' ? view.enemies.filter((enemy) => matchup(self.type, enemy.type) > 0) : view.enemies;
   const target = kept ?? nearestUnit(self.pos, candidates);
   if (target) {
+    const lead = leadPoint(view, target);
+    // 敵が反応する距離の中にいて、こちらへ近づいてくるなら、間に合わない見込みでも反応して迎え撃つ（すれ違わないため）
+    const toSelf = { x: self.pos.x - target.pos.x, y: self.pos.y - target.pos.y };
+    const approaching = target.moving !== false && Math.cos(target.heading) * toSelf.x + Math.sin(target.heading) * toSelf.y > 0;
+    const engage = lead.reachable || (dist(self.pos, target.pos) <= view.reactionRadius + EPS && approaching);
     return {
       aim: level,
       score: AIM_SCORE.base,
-      order: { intent: { kind: 'attack', target: target.id }, path: [leadPoint(view, target)], reaction: level === 'nearest' ? 'advance' : 'pass' },
+      // 間に合わずに敵の目的へ向かうあいだは、反応「通り抜ける」（近づいた敵に反応して、向きを変えたり止まったりしない。ユーザーの指示）
+      order: { intent: { kind: 'attack', target: target.id }, path: [lead.point], reaction: level === 'nearest' && engage ? 'advance' : 'pass' },
     };
   }
   const forward = marchForward(view);
