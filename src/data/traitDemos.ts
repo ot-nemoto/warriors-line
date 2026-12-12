@@ -123,11 +123,28 @@ const targetDemo: TraitDemo = {
   duration: 25,
 };
 
+const leadDemo: TraitDemo = {
+  id: 'lead',
+  name: '目標（動く敵の先読み）',
+  initial: [
+    { operation: 'offense', traits: { sight: 'r1', target: 'nearest' } },
+    { operation: 'offense', traits: { sight: 'r3', target: 'nearest' } },
+  ],
+  scene: '迎撃の見本と同じ場面。槍隊（見る部隊）は、自軍の本陣から 2 マスのところにいる。敵の槍隊（同じ兵種）が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。',
+  point: '最初の値の攻勢・目標「近くの敵」で見る。見る部隊は、敵が見えるまで真っすぐ前へ進み、見えたら、敵が今の向きのまま進むと見て、旋回と移動の時間を数えて、敵より先に着ける地点へ向きを変える（敵の今の位置ではなく、進む先へ向かう）。中距離（右）では、敵が早く見えるので間に合い、6.8 秒ごろに横から接敵して敵を倒す。至近（左）と近距離では、見えたときには間に合わないので、回り込まずに、敵の目的（自軍の本陣）へ真っすぐ向かうが、敵が先に本陣に着いて終わる。目標を本陣にすると、敵に向かわず、敵より先に敵の本陣に着いて終わる。',
+  subject: 'me',
+  setup: (settings) => ({
+    player: { units: [subject('me', 'spear', P(5, 2), settings)] },
+    enemy: { units: [march('spear', 'spear', P(9.5, 8), [OWN_BASE])] },
+  }),
+  duration: 20,
+};
+
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。目標の見本は #144 で足した
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。目標の見本は #144、先読みの見本は #146 で足した
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, targetDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, targetDemo, leadDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {

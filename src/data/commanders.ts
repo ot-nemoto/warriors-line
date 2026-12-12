@@ -67,11 +67,16 @@ function estimateFight(ally: UnitView, view: BattlefieldView): Fight | undefined
 
 /** 自分が target へ向かって接敵するまで（秒）。まっすぐ進み、まず進む向きへ回る */
 function arrivalTime(view: BattlefieldView, target: UnitView): number {
+  return arrivalAt(view, target.pos, view.combat.contactDistance);
+}
+
+/** 自分が、地点 point から距離 reach の手前まで着く時間（秒）。今の向きからの旋回の時間＋移動の時間 */
+function arrivalAt(view: BattlefieldView, point: Vec, reach: number): number {
   const { self, combat } = view;
-  const dx = target.pos.x - self.pos.x;
-  const dy = target.pos.y - self.pos.y;
+  const dx = point.x - self.pos.x;
+  const dy = point.y - self.pos.y;
   const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - self.heading), Math.cos(Math.atan2(dy, dx) - self.heading)));
-  return Math.max(0, Math.hypot(dx, dy) - combat.contactDistance) / combat.speed + turn / combat.turnSpeed;
+  return Math.max(0, Math.hypot(dx, dy) - reach) / combat.speed + turn / combat.turnSpeed;
 }
 
 /** 自分が arrival 秒後に target を攻める側に加わったときの、相手の敵を倒しきるまで（秒） */
@@ -277,12 +282,67 @@ function marchForward(view: BattlefieldView): AimCandidate['order'] | undefined 
   return { intent: { kind: 'move', point }, path: [point, enemyGoal], reaction: 'pass' };
 }
 
+/** 先読みで、敵が t 秒後にいる地点を探す刻み（秒） */
+const LEAD_STEP = 0.05;
+/**
+ * 先読みで、敵が来る地点のどこまで近くに先に着ければ間に合うとみなすか（マス）と、求める余裕（秒）。
+ * 接敵する距離（1 マス）の手前・余裕 0 秒で見積もると、ぎりぎりの場面（索敵 近距離の見本）で、回り込んでから
+ * 敵が反応する距離に入ったところで後ろから追う形になり、1.02 マスまで迫って届かずに、蛇行するだけになった。
+ * 0.5 マス・0.25 秒なら、その場面は間に合わない側に入って敵の目的へ真っすぐ向かい、中距離〜超遠距離の見本は先読みで倒せる
+ * （#147 の確認中の比較。0 マス・0 秒でも蛇行しないが、中距離で倒すのが遅れる）
+ */
+const LEAD_REACH = 0.5;
+const LEAD_MARGIN = 0.25;
+
+/**
+ * 目標の敵へ向かう先（#146）。止まっている敵と、交戦中の敵なら、敵の今の位置。
+ * 進んでいる敵は、今の向きのまま、全部隊に共通の速さで真っすぐ進み続けると見て（敵の経路は武将に見えない）、
+ * 敵が t 秒後にいる地点の LEAD_REACH 手前まで、自分が敵より LEAD_MARGIN 以上先に着ける（今の向きからの旋回＋移動の時間＋余裕が t 以下）一番早い地点へ向かう。
+ * 敵が反応する距離に入ったあとは、シミュレーションの側で、敵の今の位置へ向かって追う（反応「進む」）。
+ * 探すのは、敵が戦場の外へ出るまで。間に合う地点がなければ、敵の目的へ真っすぐ向かう（enemyObjective。蛇行しても意味がないため。ユーザーの指示）。
+ * reachable は、間に合う（先読みの地点か、敵の今の位置へ向かう）か
+ * 判断のたびに計算し直す。
+ * 地点そのものに着く時間で見積もる形や、地点で待って来る敵の方へ向き直す形も試したが、全部隊の速さが同じなので、
+ * 間に合う地点が減るか、接敵したときに敵と同じだけ振り向くことになって、勝てる場面が減った（#146）
+ */
+function leadPoint(view: BattlefieldView, target: UnitView): { point: Vec; reachable: boolean } {
+  // 交戦中の敵は、経路が残っていても（moving が true でも）その場で戦っているので、先読みしない（#147 のレビュー）
+  if (target.moving === false || target.engaged) return { point: target.pos, reachable: true };
+  const { speed } = view.combat;
+  const vx = Math.cos(target.heading) * speed;
+  const vy = Math.sin(target.heading) * speed;
+  // 戦場の端に着くまでの時間（先読みで探すのは、ここまで）
+  const exit = (p: number, v: number) => (v > EPS ? (view.fieldSize - p) / v : v < -EPS ? -p / v : Infinity);
+  const end = Math.max(0, Math.min(exit(target.pos.x, vx), exit(target.pos.y, vy)));
+  if (!Number.isFinite(end)) return { point: target.pos, reachable: true };
+  const at = (t: number): Vec => ({ x: target.pos.x + vx * t, y: target.pos.y + vy * t });
+  for (let t = 0; t < end; t += LEAD_STEP) {
+    const point = at(t);
+    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, reachable: true };
+  }
+  return { point: enemyObjective(view, target.pos, at(end)), reachable: false };
+}
+
+/**
+ * 進んでいる敵の目的の見込み（間に合わないときに、自分が真っすぐ向かう先）。敵が from から今の向きのまま to（戦場の端）まで進むとき、
+ * 道から接敵する距離以内にいる味方があれば、そのうち敵が先に出会う味方の位置（敵はその味方とぶつかる）。なければ自軍の本陣
+ */
+function enemyObjective(view: BattlefieldView, from: Vec, to: Vec): Vec {
+  let first: { pos: Vec; t: number } | undefined;
+  for (const ally of view.allies) {
+    const { distance, t } = segmentDistance(ally.pos, from, to);
+    if (distance <= view.combat.contactDistance + EPS && t > 0 && t <= 1 && (!first || t < first.t)) first = { pos: ally.pos, t };
+  }
+  return first?.pos ?? view.ownGoal;
+}
+
 /**
  * 攻勢の部隊の基本の狙い。個性「目標」で決まる（#144）。
  * - 本陣：「敵の本陣を目指す」（rushGoal）
  * - 近くの敵：見えている敵のうち一番近い敵（同じなら先に並んでいる敵）へ向かう（反応「進む」。近づいた敵と戦う）
  * - 相性のいい敵：見えている敵のうち、相性で有利な一番近い敵へ向かう（反応「通り抜ける」。有利でない敵には、道をふさがれたときだけ向かう）
  * 目標の敵は、一度決めたら、見えなくなるか倒れるまで追い続ける（見えている敵だけが view.enemies に入り、倒れた敵は入らない）。
+ * 目標の敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
  * 目標の敵が見えなければ「真っすぐ前へ進む」、敵陣の端に着いていれば「敵の本陣を目指す」
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
@@ -296,10 +356,16 @@ function offenseAim(view: BattlefieldView): AimCandidate {
   const candidates = level === 'favorable' ? view.enemies.filter((enemy) => matchup(self.type, enemy.type) > 0) : view.enemies;
   const target = kept ?? nearestUnit(self.pos, candidates);
   if (target) {
+    const lead = leadPoint(view, target);
+    // 敵が反応する距離の中にいて、こちらへ近づいてくるなら、間に合わない見込みでも反応して迎え撃つ（すれ違わないため）
+    const toSelf = { x: self.pos.x - target.pos.x, y: self.pos.y - target.pos.y };
+    const approaching = target.moving !== false && Math.cos(target.heading) * toSelf.x + Math.sin(target.heading) * toSelf.y > 0;
+    const engage = lead.reachable || (dist(self.pos, target.pos) <= view.reactionRadius + EPS && approaching);
     return {
       aim: level,
       score: AIM_SCORE.base,
-      order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: level === 'nearest' ? 'advance' : 'pass' },
+      // 間に合わずに敵の目的へ向かうあいだは、反応「通り抜ける」（近づいた敵に反応して、向きを変えたり止まったりしない。ユーザーの指示）
+      order: { intent: { kind: 'attack', target: target.id }, path: [lead.point], reaction: level === 'nearest' && engage ? 'advance' : 'pass' },
     };
   }
   const forward = marchForward(view);
