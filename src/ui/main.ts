@@ -394,7 +394,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return `<div class="setting-row objective-control"><span class="setting-name" id="${prefix}-objective">目標</span>
       ${segmented(`${prefix}-objective`, 'objective', options, current)}
       ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
-      <p class="small trait-description">敵の本陣のどこから攻め込むか（地点は敵の本陣から 2 マス。左右は画面の左右）。${current === undefined ? '' : `<strong>${esc(OBJECTIVES[current].name)}</strong>：${esc(OBJECTIVES[current].description)}`}</p>
+      <p class="small trait-description">敵の本陣のどこから攻め込むか（左右は画面の左右）。${current === undefined ? '' : `<strong>${esc(OBJECTIVES[current].name)}</strong>：${esc(OBJECTIVES[current].description)}`}</p>
     </div>`;
   }
 

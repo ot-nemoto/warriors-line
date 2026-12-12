@@ -337,8 +337,9 @@ describe('個性の見本（#120）', () => {
     });
 
     it.each([
-      ['left', { x: 3, y: 10 }],
-      ['frontLeft', { x: 3, y: 8 }],
+      ['left', { x: 1, y: 9 }],
+      ['right', { x: 9, y: 9 }],
+      ['frontLeft', { x: 1, y: 7 }],
     ] as const)('%s では、地点を経由して（地点から 0.5 マス以内を通って）敵の本陣に着く', (objective, point) => {
       const result = run(objective);
       expect(aims(result.events)[0]).toBe('objective');
@@ -347,8 +348,10 @@ describe('個性の見本（#120）', () => {
       expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
     });
 
-    it.each(['right', 'frontRight'] as const)('%s では、右の槍隊にふさがれて倒れる', (objective) => {
-      expect(run(objective)).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
+    it.each(['front', 'frontRight'] as const)('%s では、地点を経由したあと、槍隊にぶつかって倒れる', (objective) => {
+      const result = run(objective);
+      expect(aims(result.events)).toEqual(['objective', 'raid']);
+      expect(result).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
     });
 
     it('守勢では目標は効かず、持ち場で待つ', () => {

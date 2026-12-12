@@ -53,16 +53,21 @@ export interface ObjectiveDefinition {
   offset?: { side: number; back: number };
 }
 
-/** 目標の地点の、敵の本陣からの距離（マス） */
-const OBJECTIVE_OFFSET = 2;
+/**
+ * 目標の地点は、ユーザーの指定（#148）。敵の本陣を (5, 10) とした盤面で、本陣左・右は (1, 9)・(9, 9)、本陣手前は (5, 7)、
+ * 本陣手前左・右は (1, 7)・(9, 7)。横は敵の本陣から 4 マス、手前は 1 マス（左右）か 3 マス（手前）
+ */
+const OBJECTIVE_SIDE = 4;
+const OBJECTIVE_SIDE_BACK = 1;
+const OBJECTIVE_FRONT_BACK = 3;
 
 export const OBJECTIVES: Readonly<Record<Objective, ObjectiveDefinition>> = Object.freeze({
   base: { name: '本陣', description: '敵の本陣へ向かう。' },
-  left: { name: '本陣左', description: '敵の本陣の左（2 マス）を経由して、敵の本陣へ入る。', offset: { side: -OBJECTIVE_OFFSET, back: 0 } },
-  right: { name: '本陣右', description: '敵の本陣の右（2 マス）を経由して、敵の本陣へ入る。', offset: { side: OBJECTIVE_OFFSET, back: 0 } },
-  front: { name: '本陣手前', description: '敵の本陣の手前（2 マス）を経由して、敵の本陣へ入る。', offset: { side: 0, back: OBJECTIVE_OFFSET } },
-  frontLeft: { name: '本陣手前左', description: '敵の本陣の手前の左（左に 2 マス・手前に 2 マス）を経由して、敵の本陣へ入る。', offset: { side: -OBJECTIVE_OFFSET, back: OBJECTIVE_OFFSET } },
-  frontRight: { name: '本陣手前右', description: '敵の本陣の手前の右（右に 2 マス・手前に 2 マス）を経由して、敵の本陣へ入る。', offset: { side: OBJECTIVE_OFFSET, back: OBJECTIVE_OFFSET } },
+  left: { name: '本陣左', description: '敵の本陣の左（左に 4 マス・手前に 1 マス）を経由して、敵の本陣へ入る。', offset: { side: -OBJECTIVE_SIDE, back: OBJECTIVE_SIDE_BACK } },
+  right: { name: '本陣右', description: '敵の本陣の右（右に 4 マス・手前に 1 マス）を経由して、敵の本陣へ入る。', offset: { side: OBJECTIVE_SIDE, back: OBJECTIVE_SIDE_BACK } },
+  front: { name: '本陣手前', description: '敵の本陣の手前（3 マス）を経由して、敵の本陣へ入る。', offset: { side: 0, back: OBJECTIVE_FRONT_BACK } },
+  frontLeft: { name: '本陣手前左', description: '敵の本陣の手前の左（左に 4 マス・手前に 3 マス）を経由して、敵の本陣へ入る。', offset: { side: -OBJECTIVE_SIDE, back: OBJECTIVE_FRONT_BACK } },
+  frontRight: { name: '本陣手前右', description: '敵の本陣の手前の右（右に 4 マス・手前に 3 マス）を経由して、敵の本陣へ入る。', offset: { side: OBJECTIVE_SIDE, back: OBJECTIVE_FRONT_BACK } },
 });
 
 /** 指定しないときの目標 */

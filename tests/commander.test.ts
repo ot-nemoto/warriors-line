@@ -891,19 +891,19 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
     goals: { player: { x: 5, y: 0 }, enemy: ENEMY_GOAL },
   }));
 
-  it('地点は、武将に見せる盤面で敵の本陣から 2 マス。本陣は地点なし', () => {
+  it('地点は、武将に見せる盤面で、ユーザーの指定どおり。本陣は地点なし', () => {
     expect(Object.fromEntries(OBJECTIVE_IDS.map((id) => [id, objectivePoint(id, ENEMY_GOAL)]))).toEqual({
       base: undefined,
-      left: { x: 3, y: 10 },
-      right: { x: 7, y: 10 },
-      front: { x: 5, y: 8 },
-      frontLeft: { x: 3, y: 8 },
-      frontRight: { x: 7, y: 8 },
+      left: { x: 1, y: 9 },
+      right: { x: 9, y: 9 },
+      front: { x: 5, y: 7 },
+      frontLeft: { x: 1, y: 7 },
+      frontRight: { x: 9, y: 7 },
     });
   });
 
   it('本陣以外では、地点へ向かい、そのまま敵の本陣へ進み続ける（反応は「通り抜ける」）', () => {
-    expect(decide('left')).toEqual({ aim: 'objective', intent: { kind: 'move', point: { x: 3, y: 10 } }, path: [{ x: 3, y: 10 }, ENEMY_GOAL], reaction: 'pass' });
+    expect(decide('left')).toEqual({ aim: 'objective', intent: { kind: 'move', point: { x: 1, y: 9 } }, path: [{ x: 1, y: 9 }, ENEMY_GOAL], reaction: 'pass' });
   });
 
   it('本陣（既定）と、地点に着いたあとは、敵の本陣を目指す', () => {
@@ -919,7 +919,7 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
     // 横にずらした経由点（ふさぐ敵の高さで、ふさがれていない一番短い道）
     const via = order?.intent.kind === 'move' ? order.intent.point : undefined;
     expect(via).toEqual({ x: 4.5, y: 5 });
-    expect(order?.path).toEqual([via, { x: 5, y: 8 }, ENEMY_GOAL]);
+    expect(order?.path).toEqual([via, { x: 5, y: 7 }, ENEMY_GOAL]);
   });
 
   it('守勢の部隊と、個性「交戦」が本陣でない部隊には効かない', () => {
@@ -928,8 +928,8 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
   });
 
   it.each(['player', 'enemy'] as const)('%s の部隊は、画面の左右どおりの地点を経由して、敵の本陣に着く', (side) => {
-    // 敵の本陣は、プレイヤーなら (5, 10)、敵なら (5, 0)。どちらの軍でも、左の地点は x = 3（画面の左）
-    const enemyBaseY = side === 'player' ? 10 : 0;
+    // 敵の本陣は、プレイヤーなら (5, 10)、敵なら (5, 0)。どちらの軍でも、左の地点は x = 1（画面の左）で、敵の本陣の 1 マス手前
+    const pointY = side === 'player' ? 9 : 1;
     const unit = { id: 'me', type: 'cavalry' as const, pos: { x: 5, y: side === 'player' ? 2 : 8 }, commanderId: G, objective: 'left' as const };
     const setup: BattleSetup = side === 'player'
       ? { player: soloArmy([unit]), enemy: soloArmy([{ id: 'far', type: 'spear', pos: { x: 9.5, y: 9.5 }, reaction: 'hold' }]) }
@@ -937,7 +937,7 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
     const result = runBattle(setup, makeConfig(), COMMANDERS);
     const id = `${side === 'player' ? 'P' : 'E'}:me`;
     const path = result.frames.flatMap((f) => f.units.filter((u) => u.id === id));
-    expect(Math.min(...path.map((u) => dist(u, { x: 3, y: enemyBaseY })))).toBeLessThanOrEqual(0.5);
+    expect(Math.min(...path.map((u) => dist(u, { x: 1, y: pointY })))).toBeLessThanOrEqual(0.5);
     expect(result).toMatchObject({ winner: side, reason: 'goal' });
     // 地点に着いたら、敵の本陣を目指す狙いに移る（敵の軍でも着いたと分かる。#149 のレビュー）
     const aims = result.events.flatMap((e) => (e.kind === 'order' && e.unit === id ? [e.aim] : []));
