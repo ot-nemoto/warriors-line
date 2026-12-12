@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   battlefieldViewFor,
+  combatRulesOf,
   dist,
   makeConfig,
   resolveTraits,
@@ -840,6 +841,17 @@ describe('個性「援護」（#138）：味方の戦いを、倒れるまでの
     const units = [ally('P:a', 5, 3, 800), enemy('E:c', 4.2, 3.6, 300, 'cavalry'), enemy('E:a', 5.8, 3.6, 300)];
     expect(choice('rescue', units)).toBe('E:a');
     expect(choice('rescue', [units[0], units[2], units[1]])).toBe('E:a');
+  });
+
+  it('ダメージの与え方が「一人だけ」なら、味方に接していても、別の味方を攻撃している敵には向かわない（#139 のレビュー）', () => {
+    // 弓 E:x は味方の槍 P:a にも接しているが、より近い味方の騎馬 P:b を攻撃しているとみなす。P:a を攻撃しているのは騎馬 E:c だけ
+    const me = { ...self, type: 'spear' as const, pos: { x: 5, y: 1.5 } };
+    const units = [ally('P:a', 5, 3), ally('P:b', 6.5, 4, 1000, 'cavalry'), enemy('E:c', 5, 3.9, 1000, 'cavalry'), enemy('E:x', 5.8, 3.6)];
+    const order = general.decide(battlefieldViewFor(me, [me, ...units], {
+      time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ support: 'reinforce' }), sightRange: 20,
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, combat: combatRulesOf(makeConfig({ damageMode: 'single' })),
+    }));
+    expect(order?.aim === 'support' && order.intent.kind === 'attack' && order.intent.target).not.toBe('E:x');
   });
 
   it('自分が交戦中なら、救援が要る味方がいても助けに行かない', () => {

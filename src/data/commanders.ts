@@ -62,7 +62,7 @@ function incomingDamage(target: UnitView, attackers: readonly UnitView[], target
 /** 援護で見積もる、交戦中の味方 1 部隊の戦い */
 interface Fight {
   ally: UnitView;
-  /** 味方の相手の敵（味方から接敵する距離以内の、見えている敵） */
+  /** 味方の相手の敵（味方から接敵する距離以内の、見えている敵のうち、味方を攻撃している敵） */
   foes: UnitView[];
   /** 味方が倒れるまで（秒） */
   fall: number;
@@ -75,10 +75,11 @@ interface Fight {
 /** 交戦中の味方 ally の戦いを見積もる。見えている相手の敵がいなければ undefined */
 function estimateFight(ally: UnitView, view: BattlefieldView): Fight | undefined {
   const rules = view.combat;
-  const foes = inContact(ally, view.enemies, rules);
-  if (foes.length === 0) return undefined;
   // 自分は交戦していない（交戦中なら援護しない）ので、味方の側は自分を除く味方
   const friends = view.allies;
+  // 相手の敵は、味方を攻撃している敵だけ（'single' では、味方に接していても別の味方を攻撃している敵を数えない。#139 のレビュー）
+  const foes = inContact(ally, view.enemies, rules).filter((foe) => attacks(foe, ally, friends, rules));
+  if (foes.length === 0) return undefined;
   const intoAlly = incomingDamage(ally, foes, friends, rules);
   const foeDamage = new Map(foes.map((foe) => [foe, incomingDamage(foe, friends, view.enemies, rules)] as const));
   const win = Math.max(...foes.map((foe) => foe.strength / foeDamage.get(foe)!));
