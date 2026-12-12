@@ -99,7 +99,13 @@ describe('個性の見本（#120）', () => {
     });
 
     it('攻勢にすると、迎え撃ちに出ず、迎撃の距離の円も描かない（迎撃は守勢にだけ効く。#140）', () => {
-      for (const protect of PROTECTS) expect(aims(run('r5', protect, 'offense').events)).not.toContain('defend');
+      for (const protect of PROTECTS) {
+        const r = run('r5', protect, 'offense');
+        expect(aims(r.events)).not.toContain('defend');
+        // 敵の槍隊は止められないが、見る部隊が先に敵の本陣に着いて終わる（見どころの説明）
+        expect(destroyed(r.events, ENEMY)).toBe(false);
+        expect(r.reason).toBe('goal');
+      }
       expect(demo.range!({ operation: 'offense', traits: { protect: 'early' } }, { x: 5, y: 2 })).toBeUndefined();
       expect(demo.range!({ operation: 'defense', traits: { protect: 'early' } }, { x: 5, y: 2 })).toMatchObject({ radius: PROTECT_RANGE.early });
       expect(demo.noRangeNote).toBeDefined();
@@ -197,6 +203,11 @@ describe('個性の見本（#120）', () => {
       expect(aims(defense.events)).not.toContain('raid');
       expect(aims(defense.events)).toContain('defend');
       expect(destroyed(defense.events, battleUnitId('player', 'left'))).toBe(false);
+      // 援護の段階によらず、左の弓隊と右の騎馬隊を順に倒す（見どころの説明）
+      for (const support of ['none', 'rescue', 'reinforce'] as const) {
+        const { events } = run(support, 'defense');
+        expect(destroyedAt(events, ARCHER)!).toBeLessThan(destroyedAt(events, CAVALRY)!);
+      }
     });
 
     it('なしでは助けに行かず、左の槍隊が倒れる', () => {
