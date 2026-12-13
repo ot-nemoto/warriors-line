@@ -50,7 +50,7 @@ export interface DemoSettings {
 }
 
 /** どの見本でも、左右の盤面で選べる個性（画面の欄の順。作戦の欄はこの前に出す。#140） */
-export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support', 'steadfast', 'onSight']);
+export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support', 'orders', 'onSight']);
 
 /** 見本の盤面に描く、個性の届く範囲 */
 export interface DemoRange {
@@ -134,11 +134,11 @@ const onSightDemo: TraitDemo = {
   id: 'onSight',
   name: '索敵時',
   initial: [
-    { operation: 'offense', objective: 'base', traits: { steadfast: 'firm' } },
-    { operation: 'offense', objective: 'base', traits: { steadfast: 'seen', onSight: 'favorable' } },
+    { operation: 'offense', objective: 'base', traits: { orders: 'faithful' } },
+    { operation: 'offense', objective: 'base', traits: { orders: 'disregard', onSight: 'favorable' } },
   ],
   scene: '騎馬隊（見る部隊）の右前に敵の槍隊（騎馬に強い）、左奥に敵の弓隊（騎馬に弱い）、右奥に敵の騎馬隊（互角）がいる。敵はどれも、その場で戦う。槍隊は、はじめから見えている（索敵 近距離）。',
-  point: '最初の値の攻勢・目標「本陣」で見る。実直が「実直」（左）では、索敵時は効かず、どの敵にも向かわず、敵の本陣へまっすぐ向かって着く。実直が「見えたら」で有利なら攻める（右）では、槍隊には向かわず、少し進んで弓隊が見えたら向かって倒し、敵の本陣へ向かう。攻めるでは、一番近い槍隊へ向かい、相性で負けて倒れる。互角以上なら攻めるでは、弓隊を倒したあと、騎馬隊が見えて向かい、時間切れまで戦う。誘い出しでは、一番近い槍隊へ止まりながら近づくが、槍隊はその場で戦う敵で迎え撃ちに出てこないので、そのまま攻めて相性で負ける（誘い出しが効くのは、迎撃で出てくる守勢の敵。誘い出しの見本で見られる）。止まるでは、はじめから槍隊が見えているので、その場で止まったまま時間切れになる。実直を「着いてから」にすると、目標が本陣で地点に着かないので、左と同じに動く。守勢にすると、索敵時は効かず、迎撃の距離に入った槍隊を迎え撃ちに出る。',
+  point: '最初の値の攻勢・目標「本陣」で見る。指示が「忠実」（左）では、索敵時は効かず、どの敵にも向かわず、敵の本陣へまっすぐ向かって着く。指示が「軽視」で有利なら攻める（右）では、槍隊には向かわず、少し進んで弓隊が見えたら向かって倒し、敵の本陣へ向かう。攻めるでは、一番近い槍隊へ向かい、相性で負けて倒れる。互角以上なら攻めるでは、弓隊を倒したあと、騎馬隊が見えて向かい、時間切れまで戦う。誘い出しでは、一番近い槍隊へ止まりながら近づくが、槍隊はその場で戦う敵で迎え撃ちに出てこないので、そのまま攻めて相性で負ける（誘い出しが効くのは、迎撃で出てくる守勢の敵。誘い出しの見本で見られる）。止まるでは、はじめから槍隊が見えているので、その場で止まったまま時間切れになる。守勢にすると、索敵時は効かず、迎撃の距離に入った槍隊を迎え撃ちに出る。',
   subject: 'me',
   setup: (settings) => ({
     player: { units: [subject('me', 'cavalry', P(5, 2), settings)] },
@@ -147,16 +147,34 @@ const onSightDemo: TraitDemo = {
   duration: 25,
 };
 
+/** 指示の見本（#172）：目標の地点へ向かう途中で、道から外れた敵が見える */
+const ordersDemo: TraitDemo = {
+  id: 'orders',
+  name: '指示',
+  initial: [
+    { operation: 'offense', objective: 'frontLeft', traits: { orders: 'faithful' } },
+    { operation: 'offense', objective: 'frontLeft', traits: { orders: 'disregard' } },
+  ],
+  scene: '騎馬隊（見る部隊）が、目標「本陣手前左」(1, 7) を経由して、敵の本陣を目指す。地点へ向かう道から外れた右前 (5.5, 6) に、敵の弓隊（騎馬に弱い）がいて、少し進むと見える（索敵 近距離）。右奥 (8.5, 8.5) にも敵の槍隊がいる（この場面では見えない）。敵はどちらも、その場で戦う。',
+  point: '最初の値の攻勢・目標「本陣手前左」で見る。忠実（左）では、見えた弓隊に構わず地点へ向かい、敵の本陣に着く（14.25 秒）。軽視（右。索敵時は既定の攻める）では、弓隊が見えたところ（2.0 秒）で向きを変えて弓隊へ向かい、倒してから（12.4 秒）地点へ戻り、敵の本陣に着く（25.50 秒）。軽視でどう対処するかは、索敵時で変わる（止まるなら、弓隊の前で止まったまま時間切れになる）。目標を本陣にすると、忠実でも、道をふさぐ弓隊とは戦う。守勢にすると、指示は効かない。',
+  subject: 'me',
+  setup: (settings) => ({
+    player: { units: [subject('me', 'cavalry', P(5, 2), settings)] },
+    enemy: { units: [hold('archer', 'archer', P(5.5, 6)), hold('spear', 'spear', P(8.5, 8.5))] },
+  }),
+  duration: 30,
+};
+
 /** 索敵時の誘い出しの見本（#170。#158 では個性「到達後」の見本だった） */
 const lureDemo: TraitDemo = {
   id: 'lure',
   name: '索敵時（誘い出し）',
   initial: [
-    { operation: 'offense', objective: 'frontLeft', traits: { steadfast: 'firm' } },
-    { operation: 'offense', objective: 'frontLeft', traits: { steadfast: 'seen', onSight: 'lure' } },
+    { operation: 'offense', objective: 'frontLeft', traits: { orders: 'faithful' } },
+    { operation: 'offense', objective: 'frontLeft', traits: { orders: 'disregard', onSight: 'lure' } },
   ],
   scene: '騎馬隊（見る部隊）が、目標「本陣手前左」(1, 7) を経由して、敵の本陣を目指す。敵の本陣の前 (4, 8.27) で、敵の騎馬隊（見る部隊と同じ兵種）が守勢で待つ（この見本だけ、敵にも武将を付ける。迎撃は標準：3 マスに入った敵を迎え撃つ）。',
-  point: '最初の値の攻勢・目標「本陣手前左」で見る。実直が「実直」（左）では、索敵時は効かず、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に先に攻められて負ける。実直が「見えたら」で誘い出し（右）では、地点へ向かう途中で敵が見えたところで、迎撃の距離 4・3・2 マスの少し内側で止まりながら敵へ近づき、3 マスに入って敵が迎え撃ちに出てくると、敵の方を向いたまま後退して（前進の 0.7 倍の速さ）、敵を持ち場から 5 マスほど引き出してから、正面から戦う（同じ兵種なので引き分け）。攻める・互角以上なら攻めるでは、敵が見えたらすぐ向かい、敵の持ち場の近くで正面から戦う（引き分け）。有利なら攻めるでは、有利な敵がいないので、左と同じに動く。止まるでは、敵が見えたところで止まったまま時間切れになる。実直を「着いてから」にすると、地点 (1, 7) に着くまでは敵に構わず進み、着いてから索敵時に従う。目標を本陣にしても、実直が「見えたら」なら誘い出しは効く（敵を 5 マスほど引き出す）。守勢にすると、索敵時は効かない。',
+  point: '最初の値の攻勢・目標「本陣手前左」で見る。指示が「忠実」（左）では、索敵時は効かず、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に先に攻められて負ける。指示が「軽視」で誘い出し（右）では、地点へ向かう途中で敵が見えたところで、迎撃の距離 4・3・2 マスの少し内側で止まりながら敵へ近づき、3 マスに入って敵が迎え撃ちに出てくると、敵の方を向いたまま後退して（前進の 0.7 倍の速さ）、敵を持ち場から 5 マスほど引き出してから、正面から戦う（同じ兵種なので引き分け）。攻める・互角以上なら攻めるでは、敵が見えたらすぐ向かい、敵の持ち場の近くで正面から戦う（引き分け）。有利なら攻めるでは、有利な敵がいないので、左と同じに動く。止まるでは、敵が見えたところで止まったまま時間切れになる。目標を本陣にしても、指示が「軽視」なら誘い出しは効く（敵を 5 マスほど引き出す）。守勢にすると、索敵時は効かない。',
   subject: 'me',
   opponents: ['guard'],
   setup: (settings) => ({
@@ -170,7 +188,7 @@ const lureDemo: TraitDemo = {
  * 個性の見本の一覧（画面に出す順）。
  * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。指示「目標」の見本は #148、索敵時の見本は #157、到達後の見本は #158 で足した（#170 で到達後をなくし、索敵時の誘い出しの見本にした）。個性「交戦」（前の名前は目標）の見本・先読みの見本（#144・#146）は、交戦とともに #151 で外した
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, objectiveDemo, onSightDemo, lureDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, objectiveDemo, ordersDemo, onSightDemo, lureDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {

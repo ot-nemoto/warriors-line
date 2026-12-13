@@ -31,15 +31,13 @@ const PLANS: Plan[] = [
   { name: '全員 本陣左', assign: () => ({ objective: 'left' }) },
   { name: '全員 本陣手前', assign: () => ({ objective: 'front' }) },
   { name: '左右に分ける', assign: (u) => ({ objective: u.pos.x < 5 ? 'left' : u.pos.x > 5 ? 'right' : 'base' }) },
-  // 個性「索敵時」（#157）。どれも攻勢・目標「本陣」。索敵時が効くよう、実直は「見えたら」（#172）
-  { name: '全員 攻める', assign: () => ({ traits: { steadfast: 'seen', onSight: 'attack' } }) },
-  { name: '全員 有利なら攻める', assign: () => ({ traits: { steadfast: 'seen', onSight: 'favorable' } }) },
-  { name: '全員 互角以上なら攻める', assign: () => ({ traits: { steadfast: 'seen', onSight: 'even' } }) },
+  // 個性「索敵時」（#157）。どれも攻勢・目標「本陣」。索敵時が効くよう、指示は「軽視」（#172）
+  { name: '全員 攻める', assign: () => ({ traits: { orders: 'disregard', onSight: 'attack' } }) },
+  { name: '全員 有利なら攻める', assign: () => ({ traits: { orders: 'disregard', onSight: 'favorable' } }) },
+  { name: '全員 互角以上なら攻める', assign: () => ({ traits: { orders: 'disregard', onSight: 'even' } }) },
   // 索敵時の誘い出し（#170。#158 では個性「到達後」の段階だった）
-  { name: '全員 本陣左 誘い出し', assign: () => ({ objective: 'left', traits: { steadfast: 'seen', onSight: 'lure' } }) },
-  { name: '左右に分けて 誘い出し', assign: (u) => ({ objective: u.pos.x < 5 ? 'left' : u.pos.x > 5 ? 'right' : 'base', traits: { steadfast: 'seen', onSight: 'lure' } }) },
-  // 個性「実直」の着いてから（#172）：目標の地点に着くまでは敵に構わず進み、着いたあとは索敵時に従う
-  { name: '全員 本陣左 着いてから 互角以上なら攻める', assign: () => ({ objective: 'left', traits: { steadfast: 'arrived', onSight: 'even' } }) },
+  { name: '全員 本陣左 誘い出し', assign: () => ({ objective: 'left', traits: { orders: 'disregard', onSight: 'lure' } }) },
+  { name: '左右に分けて 誘い出し', assign: (u) => ({ objective: u.pos.x < 5 ? 'left' : u.pos.x > 5 ? 'right' : 'base', traits: { orders: 'disregard', onSight: 'lure' } }) },
 ];
 
 /** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */

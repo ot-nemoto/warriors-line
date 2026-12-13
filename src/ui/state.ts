@@ -159,14 +159,14 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   // 前の版の個性「到達後」は #170 でなくしたので、下で今はない個性として捨てる。段階「誘い出し」は索敵時の誘い出しにした（#170）ので、
   // 索敵時を指定していなければ、索敵時の誘い出しにする
   if ((saved as Record<string, unknown>).afterArrival === 'lure' && !Object.hasOwn(saved, 'onSight')) saved = { ...saved, onSight: 'lure' };
-  // 前の版の索敵時の段階「目標優先」は、個性「実直」の実直にした（#172）。索敵時のほかの段階を選んでいて、実直を指定していなければ、
-  // 今までどおり見えたら反応するように、実直を「見えたら」にする
+  // 前の版の索敵時の段階「目標優先」は、個性「指示」の忠実にした（#172）。索敵時のほかの段階を選んでいて、指示を指定していなければ、
+  // 今までどおり見えたら反応するように、指示を「軽視」にする
   const onSight = (saved as Record<string, unknown>).onSight;
   if (onSight === 'objective') {
     const { onSight: _dropped, ...rest } = saved as Record<string, unknown>;
-    saved = Object.hasOwn(rest, 'steadfast') ? rest : { ...rest, steadfast: 'firm' };
-  } else if (typeof onSight === 'string' && Object.hasOwn(TRAITS.onSight.levels, onSight) && !Object.hasOwn(saved, 'steadfast')) {
-    saved = { ...saved, steadfast: 'seen' };
+    saved = Object.hasOwn(rest, 'orders') ? rest : { ...rest, orders: 'faithful' };
+  } else if (typeof onSight === 'string' && Object.hasOwn(TRAITS.onSight.levels, onSight) && !Object.hasOwn(saved, 'orders')) {
+    saved = { ...saved, orders: 'disregard' };
   }
   const entries = TRAIT_IDS
     .filter((id) => Object.hasOwn(saved, id))
@@ -177,12 +177,12 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
 
 /**
  * 部隊の個性 traits の、個性 id を段階 level にしたもの（設定画面で段階を押したとき）。押した個性だけを持たせるが、
- * 索敵時を選ぶときは、実直の指定がなければ既定の段階（実直）も持たせる。保存データに版の印がなく、実直のない索敵時の指定は
- * 前の版（#172 より前）のものとして実直「見えたら」に読み替える（normalizeTraits）ため（PR #173 のレビュー）
+ * 索敵時を選ぶときは、指示の指定がなければ既定の段階（忠実）も持たせる。保存データに版の印がなく、指示のない索敵時の指定は
+ * 前の版（#172 より前）のものとして指示「軽視」に読み替える（normalizeTraits）ため（PR #173 のレビュー）
  */
 export function withTrait(traits: TraitSetup | undefined, id: TraitId, level: string): TraitSetup {
   const next = { ...traits, [id]: level } as TraitSetup;
-  return id === 'onSight' && !Object.hasOwn(next, 'steadfast') ? { ...next, steadfast: TRAITS.steadfast.defaultLevel } : next;
+  return id === 'onSight' && !Object.hasOwn(next, 'orders') ? { ...next, orders: TRAITS.orders.defaultLevel } : next;
 }
 
 /** 最初の版（v1）の保存データ：部隊の配置と兵種だけを引き継ぐ（経路と反応は、武将が決めるので使わない） */
