@@ -467,14 +467,16 @@ export class Simulation {
 
   /**
    * 待つ指示（hold）に向く敵（face）があれば、その場にとどまったまま、その敵の方へ移動と同じ速さで回る。
-   * 経路が残っている部隊（まだ動いている部隊）は回さない。後退の指示（backstep）なら、下がりながら向く敵の方へ回る（#163）
+   * 経路が残っている部隊（まだ動いている部隊）は回さない。後退の指示（backstep）なら、下がりながら向く敵の方へ回る（下がり終えて、反応で動くときは回さない。#163）
    */
   private turnWhileHolding(unit: UnitState): void {
     const intent = unit.orderIntent;
     if (!unit.alive || intent === undefined) return;
-    // 後退する部隊は、下がる途中も、下がり終えたあとも、向く敵の方へ回る（#163）
+    // 後退する部隊は、下がる途中と、下がり終えて反応で動いていないあいだ、向く敵の方へ回る（#163）。
+    // 下がり終えて反応で敵を追う・敵から引くときは、移動の向きへ回る（ここで回すと、移動の旋回と打ち消し合って動けなくなる。PR #164 のレビュー）
     const holding = intent.kind === 'hold' && intent.face !== undefined && unit.pathIdx >= unit.path.length;
-    if (!holding && intent.kind !== 'backstep') return;
+    const backstep = intent.kind === 'backstep' && (this.backstepping(unit) || !this.chasing(unit));
+    if (!holding && !backstep) return;
     const target = this.units.find((other) => other.id === intent.face && other.alive);
     if (!target) return;
     const direction = sub(target.pos, unit.pos);

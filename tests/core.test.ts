@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
+import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type Reaction, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -1289,10 +1289,10 @@ describe('兵種の相性', () => {
 
 describe('後退（#163）：向きを変えずに、敵の方を向いたまま下がる', () => {
   /** いつも同じ指示を出す武将 */
-  const fixed = (intent: OrderIntent, path: { x: number; y: number }[]): Commander => ({
-    id: 'fixed', name: '固定', description: '決まった指示だけを出す', decide: () => ({ intent, path, reaction: 'pass' }),
+  const fixed = (intent: OrderIntent, path: { x: number; y: number }[], reaction: Reaction = 'pass'): Commander => ({
+    id: 'fixed', name: '固定', description: '決まった指示だけを出す', decide: () => ({ intent, path, reaction }),
   });
-  const backstep = (point: { x: number; y: number }, face = 'E:b') => fixed({ kind: 'backstep', point, face }, [point]);
+  const backstep = (point: { x: number; y: number }, face = 'E:b', reaction: Reaction = 'pass') => fixed({ kind: 'backstep', point, face }, [point], reaction);
   const self = (r: ReturnType<typeof runBattle>, i: number) => r.frames[i].units.find((u) => u.id === 'P:a')!;
   /** 見る部隊 (5, 4) と、正面 (5, 7.5) から自軍の本陣へまっすぐ向かってくる敵（武将なし。反応する距離に入ったら追う） */
   const chased = (commander: Commander, cfg = makeConfig({ timeLimit: 12, deployDepth: 6 })) => runBattle({
@@ -1345,5 +1345,32 @@ describe('後退（#163）：向きを変えずに、敵の方を向いたまま
     expect(last.y).toBeCloseTo(3, 6);
     expect(last.x).toBeCloseTo(5, 6);
     expect(last.heading).toBeCloseTo(Math.atan2(1, 3), 3);
+  });
+
+  it('下がる途中は、反応する距離に敵が入っても、反応で追わない（反応が「進む」でも下がり続ける）', () => {
+    const cfg = makeConfig({ timeLimit: 3, deployDepth: 6 });
+    const commander = backstep({ x: 5, y: 2 }, 'E:b', 'advance');
+    const r = runBattle({
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 4 }, commanderId: commander.id }]),
+      // 反応する距離（1.5 マス）の中にいる、動かない敵
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 6.2, y: 4.5 }, reaction: 'hold' }]),
+    }, cfg, { [commander.id]: commander });
+    for (let i = 1; i < r.frames.length; i++) expect(self(r, i - 1).y - self(r, i).y).toBeCloseTo(cfg.speed * cfg.backstepSpeedRatio * cfg.dt, 6);
+    expect(self(r, r.frames.length - 1).x).toBeCloseTo(5, 6);
+  });
+
+  it('下がり終えたあとは、反応がふつうに効く（反応が「引く」なら、反応する距離の中の敵から引いて動く。PR #164 のレビュー）', () => {
+    const cfg = makeConfig({ timeLimit: 6, deployDepth: 6 });
+    const commander = backstep({ x: 5, y: 3.5 }, 'E:b', 'retreat');
+    const r = runBattle({
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 4 }, commanderId: commander.id }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5.9, y: 4.5 }, reaction: 'hold' }]),
+    }, cfg, { [commander.id]: commander });
+    // 1.25 秒で下がり終える。そのあと、敵の方へ回り続けて止まることはなく、移動の向きへ回ってから、
+    // 引く反応をやめる距離（反応する距離 + 余裕 = 2.5 マス）まで敵から離れる
+    const done = self(r, Math.round(1.25 / cfg.dt) + 1);
+    expect(Math.hypot(done.x - 5, done.y - 3.5)).toBeLessThan(1e-6);
+    const last = self(r, r.frames.length - 1);
+    expect(Math.hypot(last.x - 5.9, last.y - 4.5)).toBeGreaterThan(cfg.reactionRadius + cfg.retreatReleaseMargin - 1e-6);
   });
 });
