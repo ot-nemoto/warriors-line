@@ -160,7 +160,7 @@
 .rules-demo-boards figure { margin: 0; }
 .rules-demo-boards figcaption { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
 .rules-demo-pick { display: grid; gap: 6px; margin-bottom: 6px; }
-/* 作戦・目標の枠と、個性の枠（編成の画面の個性の枠と同じ形。#161） */
+/* 作戦・目標の枠と、個性の枠（枠線と角の丸みは、編成の画面の個性の枠と同じ。#161） */
 .rules-demo-group { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 4px 10px 8px; border: 1px solid #d4dfe5; border-radius: 6px; }
 .rules-demo-group legend { padding: 0 4px; font-size: 13px; font-weight: 650; }
 /* 見本で押せない欄（守勢の盤面の目標）は、編成の画面の効かない個性と同じく薄くする（#155） */
