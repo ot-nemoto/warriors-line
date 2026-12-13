@@ -2,6 +2,7 @@ import { nearestUnit, type BattlefieldView, type CombatRules, type Commander, ty
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
+import { FRONT_ARC_MAX, REAR_ARC_MIN } from '../core/simulation';
 import { DEFAULT_OBJECTIVE, objectivePoint, type Objective, type Operation } from '../core/operations';
 import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
@@ -79,40 +80,87 @@ function arrivalAt(view: BattlefieldView, point: Vec, reach: number): number {
   return Math.max(0, Math.hypot(dx, dy) - reach) / combat.speed + turn / combat.turnSpeed;
 }
 
-/** 自分が arrival 秒後に target を攻める側に加わったときの、相手の敵を倒しきるまで（秒） */
-function winWithSelf(fight: Fight, view: BattlefieldView, target: UnitView, arrival: number): number {
-  const rules = view.combat;
+/**
+ * 攻撃を受ける defender から見て、attackerPos から当たったときの角度別ダメージの倍率（#167。シミュレーションの angleMultiplier と同じ区切り）。
+ * 武将に見せる盤面では、どちらの軍の向きもそろっているので、盤面の向きのまま比べる。ルールに倍率がなければ 1
+ */
+function approachMultiplier(defender: UnitView, attackerPos: Vec, rules: CombatRules): number {
+  if (!rules.angleDamage) return 1;
+  const diff = Math.atan2(attackerPos.y - defender.pos.y, attackerPos.x - defender.pos.x) - defender.heading;
+  const angle = Math.abs(Math.atan2(Math.sin(diff), Math.cos(diff)));
+  if (angle <= FRONT_ARC_MAX + EPS) return 1;
+  if (angle >= REAR_ARC_MIN - EPS) return rules.angleDamage.rear;
+  return rules.angleDamage.side;
+}
+
+/** 援護で戦いに加わる部隊（自分か、援護に向かっている味方）：着くまで（秒）と、相手の敵それぞれに与えるダメージ（毎秒） */
+interface Joiner {
+  arrival: number;
+  damage: ReadonlyMap<UnitView, number>;
+}
+
+/**
+ * unit が arrival 秒後に、fight の相手の敵 target へ向かって加わるとみなしたときの Joiner。
+ * 'all' なら、加わった部隊は相手の敵の全員を攻撃するとみなす（味方の周りに固まっているため）。'single' なら向かう敵だけ。
+ * 当たる向きは、今の位置から相手の敵へまっすぐ向かうとみなして、角度別ダメージを掛ける（#174）
+ */
+function joinerOf(unit: UnitView, fight: Fight, target: UnitView, arrival: number, rules: CombatRules): Joiner {
+  const damage = new Map<UnitView, number>();
+  for (const foe of fight.foes) {
+    if (rules.damageMode === 'all' || foe === target) damage.set(foe, damageRate(unit, foe, rules) * approachMultiplier(foe, unit.pos, rules));
+  }
+  return { arrival, damage };
+}
+
+/** fight に joiners が加わったときの、相手の敵を倒しきるまで（秒）。倒せなければ Infinity */
+function winWith(fight: Fight, joiners: readonly Joiner[]): number {
+  const sorted = [...joiners].sort((a, b) => a.arrival - b.arrival);
   return Math.max(...fight.foes.map((foe) => {
-    const before = fight.foeDamage.get(foe)!;
-    if (before * arrival >= foe.strength) return foe.strength / before;
-    // 'all' なら、加わった自分は相手の敵の全員を攻撃するとみなす（味方の周りに固まっているため）。'single' なら向かう敵だけ
-    const added = rules.damageMode === 'all' || foe === target ? damageRate(view.self, foe, rules) : 0;
-    return arrival + (foe.strength - before * arrival) / (before + added);
+    let rate = fight.foeDamage.get(foe)!;
+    let time = 0;
+    let left = foe.strength;
+    for (const joiner of sorted) {
+      // 次の部隊が着く前に倒しきれる
+      if (rate > 0 && time + left / rate <= joiner.arrival) return time + left / rate;
+      left -= rate * (joiner.arrival - time);
+      time = joiner.arrival;
+      rate += joiner.damage.get(foe) ?? 0;
+    }
+    return rate > 0 ? time + left / rate : Infinity;
   }));
 }
 
 /**
- * 狙い「交戦中の味方を援護する」（個性「援護」。#138。加勢では劣勢でない味方も助けるので、名前から「劣勢な」を外した）：交戦中の味方それぞれの戦いを、倒れるまでの時間で見積もり、助けに行く味方を選ぶ。
- * - 救援：味方が先に倒れる（抜かれる）見積もりで、自分が倒れる前に着け、自分が加われば味方より先に相手の敵を倒しきれる味方
- * - 加勢：救援に加えて、抜かれない味方にも、戦いが終わる前に着けるなら加わる
- * 助ける味方の順は、救援が要る味方 → 守勢の味方 → 倒れるまでが短い味方 → 近い味方。加勢だけの味方は、救援が要る味方がいないときに近い順。
+ * 狙い「交戦中の味方を援護する」（個性「援護」。#138・#174）：交戦中の味方それぞれの戦いを、倒れるまでの時間で見積もり、助けに行く戦いを選ぶ。
+ * 助けに行けるのは、味方が倒れる前と戦いが終わる前に着ける戦いで、味方が負けそうなら、自分が加われば味方より先に敵を倒しきれる戦いだけ
+ * （#138 で、見込みのない戦いへ助けに行くほど負ける場面があったため）。
+ * すでに援護に向かっている味方（狙いが援護で、向かう敵がその戦いの相手の敵）は、着く時刻から加わるとみなして見積もりに入れる。
+ * 同じ時刻に判断した味方の新しい指示は見えない（全部隊が同じ時点の様子で判断する）ので、次の判断で選び直す。
+ * 助ける戦いは、段階で選ぶ：
+ * - 近く：自分が一番早く着ける戦い
+ * - 一番危険：自軍の本陣が一番危ない戦い。味方が倒れるまで＋そのあと相手の敵が自軍の本陣まで進む時間が一番短い戦い。
+ *   味方が負けそうな戦いを先に選び、なければ近い戦い
+ * - 一番効率：自分が加わると、相手の敵を倒しきるまでが一番縮む戦い（相性・当たる向き・着くまでの時間で変わる）
  * 向かう敵は、味方の相手の敵のうち、味方に一番ダメージを与えている敵（同じなら自分に近い敵）。
- * 敵は見えている敵だけを数える。援護しない段階のとき、自分が交戦中のとき（自分の戦いを離れられないため）、助ける味方がいないときは選べない
+ * 敵は見えている敵だけを数える。自分が交戦中のとき（自分の戦いを離れられないため）と、助けに行ける戦いがないときは選べない
  */
 function supportAlly(view: BattlefieldView): AimCandidate | undefined {
   const level = view.traits.support;
-  if (level === 'none' || view.self.engaged) return undefined;
-  type Choice = { fight: Fight; target: UnitView; rescue: boolean; distance: number };
-  let best: Choice | undefined;
-  const better = (a: Choice, b: Choice): boolean => {
-    if (a.rescue !== b.rescue) return a.rescue;
-    if (a.rescue) {
-      const aDefense = a.fight.ally.operation === 'defense';
-      if (aDefense !== (b.fight.ally.operation === 'defense')) return aDefense;
-      if (a.fight.fall !== b.fight.fall) return a.fight.fall < b.fight.fall;
-    }
-    return a.distance < b.distance;
+  if (view.self.engaged) return undefined;
+  const rules = view.combat;
+  type Choice = { target: UnitView; arrival: number; threat: number; gain: number };
+  const score = (c: Choice): readonly number[] => {
+    if (level === 'danger') return [c.threat, c.arrival];
+    if (level === 'efficient') return [-c.gain, c.arrival];
+    return [c.arrival];
   };
+  const better = (a: Choice, b: Choice): boolean => {
+    const sa = score(a);
+    const sb = score(b);
+    for (let i = 0; i < sa.length; i++) if (sa[i] !== sb[i]) return sa[i] < sb[i];
+    return false;
+  };
+  let best: Choice | undefined;
   for (const ally of view.allies) {
     if (!ally.engaged) continue;
     const fight = estimateFight(ally, view);
@@ -120,15 +168,26 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
     // 味方に一番ダメージを与えている敵（同じなら自分に近い敵、それも同じなら先に並んでいる敵）
     let target = fight.foes[0];
     for (const foe of fight.foes.slice(1)) {
-      const diff = damageRate(foe, ally, view.combat) - damageRate(target, ally, view.combat);
+      const diff = damageRate(foe, ally, rules) - damageRate(target, ally, rules);
       if (diff > 0 || (diff === 0 && dist(view.self.pos, foe.pos) < dist(view.self.pos, target.pos))) target = foe;
     }
+    // すでに援護に向かっている味方（まだ接敵していない味方。接敵している味方は、敵が受けるダメージにもう入っている）
+    const helpers = view.allies
+      .filter((other) => other !== ally && other.aim === 'support' && fight.foes.some((foe) => foe.id === other.target))
+      .filter((other) => !fight.foes.some((foe) => dist(other.pos, foe.pos) <= rules.contactDistance + EPS))
+      .map((other) => {
+        const foe = fight.foes.find((f) => f.id === other.target)!;
+        return joinerOf(other, fight, foe, Math.max(0, dist(other.pos, foe.pos) - rules.contactDistance) / rules.speed, rules);
+      });
+    const helped = winWith(fight, helpers);
     const arrival = arrivalTime(view, target);
-    const losing = fight.fall < fight.win;
-    const rescue = losing && arrival < fight.fall && winWithSelf(fight, view, target, arrival) < fight.fall;
-    const reinforce = level === 'reinforce' && !losing && arrival < fight.win;
-    if (!rescue && !reinforce) continue;
-    const choice = { fight, target, rescue, distance: dist(view.self.pos, ally.pos) };
+    if (arrival >= fight.fall || arrival >= helped) continue;
+    const losing = fight.fall < helped;
+    const withSelf = winWith(fight, [...helpers, joinerOf(view.self, fight, target, arrival, rules)]);
+    if (losing && withSelf >= fight.fall) continue;
+    // 味方が倒れたあと、相手の敵が自軍の本陣まで進む時間（一番早く着く敵）。負けそうでなければ危なくない
+    const toBase = Math.min(...fight.foes.map((foe) => dist(foe.pos, view.ownGoal) / rules.speed));
+    const choice: Choice = { target, arrival, threat: losing ? fight.fall + toBase : Infinity, gain: helped - withSelf };
     if (!best || better(choice, best)) best = choice;
   }
   if (!best) return undefined;

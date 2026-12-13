@@ -100,17 +100,20 @@ const supportDemo: TraitDemo = {
   id: 'support',
   name: '援護',
   initial: [
-    { operation: 'offense', objective: 'base', traits: { support: 'rescue' } },
-    { operation: 'offense', objective: 'base', traits: { support: 'reinforce' } },
+    { operation: 'offense', objective: 'base', traits: { support: 'danger' } },
+    { operation: 'offense', objective: 'base', traits: { support: 'efficient' } },
   ],
-  scene: '騎馬隊（見る部隊）の左右に、味方の槍隊がいる（どちらもその場で戦う）。左の槍隊は、槍に強い敵の弓隊と、はじめから戦っている。右の槍隊には、槍に弱い敵の騎馬隊が奥から向かってきて、4.5 秒ごろにぶつかる。',
-  point: '最初の値の攻勢で見る。左の槍隊は弓隊より先に倒れる（このままでは抜かれる）。右の槍隊は騎馬隊より後まで持ちこたえる（抜かれそうにない）。なしでは助けに行かず、敵の本陣へ向かい、左の槍隊が倒れる。救援では、自分が着くまでの時間と、加わったときに弓隊を倒しきるまでの時間を見積もり、左の槍隊が倒れる前に倒しきれるので、すぐ左の弓隊へ向かって左の槍隊を救う。そのあとは、右の槍隊は助けが要らないとみて、敵の本陣へ向かう。加勢では、左の槍隊を救ったあと、右の戦いにも加わり、敵の騎馬隊を早く倒して、右の槍隊の残兵を多く残す。守勢にすると、敵の本陣へは向かわず、迎撃の距離に入った敵を迎え撃つので、援護の段階によらず、左の弓隊と右の騎馬隊を順に倒す。',
+  scene: '騎馬隊（見る部隊）の周りで、味方の槍隊が 3 か所で戦っている（どの部隊もその場で戦う）。右上（近く）では、敵の槍隊と互角に戦う。左下の自軍の本陣の近くでは、槍に強い敵の弓隊と戦い、このままでは先に倒れる。右では、敵の弓隊と戦い、このままでは先に倒れる。右の弓隊は、右の味方の方を向くので、見る部隊には背を向ける。',
+  point: '最初の値の攻勢で見る。援護の段階は、どの戦いを先に助けるか。一番危険（左）では、自軍の本陣に一番近い左下の戦いへ向かい、弓隊を倒して（6.50 秒）味方を助ける。右の味方は 7.95 秒に倒れる。一番効率（右）では、背を向けた右の弓隊へ後ろから当たり（角度別ダメージで 1.3 倍）、倒して（6.50 秒）右の味方を助ける。左下の味方は 6.70 秒に倒れる。近くでは、一番早く着ける右上の戦いへ向かい、槍隊を倒す（6.90 秒）が、左下と右の味方は倒れる。どの段階でも、間に合わない戦いや、加わっても味方が先に倒れる戦いへは向かわない。守勢にすると、迎撃で、近づいた敵を迎え撃ちに出るのが先になる。',
   subject: 'me',
   setup: (settings) => ({
-    player: { units: [subject('me', 'cavalry', P(5, 2.4), settings), hold('left', 'spear', P(3.5, 2.4)), hold('right', 'spear', P(6.5, 2.4))] },
-    enemy: { units: [hold('archer', 'archer', P(3.5, 3.4)), march('cavalry', 'cavalry', P(6.5, 7), [P(6.5, 0)])] },
+    player: { units: [
+      subject('me', 'cavalry', P(4.5, 3), settings),
+      hold('near', 'spear', P(5.6, 3.6)), hold('base', 'spear', P(2.5, 1)), hold('far', 'spear', P(8, 3)),
+    ] },
+    enemy: { units: [hold('near', 'spear', P(5.6, 4.6)), hold('base', 'archer', P(2.5, 2)), hold('far', 'archer', P(7, 3))] },
   }),
-  duration: 20,
+  duration: 25,
 };
 
 const objectiveDemo: TraitDemo = {
