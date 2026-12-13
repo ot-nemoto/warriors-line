@@ -8,7 +8,7 @@ import { COMMANDERS, GENERAL_ID } from './commanders';
 
 /**
  * 個性の見本（#120）。見本ごとに、個性が効く小さな場面を持つ。
- * 見る部隊（プレイヤー側の 1 部隊）にだけ武将を付け、ほかの部隊には武将を付けない（決まった経路を進むか、その場にとどまる）。
+ * 見る部隊（プレイヤー側の 1 部隊）にだけ武将を付け、ほかの部隊には武将を付けない（決まった経路を進むか、その場にとどまる。例外は TraitDemo.opponents）。
  * 同じ場面を左右の盤面で、見る部隊の作戦と個性だけを変えて動かす（左右それぞれで、どの見本でも作戦と DEMO_TRAITS の個性を選べる。#131・#140）。
  * 武将の判断で動くのは見る部隊だけなので、左右の動きの差が、そのまま選んだ作戦・個性の違いの効き目になる。
  * 座標は盤面の座標（プレイヤーの本陣が (5, 0)、敵の本陣が (5, 10)）。
@@ -26,6 +26,11 @@ export interface TraitDemo {
   point: string;
   /** 見る部隊の id（プレイヤー側） */
   subject: string;
+  /**
+   * 見る部隊のほかに武将を付ける、敵の部隊の id（左右で同じ作戦・個性で動く）。ふつうは付けない。
+   * 誘い出しの見本では、迎撃で出てくる敵がいないと効き目が見えないので、守勢の敵に付ける（#158）
+   */
+  opponents?: readonly string[];
   /** 見る部隊の作戦と個性から、場面の配置を作る */
   setup: (settings: DemoSettings) => BattleSetup;
   /** 場面を動かす長さ（秒）。本陣への到着や全滅で先に終わることがある */
@@ -45,7 +50,7 @@ export interface DemoSettings {
 }
 
 /** どの見本でも、左右の盤面で選べる個性（画面の欄の順。作戦の欄はこの前に出す。#140） */
-export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support', 'onSight']);
+export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support', 'onSight', 'afterArrival']);
 
 /** 見本の盤面に描く、個性の届く範囲 */
 export interface DemoRange {
@@ -142,11 +147,29 @@ const onSightDemo: TraitDemo = {
   duration: 25,
 };
 
+const afterArrivalDemo: TraitDemo = {
+  id: 'afterArrival',
+  name: '到達後',
+  initial: [
+    { operation: 'offense', objective: 'frontLeft', traits: { afterArrival: 'rush' } },
+    { operation: 'offense', objective: 'frontLeft', traits: { afterArrival: 'lure' } },
+  ],
+  scene: '騎馬隊（見る部隊）が、目標「本陣手前左」(1, 7) を経由して、敵の本陣を目指す。敵の本陣の前 (4, 8.27) で、敵の騎馬隊（見る部隊と同じ兵種）が守勢で待つ（この見本だけ、敵にも武将を付ける。迎撃は標準：3 マスに入った敵を迎え撃つ）。',
+  point: '最初の値の攻勢・目標「本陣手前左」で見る。突入（左）では、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に横から当たられて負ける。誘い出し（右）では、地点に着いたあと、敵から 2.9 マスの地点へ向かう（迎撃の距離 4・3・2 マスの少し内側で、1 回の判断のあいだずつ止まりながら近づく決まり）。その途中、3 マスに入ったところで敵が迎え撃ちに出てくると、敵の方を向いたまま後退し（前進の半分の速さ）、敵を持ち場から 3 マスほど引き出してから、正面から戦う（同じ兵種なので引き分け）。攻撃では、地点に着いたあとすぐ敵へ向かい、敵の持ち場の近くで正面から戦う。目標を本陣にするか、守勢にすると、到達後は効かない。',
+  subject: 'me',
+  opponents: ['guard'],
+  setup: (settings) => ({
+    player: { units: [subject('me', 'cavalry', P(3, 2), settings)] },
+    enemy: { units: [{ id: 'guard', type: 'cavalry', pos: P(4, 8.27), path: [], reaction: 'advance', commanderId: GENERAL_ID, operation: 'defense' }] },
+  }),
+  duration: 25,
+};
+
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。指示「目標」の見本は #148、索敵時の見本は #157 で足した。個性「交戦」（前の名前は目標）の見本・先読みの見本（#144・#146）は、交戦とともに #151 で外した
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。指示「目標」の見本は #148、索敵時の見本は #157、到達後の見本は #158 で足した。個性「交戦」（前の名前は目標）の見本・先読みの見本（#144・#146）は、交戦とともに #151 で外した
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, objectiveDemo, onSightDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, objectiveDemo, onSightDemo, afterArrivalDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {

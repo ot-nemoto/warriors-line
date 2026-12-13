@@ -68,6 +68,16 @@ export const TRAITS = Object.freeze({
     },
     defaultLevel: 'objective',
   }),
+  afterArrival: defineTrait({
+    name: '到達後',
+    description: '作戦が「攻勢」で、目標が「本陣」以外の部隊が、目標の地点に着いたあとにどうするか。作戦が「守勢」の部隊と、目標が「本陣」の部隊には効かない。',
+    levels: {
+      rush: { name: '突入', description: 'そのまま敵の本陣へ入る。道をふさぐ敵とだけ戦う。' },
+      attack: { name: '攻撃', description: '見えている敵のうち、一番近い敵へ向かい、倒したら次の敵へ向かう。見えている敵がいなくなったら、敵の本陣へ入る。' },
+      lure: { name: '誘い出し', description: '持ち場で待つ敵へ、4・3・2 マスの地点で少しずつ止まりながら近づき、敵が出てきたら、敵の方を向いたまま後退して引き出してから戦う。倒したら次の敵を誘い出し、待つ敵も、迎え撃ちに出てこちらへ向かってくる敵もいなくなったら、敵の本陣へ入る。' },
+    },
+    defaultLevel: 'rush',
+  }),
 });
 
 export type TraitId = keyof typeof TRAITS;

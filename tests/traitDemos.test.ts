@@ -12,26 +12,27 @@ const aims = (events: readonly BattleEvent[], unit = ME) =>
 const destroyed = (events: readonly BattleEvent[], unit: string) => events.some((e) => e.kind === 'destroyed' && e.unit === unit);
 
 describe('個性の見本（#120）', () => {
-  it('見本の id は重ならず、最初の個性は選べる個性（索敵・迎撃・援護・索敵時）だけを持つ（#140・#151・#157）', () => {
-    expect(DEMO_TRAITS).toEqual(['sight', 'protect', 'support', 'onSight']);
+  it('見本の id は重ならず、最初の個性は選べる個性（索敵・迎撃・援護・索敵時・到達後）だけを持つ（#140・#151・#157・#158）', () => {
+    expect(DEMO_TRAITS).toEqual(['sight', 'protect', 'support', 'onSight', 'afterArrival']);
     expect(new Set(TRAIT_DEMOS.map((d) => d.id)).size).toBe(TRAIT_DEMOS.length);
     for (const demo of TRAIT_DEMOS) {
       for (const { traits } of demo.initial) expect(Object.keys(traits).every((k) => DEMO_TRAITS.includes(k as TraitId)), demo.id).toBe(true);
     }
   });
 
-  it('見本は迎撃・援護（#138）・指示「目標」（#148）・索敵時（#157）。相性の見本（#131）、交戦・先読みの見本（#151）はない', () => {
-    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'objective', 'onSight']);
+  it('見本は迎撃・援護（#138）・指示「目標」（#148）・索敵時（#157）・到達後（#158）。相性の見本（#131）、交戦・先読みの見本（#151）はない', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'objective', 'onSight', 'afterArrival']);
   });
 
-  it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の作戦・目標・個性だけ', (_, demo: TraitDemo) => {
+  it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊（と opponents の敵）だけで、左右の違いは見る部隊の作戦・目標・個性だけ', (_, demo: TraitDemo) => {
     // 左右で作戦と目標も変えて確かめる
     const [left, right] = [
       demo.setup({ operation: 'offense', objective: 'base', traits: demo.initial[0].traits }),
       demo.setup({ operation: 'defense', objective: 'left', traits: demo.initial[1].traits }),
     ];
     const commanded = [...right.player.units, ...right.enemy.units].filter((u) => u.commanderId !== undefined);
-    expect(commanded.map((u) => u.id)).toEqual([demo.subject]);
+    // 武将を付けるのは、見る部隊と、見本が opponents に挙げた敵だけ（#158）
+    expect(commanded.map((u) => u.id)).toEqual([demo.subject, ...(demo.opponents ?? [])]);
     // 見る部隊の作戦と個性を外すと、左右の配置はまったく同じ
     const strip = (setup: typeof left) => JSON.stringify(setup, (key, value) => (key === 'traits' || key === 'operation' || key === 'objective' ? undefined : value));
     expect(strip(right)).toBe(strip(left));
@@ -331,6 +332,61 @@ describe('個性の見本（#120）', () => {
     it('守勢では索敵時は効かず、どの段階でも同じ動きになる', () => {
       const base = JSON.stringify(aims(run('objective', 'defense').events));
       for (const level of ['attack', 'favorable', 'even', 'stop'] as const) expect(JSON.stringify(aims(run(level, 'defense').events)), level).toBe(base);
+    });
+  });
+
+  describe('到達後（#158）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'afterArrival')!;
+    const GUARD = battleUnitId('enemy', 'guard');
+    const POST = { x: 4, y: 8.27 };
+    const run = (afterArrival: TraitSetup['afterArrival'], objective: Objective = 'frontLeft', operation: Operation = 'offense') =>
+      runTraitDemo(demo, { operation, objective, traits: { afterArrival } });
+    /** 接敵したときに、守りの敵が持ち場から出ていた距離 */
+    /** 狙いの一覧（続けて同じ狙いは 1 つにまとめる。指示が変わるたびに出来事が残るため） */
+    const aimSteps = (events: readonly BattleEvent[]) => aims(events).filter((aim, i, all) => i === 0 || all[i - 1] !== aim);
+    const pulled = (result: ReturnType<typeof run>) => {
+      const contact = result.events.find((e) => e.kind === 'contact')!;
+      const guard = result.frames[Math.round(contact.time / demoConfig(demo).dt)].units.find((u) => u.id === GUARD)!;
+      return Math.hypot(guard.x - POST.x, guard.y - POST.y);
+    };
+
+    it('最初は左右とも攻勢・目標「本陣手前左」で、左が突入、右が誘い出し', () => {
+      expect(demo.initial).toEqual([
+        { operation: 'offense', objective: 'frontLeft', traits: { afterArrival: 'rush' } },
+        { operation: 'offense', objective: 'frontLeft', traits: { afterArrival: 'lure' } },
+      ]);
+    });
+
+    it('突入では、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に負ける', () => {
+      const result = run('rush');
+      expect(aimSteps(result.events)).toEqual(['objective', 'raid']);
+      expect(result).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
+      expect(pulled(result)).toBeLessThan(1);
+    });
+
+    it('攻撃では、地点に着いたあとすぐ敵へ向かい、正面から戦う（同じ兵種なので引き分け）', () => {
+      const result = run('attack');
+      expect(aimSteps(result.events)).toEqual(['objective', 'assault']);
+      expect(result).toMatchObject({ winner: 'draw', reason: 'annihilation' });
+      expect(pulled(result)).toBeLessThan(1);
+    });
+
+    it('誘い出しでは、敵へ近づき、3 マスに入って敵が出てきたら後退して、持ち場から 3 マス以上引き出してから正面から戦う', () => {
+      const result = run('lure');
+      expect(aimSteps(result.events)).toEqual(['objective', 'lure']);
+      const intents = result.events.flatMap((e) => (e.kind === 'order' && e.unit === ME ? [e.intent.kind] : []));
+      // 敵から 2.9 マスの地点へ向かう途中、3 マスに入ったところで敵が出てくるので、止まらずに後退へ移る（接敵したあとは、相手へ向かう指示になる）
+      expect(intents.filter((kind, i, all) => i === 0 || all[i - 1] !== kind)).toEqual(['move', 'backstep', 'attack']);
+      expect(pulled(result)).toBeGreaterThan(3);
+      expect(result).toMatchObject({ winner: 'draw', reason: 'annihilation' });
+    });
+
+    it('目標を本陣にするか、守勢にすると、到達後は効かない', () => {
+      for (const level of ['attack', 'lure'] as const) {
+        expect(aims(run(level, 'base').events), level).not.toContain('lure');
+        expect(aims(run(level, 'base').events), level).not.toContain('assault');
+        expect(aims(run(level, 'frontLeft', 'defense').events), level).toEqual(aims(run('rush', 'frontLeft', 'defense').events));
+      }
     });
   });
 });
