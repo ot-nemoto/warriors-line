@@ -327,15 +327,10 @@ describe('個性の見本（#120）', () => {
       expect(result.reason).toBe('timeout');
     });
 
-    it('引くでは、下がる（引く）と目標へ進む（敵の本陣を目指す）をくり返し、時間切れになる', () => {
-      const result = run('retreat');
-      expect(new Set(aims(result.events))).toEqual(new Set(['withdraw', 'raid']));
-      expect(result.reason).toBe('timeout');
-    });
 
     it('守勢では索敵時は効かず、どの段階でも同じ動きになる', () => {
       const base = JSON.stringify(aims(run('objective', 'defense').events));
-      for (const level of ['attack', 'favorable', 'even', 'stop', 'retreat'] as const) expect(JSON.stringify(aims(run(level, 'defense').events)), level).toBe(base);
+      for (const level of ['attack', 'favorable', 'even', 'stop'] as const) expect(JSON.stringify(aims(run(level, 'defense').events)), level).toBe(base);
     });
   });
 });

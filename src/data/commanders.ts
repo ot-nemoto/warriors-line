@@ -334,8 +334,6 @@ const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: Aim
   favorable: { aim: 'favorable', minMatchup: 1 },
   even: { aim: 'even', minMatchup: 0 },
 });
-/** 個性「索敵時」が「引く」の部隊が、一度に下がる距離（マス）。判断のたびに、見えている敵から離れる向きに出し直す */
-const WITHDRAW_STEP = 1;
 
 /**
  * 個性「索敵時」（#157）：攻勢の部隊が、目標の地点に着くまで（目標が本陣なら、敵の本陣に着くまで）に、索敵範囲で敵が見えたときの狙い。
@@ -346,7 +344,7 @@ const WITHDRAW_STEP = 1;
  *   反応は、攻めるなら、間に合う見込みか、反応する距離の中で近づいてくる敵のとき「進む」、ほかは「通り抜ける」（#147）。
  *   有利なら攻める・互角以上なら攻めるは「通り抜ける」（「進む」だと、シミュレーションが反応する距離の中の敵を選ぶので、段階に合わない敵へも向かうため）
  * - 止まる：その場で待ち、一番近い敵の方へ向きを変えておく（反応「その場で戦う」）
- * - 引く：一番近い敵から離れる向きに、WITHDRAW_STEP 先の地点（戦場の中に収める）へ下がる（反応「引く」）
+ * 段階「引く」は、見えたら引くだけでは釣り出しにならないので外した（PR #159。釣り出しは別の Issue で決める）
  */
 function onSightAim(view: BattlefieldView): AimCandidate | undefined {
   const level = view.traits.onSight;
@@ -355,16 +353,6 @@ function onSightAim(view: BattlefieldView): AimCandidate | undefined {
   if (level === 'stop') {
     const nearest = nearestUnit(self.pos, view.enemies)!;
     return { aim: 'halt', score: AIM_SCORE.base, order: { intent: { kind: 'hold', face: nearest.id }, path: [], reaction: 'hold' } };
-  }
-  if (level === 'retreat') {
-    const nearest = nearestUnit(self.pos, view.enemies)!;
-    const away = { x: self.pos.x - nearest.pos.x, y: self.pos.y - nearest.pos.y };
-    const length = Math.hypot(away.x, away.y);
-    // 敵と重なっていて向きが決まらなければ、自軍の本陣の方へ下がる
-    const dir = length > EPS ? { x: away.x / length, y: away.y / length } : { x: 0, y: -1 };
-    const clamp = (value: number) => Math.min(Math.max(value, 0), view.fieldSize);
-    const point = { x: clamp(self.pos.x + dir.x * WITHDRAW_STEP), y: clamp(self.pos.y + dir.y * WITHDRAW_STEP) };
-    return { aim: 'withdraw', score: AIM_SCORE.base, order: { intent: { kind: 'move', point }, path: [point], reaction: 'retreat' } };
   }
   const rule = ON_SIGHT_ATTACK[level]!;
   const current = view.currentIntent;

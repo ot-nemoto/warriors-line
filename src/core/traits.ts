@@ -65,7 +65,6 @@ export const TRAITS = Object.freeze({
       favorable: { name: '有利なら攻める', description: '見えている敵のうち、相性で有利な一番近い敵へ向かう。' },
       even: { name: '互角以上なら攻める', description: '見えている敵のうち、相性で不利でない（有利か互角の）一番近い敵へ向かう。' },
       stop: { name: '止まる', description: '見えている敵がいるあいだは、その場で止まり、一番近い敵の方を向いておく。' },
-      retreat: { name: '引く', description: '見えている敵がいるあいだは、一番近い敵から離れる向きに下がる。' },
     },
     defaultLevel: 'objective',
   }),

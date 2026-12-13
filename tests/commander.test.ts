@@ -670,7 +670,7 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
   });
 
   it('迎え撃ちは、援護より先に選ぶ（同じ点数で、優先順が先頭）', () => {
-    expect(AIM_PRIORITY).toEqual(['defend', 'support', 'post', 'attack', 'favorable', 'even', 'halt', 'withdraw', 'objective', 'raid']);
+    expect(AIM_PRIORITY).toEqual(['defend', 'support', 'post', 'attack', 'favorable', 'even', 'halt', 'objective', 'raid']);
     // 騎馬の守勢の部隊。左で味方の槍が弓と戦い、救援が要る（弓は自分から 2.2 マスで、迎撃「慎重」の 2 マスの外）
     const rider = { ...self, type: 'cavalry' as const };
     const ally: UnitView = { ...self, id: 'P:a', pos: { x: 3, y: 2 }, engaged: true };
@@ -848,19 +848,18 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
     expect(target(order)).toBe('E:cavalry');
   });
 
-  it('止まるは、一番近い敵の方を向いてその場で止まる。引くは、一番近い敵から離れる向きに下がる', () => {
+  it('止まるは、一番近い敵の方を向いてその場で止まる', () => {
     expect(decide('stop')).toEqual({ aim: 'halt', intent: { kind: 'hold', face: 'E:spear' }, path: [], reaction: 'hold' });
-    expect(decide('retreat')).toEqual({ aim: 'withdraw', intent: { kind: 'move', point: { x: 5, y: 1 } }, path: [{ x: 5, y: 1 }], reaction: 'retreat' });
   });
 
-  it.each(['attack', 'favorable', 'even', 'stop', 'retreat'] as const)('%s: 敵が見えていなければ目標へ進む', (level) => {
+  it.each(['attack', 'favorable', 'even', 'stop'] as const)('%s: 敵が見えていなければ目標へ進む', (level) => {
     expect(decide(level, { units: [] })?.aim).toBe('raid');
     expect(decide(level, { units: [], objective: 'left' })?.aim).toBe('objective');
   });
 
-  it.each(['attack', 'favorable', 'even', 'stop', 'retreat'] as const)('%s: 目標の地点に着いたあとと、守勢の部隊には効かない', (level) => {
+  it.each(['attack', 'favorable', 'even', 'stop'] as const)('%s: 目標の地点に着いたあとと、守勢の部隊には効かない', (level) => {
     expect(decide(level, { objective: 'left', objectiveReached: true })?.aim).toBe('raid');
-    expect(decide(level, { operation: 'defense' })?.aim).not.toMatch(/^(attack|favorable|even|halt|withdraw)$/);
+    expect(decide(level, { operation: 'defense' })?.aim).not.toMatch(/^(attack|favorable|even|halt)$/);
   });
 
   it('索敵時は、攻勢の部隊にだけ効く（画面の注記）', () => {
