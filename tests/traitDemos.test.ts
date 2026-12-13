@@ -335,57 +335,61 @@ describe('個性の見本（#120）', () => {
     });
   });
 
-  describe('到達後（#158）', () => {
+  describe('到達後（#158・#170）', () => {
     const demo = TRAIT_DEMOS.find((d) => d.id === 'afterArrival')!;
     const GUARD = battleUnitId('enemy', 'guard');
     const POST = { x: 4, y: 8.27 };
-    const run = (afterArrival: TraitSetup['afterArrival'], objective: Objective = 'frontLeft', operation: Operation = 'offense') =>
-      runTraitDemo(demo, { operation, objective, traits: { afterArrival } });
-    /** 接敵したときに、守りの敵が持ち場から出ていた距離 */
+    const run = (traits: TraitSetup, objective: Objective = 'frontLeft', operation: Operation = 'offense') =>
+      runTraitDemo(demo, { operation, objective, traits });
     /** 狙いの一覧（続けて同じ狙いは 1 つにまとめる。指示が変わるたびに出来事が残るため） */
     const aimSteps = (events: readonly BattleEvent[]) => aims(events).filter((aim, i, all) => i === 0 || all[i - 1] !== aim);
+    /** 接敵したときに、守りの敵が持ち場から出ていた距離 */
     const pulled = (result: ReturnType<typeof run>) => {
       const contact = result.events.find((e) => e.kind === 'contact')!;
       const guard = result.frames[Math.round(contact.time / demoConfig(demo).dt)].units.find((u) => u.id === GUARD)!;
       return Math.hypot(guard.x - POST.x, guard.y - POST.y);
     };
 
-    it('最初は左右とも攻勢・目標「本陣手前左」で、左が突入、右が誘い出し', () => {
+    it('最初は左右とも攻勢・目標「本陣手前左」で、左が突入、右が互角以上なら攻める', () => {
       expect(demo.initial).toEqual([
         { operation: 'offense', objective: 'frontLeft', traits: { afterArrival: 'rush' } },
-        { operation: 'offense', objective: 'frontLeft', traits: { afterArrival: 'lure' } },
+        { operation: 'offense', objective: 'frontLeft', traits: { afterArrival: 'even' } },
       ]);
     });
 
-    it('突入では、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に負ける', () => {
-      const result = run('rush');
-      expect(aimSteps(result.events)).toEqual(['objective', 'raid']);
-      expect(result).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
-      expect(pulled(result)).toBeLessThan(1);
+    it('突入では、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に負ける。有利なら攻めるも、有利な敵がいないので同じ', () => {
+      for (const level of ['rush', 'favorable'] as const) {
+        const result = run({ afterArrival: level });
+        expect(aimSteps(result.events), level).toEqual(['objective', 'raid']);
+        expect(result, level).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
+        expect(pulled(result), level).toBeLessThan(1);
+      }
     });
 
-    it('攻撃では、地点に着いたあとすぐ敵へ向かい、正面から戦う（同じ兵種なので引き分け）', () => {
-      const result = run('attack');
+    it('互角以上なら攻めるでは、地点に着いたあとすぐ敵へ向かい、正面から戦う（同じ兵種なので引き分け）', () => {
+      const result = run({ afterArrival: 'even' });
       expect(aimSteps(result.events)).toEqual(['objective', 'assault']);
       expect(result).toMatchObject({ winner: 'draw', reason: 'annihilation' });
       expect(pulled(result)).toBeLessThan(1);
     });
 
-    it('誘い出しでは、敵へ近づき、3 マスに入って敵が出てきたら後退して、持ち場から 3 マス以上引き出してから正面から戦う', () => {
-      const result = run('lure');
+    it('索敵時を誘い出しにすると、地点に着く前に敵へ近づき、敵が出てきたら後退して、持ち場から 4 マス以上引き出してから正面から戦う', () => {
+      const result = run({ onSight: 'lure' });
       expect(aimSteps(result.events)).toEqual(['objective', 'lure']);
       const intents = result.events.flatMap((e) => (e.kind === 'order' && e.unit === ME ? [e.intent.kind] : []));
-      // 敵から 2.9 マスの地点へ向かう途中、3 マスに入ったところで敵が出てくるので、止まらずに後退へ移る（接敵したあとは、相手へ向かう指示になる）
       expect(intents.filter((kind, i, all) => i === 0 || all[i - 1] !== kind)).toEqual(['move', 'backstep', 'attack']);
-      expect(pulled(result)).toBeGreaterThan(3);
+      expect(pulled(result)).toBeGreaterThan(4);
       expect(result).toMatchObject({ winner: 'draw', reason: 'annihilation' });
     });
 
+    it('索敵時を攻めるにすると、着く前に敵へ向かうので、到達後は効かない', () => {
+      expect(aims(run({ onSight: 'attack', afterArrival: 'even' }).events)).not.toContain('assault');
+    });
+
     it('目標を本陣にするか、守勢にすると、到達後は効かない', () => {
-      for (const level of ['attack', 'lure'] as const) {
-        expect(aims(run(level, 'base').events), level).not.toContain('lure');
-        expect(aims(run(level, 'base').events), level).not.toContain('assault');
-        expect(aims(run(level, 'frontLeft', 'defense').events), level).toEqual(aims(run('rush', 'frontLeft', 'defense').events));
+      for (const level of ['favorable', 'even'] as const) {
+        expect(aims(run({ afterArrival: level }, 'base').events), level).not.toContain('assault');
+        expect(aims(run({ afterArrival: level }, 'frontLeft', 'defense').events), level).toEqual(aims(run({ afterArrival: 'rush' }, 'frontLeft', 'defense').events));
       }
     });
   });

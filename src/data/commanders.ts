@@ -343,12 +343,15 @@ const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: Aim
  *   動いている敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
  *   反応は、攻めるなら、間に合う見込みか、反応する距離の中で近づいてくる敵のとき「進む」、ほかは「通り抜ける」（#147）。
  *   有利なら攻める・互角以上なら攻めるは「通り抜ける」（「進む」だと、シミュレーションが反応する距離の中の敵を選ぶので、段階に合わない敵へも向かうため）
+ * - 誘い出し：狙い「敵を誘い出す」（lureAim）。誘い出す相手が見えていなければ undefined（目標へ向かう）。#158 では到達後の段階だったが、
+ *   着く前に索敵時で戦い始めると効かないので、索敵時に移した（#170）
  * - 止まる：その場で待ち、一番近い敵の方へ向きを変えておく（反応「その場で戦う」）
  * 段階「引く」は、見えたら引くだけでは釣り出しにならないので外した（PR #159。釣り出しは別の Issue で決める）
  */
 function onSightAim(view: BattlefieldView): AimCandidate | undefined {
   const level = view.traits.onSight;
   if (level === 'objective' || view.enemies.length === 0) return undefined;
+  if (level === 'lure') return lureAim(view);
   const { self } = view;
   if (level === 'stop') {
     const nearest = nearestUnit(self.pos, view.enemies)!;
@@ -407,9 +410,9 @@ const LURE_COMING_ANGLE = Math.PI / 6;
 const LURE_COMING_RANGE = Math.max(...Object.values(PROTECT_RANGE));
 
 /**
- * 狙い「敵を誘い出す」（到達後の誘い出し。#158）。
+ * 狙い「敵を誘い出す」（索敵時の誘い出し。#158 で到達後の段階として作り、#170 で索敵時に移した）。
  * - 相手：誘い出している敵が見えていれば、その敵。いなければ、見えている敵のうち、交戦していなくて、止まっている（持ち場で待つ）か、
- *   迎え撃ちに出てこちらへ向かってくるように見える（looksComing）敵の一番近い敵。相手がいなければ undefined（敵の本陣へ入る）
+ *   迎え撃ちに出てこちらへ向かってくるように見える（looksComing）敵の一番近い敵。相手がいなければ undefined（目標へ向かう）
  * - 相手がこちらへ向かってくれば、相手の方を向いたまま、相手から離れる向きに後退する（#163）。下がる先は相手から LURE_RETREAT の地点。接敵したら戦う。
  *   前の判断から相手が動いていなければ（stalled）、向かってきていないとみなす
  * - 近づいてこなければ、相手から LURE_STOPS の距離の地点で、それぞれ 1 回の判断のあいだ止まりながら近づく
@@ -474,18 +477,23 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
   return order({ intent: { kind: 'move', point }, path: [point], reaction: 'pass' });
 }
 
-/** 個性「到達後」（#158）：攻勢の部隊が目標の地点に着いたあとの狙い。突入（既定）と、向かう敵がいないときは undefined（敵の本陣へ入る） */
+/** 個性「到達後」の、攻める段階ごとの、向かう敵の相性の下限（索敵時の同じ名前の段階と同じ。#170） */
+const AFTER_ARRIVAL_MIN_MATCHUP: Readonly<Record<Exclude<TraitLevel<'afterArrival'>, 'rush'>, number>> = Object.freeze({ favorable: 1, even: 0 });
+
+/**
+ * 個性「到達後」（#158・#170）：攻勢の部隊が目標の地点に着いたあとの狙い。突入（既定）と、向かう敵がいないときは undefined（敵の本陣へ入る）。
+ * 有利なら攻める・互角以上なら攻めるは、索敵時の同じ名前の段階と同じ向かい方（pursueAim。反応は「通り抜ける」）で、狙いは「着いた地点から敵を攻める」
+ */
 function afterArrivalAim(view: BattlefieldView): AimCandidate | undefined {
   const level = view.traits.afterArrival;
-  if (level === 'attack') return pursueAim(view, 'assault', -1, true);
-  if (level === 'lure') return lureAim(view);
-  return undefined;
+  if (level === 'rush' || view.enemies.length === 0) return undefined;
+  return pursueAim(view, 'assault', AFTER_ARRIVAL_MIN_MATCHUP[level], false);
 }
 
 /**
  * 攻勢の部隊の基本の狙い。
  * - 目標の地点に着くまで（目標が本陣なら、ずっと）は、個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）
- * - 目標の地点に着いたあとは、個性「到達後」で、着いた地点から敵を攻める・敵を誘い出す狙いがあればそれを選ぶ（afterArrivalAim。#158）
+ * - 目標の地点に着いたあとは、個性「到達後」で、着いた地点から敵を攻める狙いがあればそれを選ぶ（afterArrivalAim。#158・#170）
  * - そうでなければ、指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
  *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal）
  */

@@ -121,6 +121,14 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits({ stance: 'avoid', waiting: 'cue' })).toBeUndefined();
   });
 
+  it('前の版の到達後の段階「誘い出し」は索敵時の誘い出しに、「攻撃」は既定の突入に読み替える（#170）', () => {
+    expect(normalizeTraits({ afterArrival: 'lure', sight: 'r3' })).toEqual({ sight: 'r3', onSight: 'lure' });
+    // 索敵時を指定していれば、そのまま
+    expect(normalizeTraits({ afterArrival: 'lure', onSight: 'attack' })).toEqual({ onSight: 'attack' });
+    expect(normalizeTraits({ afterArrival: 'attack' })).toBeUndefined();
+    expect(normalizeTraits({ afterArrival: 'even' })).toEqual({ afterArrival: 'even' });
+  });
+
   it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {
     const saved = defaultPlan();
     saved.army.units[0].traits = { caution: 'extreme', sight: 'r3', bravery: 'high' } as never;

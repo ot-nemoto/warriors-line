@@ -35,10 +35,11 @@ const PLANS: Plan[] = [
   { name: '全員 攻める', assign: () => ({ traits: { onSight: 'attack' } }) },
   { name: '全員 有利なら攻める', assign: () => ({ traits: { onSight: 'favorable' } }) },
   { name: '全員 互角以上なら攻める', assign: () => ({ traits: { onSight: 'even' } }) },
-  // 個性「到達後」（#158）。目標の地点に着いたあとの動き
-  { name: '全員 本陣左 攻撃', assign: () => ({ objective: 'left', traits: { afterArrival: 'attack' } }) },
-  { name: '全員 本陣左 誘い出し', assign: () => ({ objective: 'left', traits: { afterArrival: 'lure' } }) },
-  { name: '左右に分けて 誘い出し', assign: (u) => ({ objective: u.pos.x < 5 ? 'left' : u.pos.x > 5 ? 'right' : 'base', traits: { afterArrival: 'lure' } }) },
+  // 個性「到達後」（#158・#170）。目標の地点に着いたあとの動き
+  { name: '全員 本陣左 互角以上なら攻める', assign: () => ({ objective: 'left', traits: { afterArrival: 'even' } }) },
+  // 索敵時の誘い出し（#170。#158 では到達後の段階だった）
+  { name: '全員 本陣左 誘い出し', assign: () => ({ objective: 'left', traits: { onSight: 'lure' } }) },
+  { name: '左右に分けて 誘い出し', assign: (u) => ({ objective: u.pos.x < 5 ? 'left' : u.pos.x > 5 ? 'right' : 'base', traits: { onSight: 'lure' } }) },
 ];
 
 /** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */

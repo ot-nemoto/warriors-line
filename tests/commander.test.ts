@@ -889,7 +889,7 @@ describe('個性「索敵時」の先読み（PR #159 のレビュー）', () =>
   });
 });
 
-describe('個性「到達後」（#158）：攻勢の部隊が、目標の地点に着いたあとの動き', () => {
+describe('個性「到達後」（#158・#170）と索敵時の誘い出し（#170）', () => {
   const ENEMY_GOAL = { x: 5, y: 10 };
   // 目標「本陣手前左」(1, 7) に着いたところ
   const self: UnitView = {
@@ -899,13 +899,15 @@ describe('個性「到達後」（#158）：攻勢の部隊が、目標の地点
     id: 'E:guard', side: 'enemy', type: 'cavalry', pos, heading: -Math.PI / 2, strength: 1000, engaged: false, contacted: false, moving: false, ...extra,
   });
   const decide = (
-    afterArrival: TraitLevel<'afterArrival'>,
+    traits: TraitSetup,
     { me = self, units = [guard()], operation = 'offense' as Operation, objective = 'frontLeft' as Objective, objectiveReached = true,
       currentAim = undefined as AimId | undefined, currentIntent = undefined as OrderIntent | undefined } = {},
   ) => general.decide(battlefieldViewFor(me, [me, ...units], {
-    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ afterArrival }), sightRange: 3.5, operation, objective, objectiveReached,
+    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits(traits), sightRange: 3.5, operation, objective, objectiveReached,
     goals: { player: { x: 5, y: 0 }, enemy: ENEMY_GOAL }, currentAim, currentIntent,
   }));
+  /** 索敵時「誘い出し」の部隊が、地点 (1, 7) に着く前（目標の地点の上にいるが、まだ着いたとみなされていない） */
+  const lure = (opts: Parameters<typeof decide>[1] = {}) => decide({ onSight: 'lure' }, { objectiveReached: false, ...opts });
   /** 相手 at から、me の方へ d マスの地点（0.01 マスに丸める） */
   const toward = (at: { x: number; y: number }, me: { x: number; y: number }, d: number) => {
     const length = Math.hypot(me.x - at.x, me.y - at.y);
@@ -915,30 +917,45 @@ describe('個性「到達後」（#158）：攻勢の部隊が、目標の地点
 
   it('既定は突入で、着いたらそのまま敵の本陣へ入る', () => {
     expect(resolveTraits({}).afterArrival).toBe('rush');
-    expect(decide('rush')?.aim).toBe('raid');
+    expect(decide({ afterArrival: 'rush' })?.aim).toBe('raid');
   });
 
-  it('攻撃は、見えている一番近い敵へ向かい、いなければ敵の本陣へ入る', () => {
-    const order = decide('attack');
-    expect(order?.aim).toBe('assault');
-    expect(order?.intent).toEqual({ kind: 'attack', target: 'E:guard' });
-    expect(decide('attack', { units: [] })?.aim).toBe('raid');
+  it('有利なら攻めるは、見えている敵のうち相性で有利な一番近い敵へ向かう。いなければ敵の本陣へ入る', () => {
+    const archer = guard({ x: 3, y: 8.5 }, { id: 'E:archer', type: 'archer' });
+    // 同じ騎馬隊（互角）しか見えていなければ、本陣へ
+    expect(decide({ afterArrival: 'favorable' })?.aim).toBe('raid');
+    // 騎馬隊は弓隊に有利なので、遠くても弓隊へ向かう
+    expect(decide({ afterArrival: 'favorable' }, { units: [guard(), archer] }))
+      .toMatchObject({ aim: 'assault', intent: { kind: 'attack', target: 'E:archer' }, reaction: 'pass' });
+  });
+
+  it('互角以上なら攻めるは、相性で不利でない一番近い敵へ向かう。不利な敵しかいなければ敵の本陣へ入る', () => {
+    expect(decide({ afterArrival: 'even' })).toMatchObject({ aim: 'assault', intent: { kind: 'attack', target: 'E:guard' }, reaction: 'pass' });
+    const spear = guard({ x: 2, y: 8 }, { id: 'E:spear', type: 'spear' });
+    expect(decide({ afterArrival: 'even' }, { units: [spear] })?.aim).toBe('raid');
+    expect(decide({ afterArrival: 'even' }, { units: [] })?.aim).toBe('raid');
+  });
+
+  it.each(['favorable', 'even'] as const)('到達後 %s：着く前と、守勢の部隊には効かない。目標が本陣の部隊は、地点に着かないので効かない', (level) => {
+    expect(decide({ afterArrival: level }, { objectiveReached: false })?.aim).toBe('objective');
+    expect(decide({ afterArrival: level }, { operation: 'defense' })?.aim).not.toBe('assault');
+    expect(decide({ afterArrival: level }, { objective: 'base', objectiveReached: false })?.aim).toBe('raid');
   });
 
   it('誘い出しは、待つ敵から 2.9 マスの地点（迎撃 標準の距離の少し内側）へ近づく（3.29 マスのところから）', () => {
     const point = toward(guard().pos, self.pos, 2.9);
-    expect(decide('lure')).toEqual({ aim: 'lure', intent: { kind: 'move', point }, path: [point], reaction: 'pass' });
+    expect(lure()).toEqual({ aim: 'lure', intent: { kind: 'move', point }, path: [point], reaction: 'pass' });
   });
 
   it('止まる地点に着いたら、相手の方を向いて 1 回の判断のあいだ止まり、出てこなければ次の地点へ。一番近い地点でも出てこなければ戦う', () => {
     const at29 = toward(guard().pos, self.pos, 2.9);
     const me29 = { ...self, pos: at29 };
-    expect(decide('lure', { me: me29 })).toEqual({ aim: 'lure', intent: { kind: 'hold', point: at29, face: 'E:guard' }, path: [], reaction: 'pass' });
+    expect(lure({ me: me29 })).toEqual({ aim: 'lure', intent: { kind: 'hold', point: at29, face: 'E:guard' }, path: [], reaction: 'pass' });
     const at19 = toward(guard().pos, at29, 1.9);
-    expect(decide('lure', { me: me29, currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard' } })?.intent)
+    expect(lure({ me: me29, currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard' } })?.intent)
       .toEqual({ kind: 'move', point: at19 });
     const me19 = { ...self, pos: at19 };
-    expect(decide('lure', { me: me19, currentAim: 'lure', currentIntent: { kind: 'hold', point: at19, face: 'E:guard' } }))
+    expect(lure({ me: me19, currentAim: 'lure', currentIntent: { kind: 'hold', point: at19, face: 'E:guard' } }))
       .toEqual({ aim: 'lure', intent: { kind: 'attack', target: 'E:guard' }, path: [guard().pos], reaction: 'advance' });
   });
 
@@ -946,7 +963,7 @@ describe('個性「到達後」（#158）：攻勢の部隊が、目標の地点
     // 戦場の端から離れたところで確かめる（下がる先は戦場の中に収める）
     const me = { ...self, pos: { x: 3, y: 6 } };
     const coming = guard({ x: 5, y: 7.5 }, { moving: true, heading: Math.atan2(6 - 7.5, 3 - 5) });
-    const order = decide('lure', { me, units: [coming] });
+    const order = lure({ me, units: [coming] });
     expect(order?.aim).toBe('lure');
     expect(order?.intent.kind).toBe('backstep');
     const point = order?.intent.kind === 'backstep' ? order.intent.point : undefined;
@@ -959,38 +976,39 @@ describe('個性「到達後」（#158）：攻勢の部隊が、目標の地点
   it('前の判断から相手が動いていなければ（経路が残っていて動いているように見えても）、向かってきていないとみなし、後退をやめる（PR #165 のレビュー）', () => {
     const me = { ...self, pos: { x: 3, y: 6 } };
     const stuck = guard({ x: 5, y: 7.5 }, { moving: true, heading: Math.atan2(6 - 7.5, 3 - 5) });
-    const first = decide('lure', { me, units: [stuck] });
+    const first = lure({ me, units: [stuck] });
     expect(first?.intent.kind).toBe('backstep');
     // 相手が同じ位置のまま、次の判断：下がる先が変わらないので、止まっているとみなす
-    const next = decide('lure', { me, units: [stuck], currentAim: 'lure', currentIntent: first!.intent });
+    const next = lure({ me, units: [stuck], currentAim: 'lure', currentIntent: first!.intent });
     expect(next?.aim).toBe('lure');
     expect(next?.intent.kind).not.toBe('backstep');
     // 止まる地点で待っていて、相手との距離が縮んでいなければ、止まっているとみなして次の地点へ進む
     const at29 = toward(stuck.pos, me.pos, 2.9);
     const me29 = { ...self, pos: at29 };
-    const waited = decide('lure', { me: me29, units: [stuck], currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard' } });
+    const waited = lure({ me: me29, units: [stuck], currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard' } });
     expect(waited?.intent).toEqual({ kind: 'move', point: toward(stuck.pos, at29, 1.9) });
   });
 
   it('こちらの本陣へ向かう通りすがりの敵（向きがこちらから 30° より外れている）は、誘い出す相手にしない（PR #165 のレビュー）', () => {
     // 地点 (1, 7) の右下を、こちらの本陣へ向かって進む敵
     const passer = guard({ x: 3.5, y: 7.5 }, { moving: true, heading: Math.atan2(0 - 7.5, 3.5 - 3.5) });
-    expect(decide('lure', { units: [passer] })?.aim).toBe('raid');
+    expect(lure({ units: [passer] })?.aim).toBe('objective');
     // 4 マス（迎撃の一番広い距離）より遠い敵も、こちらを向いていても相手にしない
     const far = guard({ x: 5.5, y: 7.5 }, { moving: true, heading: Math.atan2(7 - 7.5, 1 - 5.5) });
-    expect(decide('lure', { units: [far] })?.aim).toBe('raid');
+    expect(lure({ units: [far] })?.aim).toBe('objective');
   });
 
-  it('誘い出す相手は、止まっている敵か、こちらへ近づく敵だけ。離れていく敵しかいなければ、敵の本陣へ入る', () => {
+  it('誘い出す相手は、止まっている敵か、こちらへ近づく敵だけ。離れていく敵しかいなければ、目標へ進む', () => {
     const leaving = guard({ x: 3, y: 8 }, { moving: true, heading: Math.PI / 2 });
-    expect(decide('lure', { units: [leaving] })?.aim).toBe('raid');
-    expect(decide('lure', { units: [] })?.aim).toBe('raid');
+    expect(lure({ units: [leaving] })?.aim).toBe('objective');
+    expect(lure({ units: [] })?.aim).toBe('objective');
   });
 
-  it.each(['attack', 'lure'] as const)('%s: 着く前と、守勢の部隊には効かない。目標が本陣の部隊は、地点に着かないので効かない', (level) => {
-    expect(decide(level, { objectiveReached: false })?.aim).toBe('objective');
-    expect(decide(level, { operation: 'defense' })?.aim).not.toMatch(/^(assault|lure)$/);
-    expect(decide(level, { objective: 'base', objectiveReached: false })?.aim).toBe('raid');
+  it('索敵時の誘い出しは、地点に着く前に効く。目標が本陣の部隊にも効き、着いたあとは効かない（到達後で決まる）', () => {
+    expect(lure()?.aim).toBe('lure');
+    expect(lure({ objective: 'base' })?.aim).toBe('lure');
+    expect(lure({ objectiveReached: true })?.aim).toBe('raid');
+    expect(lure({ operation: 'defense' })?.aim).not.toBe('lure');
   });
 
   it('到達後は、攻勢で目標が本陣以外の部隊にだけ効く（画面の注記）', () => {
