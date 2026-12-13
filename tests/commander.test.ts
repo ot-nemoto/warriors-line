@@ -286,7 +286,7 @@ describe('武将', () => {
 
   it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
     // 継承したプロパティは、検証（traitErrors）と同じく読まない
-    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective' });
+    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'none', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
     const traits = resolveTraits({ sight: 'r1' });
     expect(Object.isFrozen(traits)).toBe(true);
     expect(() => { (traits as { sight: string }).sight = 'r5'; }).toThrow(TypeError);
@@ -309,9 +309,9 @@ describe('武将', () => {
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { protect: 'early' } }]),
     };
     runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
-    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'none', protect: 'normal', onSight: 'objective' });
-    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective' });
-    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'none', protect: 'early', onSight: 'objective' });
+    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'none', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
+    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'none', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
+    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'none', protect: 'early', orders: 'faithful', onSight: 'proceed' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
@@ -816,19 +816,38 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
   const spear = enemy('E:spear', 'spear', 5, 4);
   const archer = enemy('E:archer', 'archer', 3, 4.5);
   const cavalry = enemy('E:cavalry', 'cavalry', 7, 4.5);
+  // 索敵時が効くのは指示が「軽視」の部隊なので（#172）、既定は「軽視」で見る
   const decide = (
     onSight: TraitLevel<'onSight'>,
     { units = [spear, archer, cavalry], operation = 'offense' as Operation, objective = 'base' as Objective, objectiveReached = false,
-      currentAim = undefined as AimId | undefined, currentIntent = undefined as OrderIntent | undefined } = {},
+      currentAim = undefined as AimId | undefined, currentIntent = undefined as OrderIntent | undefined,
+      orders = 'disregard' as TraitLevel<'orders'> } = {},
   ) => general.decide(battlefieldViewFor(self, [self, ...units], {
-    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ onSight }), sightRange: 3.5, operation, objective, objectiveReached,
+    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ orders, onSight }), sightRange: 3.5, operation, objective, objectiveReached,
     goals: { player: { x: 5, y: 0 }, enemy: ENEMY_GOAL }, currentAim, currentIntent,
   }));
   const target = (order: ReturnType<typeof decide>) => (order?.intent.kind === 'attack' ? order.intent.target : undefined);
 
-  it('既定は目標優先で、見えた敵には向かわない', () => {
-    expect(resolveTraits({}).onSight).toBe('objective');
-    expect(decide('objective')?.aim).toBe('raid');
+  it('既定は忠実・構わず進むで、地点に着く前も着いたあとも、見えた敵には向かわない（#172）', () => {
+    expect(resolveTraits({}).orders).toBe('faithful');
+    expect(resolveTraits({}).onSight).toBe('proceed');
+    for (const orders of ['faithful', 'disregard'] as const) {
+      expect(decide('proceed', { orders })?.aim).toBe('raid');
+      expect(decide('proceed', { orders, objective: 'left' })?.aim).toBe('objective');
+      expect(decide('proceed', { orders, objective: 'left', objectiveReached: true })?.aim).toBe('raid');
+    }
+  });
+
+  it.each(['attack', 'favorable', 'even', 'stop', 'lure'] as const)('%s: 軽視は、目標の地点へ向かう途中でも、着いたあとも、索敵時に従う。忠実は、地点に着くまでは地点へ向かい、着いたあとは索敵時に従う（#172）', (level) => {
+    expect(decide(level, { objective: 'left' })?.aim).not.toMatch(/^(objective|raid)$/);
+    expect(decide(level, { objective: 'left', objectiveReached: true })?.aim).not.toMatch(/^(objective|raid)$/);
+    expect(decide(level, { orders: 'faithful', objective: 'left' })?.aim).toBe('objective');
+    expect(decide(level, { orders: 'faithful', objective: 'left', objectiveReached: true })?.aim)
+      .toBe(decide(level, { objective: 'left', objectiveReached: true })?.aim);
+  });
+
+  it.each(['attack', 'favorable', 'even', 'stop', 'lure'] as const)('%s: 目標が本陣の部隊は経由する地点がないので、忠実なら本陣に着くまで索敵時は効かない（#172）', (level) => {
+    expect(decide(level, { orders: 'faithful' })?.aim).toBe('raid');
   });
 
   it('攻めるは一番近い敵、有利なら攻めるは相性の良い敵、互角以上なら攻めるは相性が互角以上の一番近い敵へ向かう', () => {
@@ -863,9 +882,15 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
     expect(decide(level, { operation: 'defense' })?.aim).not.toMatch(/^(attack|favorable|even|halt)$/);
   });
 
-  it('索敵時は、攻勢の部隊にだけ効く（画面の注記）', () => {
-    expect(traitInEffect(resolveTraits({}), 'offense', 'onSight')).toBe(true);
-    expect(traitInEffect(resolveTraits({}), 'defense', 'onSight')).toBe(false);
+  it('指示は攻勢で索敵時が「構わず進む」以外の部隊に、索敵時は攻勢で指示が「軽視」か目標が本陣以外の部隊に効く（画面の注記。#172）', () => {
+    expect(traitInEffect(resolveTraits({}), 'offense', 'orders')).toBe(false);
+    expect(traitInEffect(resolveTraits({ onSight: 'attack' }), 'offense', 'orders')).toBe(true);
+    expect(traitInEffect(resolveTraits({ onSight: 'attack' }), 'defense', 'orders')).toBe(false);
+    expect(traitInEffect(resolveTraits({}), 'offense', 'onSight')).toBe(false);
+    expect(traitInEffect(resolveTraits({}), 'offense', 'onSight', 'left')).toBe(true);
+    expect(traitInEffect(resolveTraits({ orders: 'disregard' }), 'offense', 'onSight')).toBe(true);
+    expect(traitInEffect(resolveTraits({ orders: 'disregard' }), 'defense', 'onSight')).toBe(false);
+    expect(traitInEffect(resolveTraits({}), 'defense', 'onSight', 'left')).toBe(false);
   });
 });
 
@@ -874,7 +899,7 @@ describe('個性「索敵時」の先読み（PR #159 のレビュー）', () =>
     id: 'P:me', side: 'player', type: 'cavalry', pos: { x: 5, y: 2 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
   };
   const decide = (enemy: UnitView, onSight: TraitLevel<'onSight'>) => general.decide(battlefieldViewFor(self, [self, enemy], {
-    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ onSight }), sightRange: 3.5, operation: 'offense', objective: 'base', objectiveReached: false,
+    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ orders: 'disregard', onSight }), sightRange: 3.5, operation: 'offense', objective: 'base', objectiveReached: false,
     goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
   }));
   it.each([
@@ -904,7 +929,8 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     { me = self, units = [guard()], operation = 'offense' as Operation, objective = 'frontLeft' as Objective, objectiveReached = true,
       currentAim = undefined as AimId | undefined, currentIntent = undefined as OrderIntent | undefined } = {},
   ) => general.decide(battlefieldViewFor(me, [me, ...units], {
-    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits(traits), sightRange: 3.5, operation, objective, objectiveReached,
+    // 索敵時が効くよう、指示は指定がなければ「軽視」で見る（#172）
+    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ orders: 'disregard', ...traits }), sightRange: 3.5, operation, objective, objectiveReached,
     goals: { player: { x: 5, y: 0 }, enemy: ENEMY_GOAL }, currentAim, currentIntent,
   }));
   /** 誘い出しの指示に添える覚え書き（見ている敵と、そのときの位置） */
@@ -918,8 +944,9 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     return { x: round(at.x + (me.x - at.x) / length * d), y: round(at.y + (me.y - at.y) / length * d) };
   };
 
-  it('目標の地点に着いたあとも、索敵時が効く（目標優先なら敵の本陣へ、互角以上なら攻めるなら見えている敵へ。#170）', () => {
-    expect(decide({})?.aim).toBe('raid');
+  it('目標の地点に着いたあとは、指示によらず索敵時に従う（構わず進むなら敵の本陣へ、互角以上なら攻めるなら見えている敵へ。#170・#172）', () => {
+    expect(decide({ orders: 'faithful' })?.aim).toBe('raid');
+    expect(decide({ orders: 'faithful', onSight: 'even' })).toMatchObject({ aim: 'even', intent: { kind: 'attack', target: 'E:guard' } });
     expect(decide({ onSight: 'even' })).toMatchObject({ aim: 'even', intent: { kind: 'attack', target: 'E:guard' } });
     expect(decide({ onSight: 'favorable' })?.aim).toBe('raid');
     expect(decide({ onSight: 'lure' })?.aim).toBe('lure');

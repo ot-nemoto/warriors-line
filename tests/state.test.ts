@@ -4,7 +4,7 @@ import { GENERAL_ID } from '../src/data/commanders';
 import { makeConfig, resolveTraits, runBattle, validateArmy } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import {
-  armiesFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy,
+  armiesFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy, withTrait,
 } from '../src/ui/state';
 
 describe('敵の部隊', () => {
@@ -122,11 +122,36 @@ describe('保存した作戦の読み込み', () => {
   });
 
   it('前の版の個性「到達後」は捨て、段階が「誘い出し」なら索敵時の誘い出しに読み替える（#170）', () => {
-    expect(normalizeTraits({ afterArrival: 'lure', sight: 'r3' })).toEqual({ sight: 'r3', onSight: 'lure' });
+    // 索敵時の誘い出しは、指示が「軽視」の部隊にだけ効くので（#172）、指示を「軽視」にする
+    expect(normalizeTraits({ afterArrival: 'lure', sight: 'r3' })).toEqual({ sight: 'r3', orders: 'disregard', onSight: 'lure' });
     // 索敵時を指定していれば、そのまま
-    expect(normalizeTraits({ afterArrival: 'lure', onSight: 'attack' })).toEqual({ onSight: 'attack' });
+    expect(normalizeTraits({ afterArrival: 'lure', onSight: 'attack' })).toEqual({ orders: 'disregard', onSight: 'attack' });
     expect(normalizeTraits({ afterArrival: 'attack' })).toBeUndefined();
     expect(normalizeTraits({ afterArrival: 'rush', sight: 'r3' })).toEqual({ sight: 'r3' });
+  });
+
+  it('前の版の索敵時「目標優先」は捨てて既定（忠実・構わず進む）にし、索敵時のほかの段階は、指示を「軽視」にして今までどおり動かす（#172）', () => {
+    expect(normalizeTraits({ onSight: 'objective', sight: 'r3' })).toEqual({ sight: 'r3' });
+    expect(normalizeTraits({ onSight: 'objective' })).toBeUndefined();
+    for (const level of ['attack', 'favorable', 'even', 'stop', 'lure'] as const) {
+      expect(normalizeTraits({ onSight: level }), level).toEqual({ orders: 'disregard', onSight: level });
+    }
+    // 指示を指定していれば、そのまま（今の版で保存したもの）
+    expect(normalizeTraits({ orders: 'faithful', onSight: 'even' })).toEqual({ orders: 'faithful', onSight: 'even' });
+    expect(normalizeTraits({ orders: 'disregard', onSight: 'objective' })).toEqual({ orders: 'disregard' });
+    // 索敵時を指定していない部隊（前の版の既定の目標優先）は、今の既定の指示は忠実のまま
+    expect(normalizeTraits({ sight: 'r3' })).toEqual({ sight: 'r3' });
+    // 今はない段階の索敵時は、既定の段階にそろえるだけ（指示は足さない）
+    expect(normalizeTraits({ onSight: 'rush', sight: 'r3' })).toEqual({ sight: 'r3' });
+  });
+
+  it('今の版の設定画面で索敵時を選ぶと、指示の既定の段階も保存し、読み込み直しても指示は忠実のまま（PR #173 のレビュー）', () => {
+    expect(withTrait(undefined, 'onSight', 'attack')).toEqual({ orders: 'faithful', onSight: 'attack' });
+    expect(normalizeTraits(withTrait({ sight: 'r3' }, 'onSight', 'even'))).toEqual({ sight: 'r3', orders: 'faithful', onSight: 'even' });
+    // 指示を選んであれば、そのまま
+    expect(withTrait({ orders: 'disregard' }, 'onSight', 'lure')).toEqual({ orders: 'disregard', onSight: 'lure' });
+    // ほかの個性は、押した個性だけを持たせる
+    expect(withTrait({ sight: 'r3' }, 'support', 'rescue')).toEqual({ sight: 'r3', support: 'rescue' });
   });
 
   it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {
