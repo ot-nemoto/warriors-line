@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type Reaction, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
+import { angleMultiplier, BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type Reaction, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -683,8 +683,9 @@ describe('進軍のタイミング', () => {
 
 describe('補助的な確認', () => {
   it('包囲：1 部隊が 2 部隊と接敵すると 2 倍の速さで減る', () => {
-    // 接触した状態から開始できるよう配置範囲の深さを広げた設定で確認
-    const cfg = makeConfig({ deployDepth: 5 });
+    // 接触した状態から開始できるよう配置範囲の深さを広げた設定で確認。包囲の効き目だけを見るため、角度別ダメージは 1 倍にする（#167）
+    const noAngle = { angleDamage: { side: 1, rear: 1 } };
+    const cfg = makeConfig({ deployDepth: 5, ...noAngle });
     const setup: BattleSetup = {
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 5 } }]),
       enemy: soloArmy([
@@ -700,7 +701,7 @@ describe('補助的な確認', () => {
     // 全員へ方式：a は b, c それぞれに 100/秒 → 5 秒で 500 ずつ
     expect(all.remaining.enemy).toBeCloseTo(1000, 0);
 
-    const single = runBattle(setup, makeConfig({ deployDepth: 5, damageMode: 'single' }));
+    const single = runBattle(setup, makeConfig({ deployDepth: 5, damageMode: 'single', ...noAngle }));
     expect(single.time).toBeCloseTo(endTime, 6);
     // 向きも単一攻撃の対象 b と一致する。
     expect(single.frames[turnSteps].units.find((u) => u.id === 'P:a')!.heading).toBeCloseTo(2 * Math.PI / 3, 6);
@@ -760,6 +761,70 @@ describe('補助的な確認', () => {
     expect(result.frames[alignedIndex + 1].units.map((u) => u.strength)).toEqual([995, 995]);
   });
 
+  describe('角度別ダメージ（#167）', () => {
+    const cfg = makeConfig({ deployDepth: 5, timeLimit: 0.05 });
+    const defender = (heading: number, side: 'player' | 'enemy' = 'enemy') => ({ pos: { x: 5, y: 5 }, heading, side });
+
+    it('既定の倍率は、側面 115%・背面 130%', () => {
+      expect(makeConfig().angleDamage).toEqual({ side: 1.15, rear: 1.3 });
+    });
+
+    it('受ける部隊の向きから 45° 以下は正面、135° 以上は背面、そのあいだは側面', () => {
+      const at = (deg: number) => {
+        const rad = (-90 + deg) * Math.PI / 180;
+        return { x: 5 + Math.cos(rad), y: 5 + Math.sin(rad) };
+      };
+      // 下（-90°）を向いた部隊。攻撃する部隊が、向きから deg 度の位置にいる
+      const m = (deg: number) => angleMultiplier(defender(-Math.PI / 2), at(deg), cfg);
+      expect(m(0)).toBe(1);
+      expect(m(45)).toBe(1);
+      expect(m(-45)).toBe(1);
+      expect(m(46)).toBe(1.15);
+      expect(m(90)).toBe(1.15);
+      expect(m(-134)).toBe(1.15);
+      expect(m(135)).toBe(1.3);
+      expect(m(180)).toBe(1.3);
+      expect(m(-135)).toBe(1.3);
+    });
+
+    it('両軍で同じ位置関係なら同じ倍率（盤面を上下反転しても変わらない）', () => {
+      const p = angleMultiplier(defender(Math.PI / 2, 'player'), { x: 5.3, y: 4 }, cfg);
+      const e = angleMultiplier(defender(-Math.PI / 2, 'enemy'), { x: 5.3, y: 6 }, cfg);
+      expect(p).toBe(e);
+      expect(p).toBe(1.3);
+    });
+
+    it('倍率は、そのステップで回る前の向きで決まり、両軍を入れ替えて上下反転しても同じ減りになる（境目の近くでも。PR #169 のレビュー）', () => {
+      for (const sign of [1, -1]) for (const deg of [44, 46, 47, 48, 90, 133, 134, 136, 137, 138]) {
+        const th = deg * Math.PI / 180;
+        // b は (5, 5) で、a のいる真下から左右（sign）に deg 度回った向きを向く（経路の向き）。a は (5, 4)
+        const a: UnitSetup = { id: 'a', type: 'spear', pos: { x: 5, y: 4 }, path: [], reaction: 'hold' };
+        const b: UnitSetup = { id: 'b', type: 'spear', pos: { x: 5, y: 5 }, path: [{ x: 5 + sign * 4 * Math.sin(th), y: 5 - 4 * Math.cos(th) }], reaction: 'hold' };
+        const r1 = runBattle({ player: { units: [a] }, enemy: { units: [b] } }, cfg);
+        const r2 = runBattle({ player: mirrorArmy({ units: [b] }), enemy: mirrorArmy({ units: [a] }) }, cfg);
+        const s1 = r1.frames[1].units.find((u) => u.id === 'E:b')!.strength;
+        const s2 = r2.frames[1].units.find((u) => u.id === 'P:b')!.strength;
+        expect(s2).toBe(s1);
+        const rate = deg <= 45 ? 1 : deg >= 135 ? 1.3 : 1.15;
+        expect(s1).toBeCloseTo(1000 - 100 * rate * cfg.dt, 6);
+      }
+    });
+
+    it.each([
+      ['正面', [] as { x: number; y: number }[], 1],
+      ['側面', [{ x: 9, y: 5 }], 1.15],
+      ['背面', [{ x: 5, y: 9 }], 1.3],
+    ])('%sから当たると、兵種の倍率が 1 のとき、毎秒 100 × %s で減る', (_label, path, rate) => {
+      // a は上を向いて (5, 4) にいる。b は (5, 5) で、経路の向き（なければ下）を向いている
+      const r = runBattle({
+        player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 4 }, reaction: 'hold' }]),
+        enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5, y: 5 }, path, reaction: 'hold' }]),
+      }, cfg);
+      const b = r.frames[1].units.find((u) => u.id === 'E:b')!;
+      expect(b.strength).toBeCloseTo(1000 - 100 * Number(rate) * cfg.dt, 6);
+    });
+  });
+
   it('90度の旋回は1マスの移動と同じ時間を使い、旋回中の部隊は攻撃できない', () => {
     const setup: BattleSetup = {
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 3 }, path: [{ x: 6, y: 3 }] }]),
@@ -768,7 +833,9 @@ describe('補助的な確認', () => {
     const cfg = makeConfig({ deployDepth: 7, timeLimit: 1.3 });
     const result = runBattle(setup, cfg);
     const turnSteps = Math.round(1 / (cfg.speed * cfg.dt));
-    expect(result.frames[1].units.map((u) => u.strength)).toEqual([1000, 995]);
+    // b は下（敵陣側から見て正面）を向いていて、a は b の真横から当たるので、側面の 115%（毎秒 115）で減る（#167）
+    expect(result.frames[1].units[0].strength).toBe(1000);
+    expect(result.frames[1].units[1].strength).toBeCloseTo(1000 - 100 * 1.15 * cfg.dt, 6);
     expect(Math.cos(result.frames[turnSteps - 1].units[1].heading)).toBeGreaterThan(-1);
     expect(result.frames[turnSteps].time).toBeCloseTo(1 / cfg.speed, 6);
     expect(Math.cos(result.frames[turnSteps].units[1].heading)).toBeCloseTo(-1, 6);

@@ -52,6 +52,11 @@ export interface GameConfig {
   baseDamagePerSec: number;
   /** 三すくみ倍率（有利側 ×m、不利側 ×1/m） */
   advantageMultiplier: number;
+  /**
+   * 角度別ダメージの倍率（#167）。攻撃を受ける部隊の向きを 0°、真後ろを 180° として、攻撃する部隊がいる向きの角度で決まる。
+   * 45° 以下は正面（1 倍）、135° 以上は背面（rear）、そのあいだは側面（side）。兵種の倍率に掛ける
+   */
+  angleDamage: Readonly<{ side: number; rear: number }>;
   /** 制限時間（秒） */
   timeLimit: number;
   /** 本陣ゴールの半径 */
@@ -87,6 +92,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   allyCollisionDistance: 0.6,
   baseDamagePerSec: 100,
   advantageMultiplier: 1.5,
+  angleDamage: Object.freeze({ side: 1.15, rear: 1.3 }),
   timeLimit: 120,
   goalRadius: 1,
   deployDepth: 3,

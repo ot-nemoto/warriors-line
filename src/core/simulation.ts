@@ -28,6 +28,23 @@ export function matchupMultiplier(attacker: UnitType, defender: UnitType, cfg: G
   return result > 0 ? cfg.advantageMultiplier : result < 0 ? 1 / cfg.advantageMultiplier : 1;
 }
 
+/** 角度別ダメージで、正面とみなす角度の上限と、背面とみなす角度の下限（ラジアン。#167） */
+export const FRONT_ARC_MAX = Math.PI / 4;
+export const REAR_ARC_MIN = (3 * Math.PI) / 4;
+
+/**
+ * 攻撃を受ける部隊（defender）から見て、攻撃する部隊が attackerPos にいるときの、角度別ダメージの倍率。
+ * 角度は defender の向きと、defender から攻撃する部隊への向きの差（0〜π）。向きは陣営ごとの盤面で求める（headingOf。0003）
+ */
+export function angleMultiplier(defender: { pos: Vec; heading: number; side: Side }, attackerPos: Vec, cfg: GameConfig): number {
+  const toward = headingOf(sub(attackerPos, defender.pos), defender.side);
+  const diff = toward - defender.heading;
+  const angle = Math.abs(Math.atan2(Math.sin(diff), Math.cos(diff)));
+  if (angle <= FRONT_ARC_MAX + EPS) return 1;
+  if (angle >= REAR_ARC_MIN - EPS) return cfg.angleDamage.rear;
+  return cfg.angleDamage.side;
+}
+
 export type BattleEvent =
   | { time: number; kind: 'contact'; a: string; b: string }
   | { time: number; kind: 'destroyed'; unit: string }
@@ -286,15 +303,18 @@ export class Simulation {
     }
     for (const key of [...this.contactStart.keys()]) if (!liveKeys.has(key)) this.contactStart.delete(key);
 
-    // 2. 旋回と戦闘（正面を向いている部隊だけが攻撃し、ダメージは同時に反映する）
+    // 2. 旋回と戦闘（正面を向いている部隊だけが攻撃し、ダメージは同時に反映する。受ける側の向きで角度別の倍率がかかる。#167）
     const damage = new Map<UnitState, number>();
+    // 角度別ダメージは、このステップで回る前の向きで決める（処理順で、回ったあとの向きを読む部隊が出ないように。PR #169 のレビュー）
+    const headingBeforeTurn = new Map<UnitState, number>();
+    for (const [u] of engaged) headingBeforeTurn.set(u, u.heading);
     for (const [u, es] of engaged) {
       if (es.length === 0) continue;
       const target = this.pickCombatTarget(u, es);
       if (this.turnTowardEnemy(u, target)) continue;
       const targets = cfg.damageMode === 'all' ? es : [target];
       for (const e of targets) {
-        const d = cfg.baseDamagePerSec * matchupMultiplier(u.type, e.type, cfg) * dt;
+        const d = cfg.baseDamagePerSec * matchupMultiplier(u.type, e.type, cfg) * angleMultiplier({ pos: e.pos, side: e.side, heading: headingBeforeTurn.get(e)! }, u.pos, cfg) * dt;
         damage.set(e, (damage.get(e) ?? 0) + d);
       }
     }
