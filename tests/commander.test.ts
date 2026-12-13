@@ -286,7 +286,7 @@ describe('武将', () => {
 
   it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
     // 継承したプロパティは、検証（traitErrors）と同じく読まない
-    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective', afterArrival: 'rush' });
+    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective' });
     const traits = resolveTraits({ sight: 'r1' });
     expect(Object.isFrozen(traits)).toBe(true);
     expect(() => { (traits as { sight: string }).sight = 'r5'; }).toThrow(TypeError);
@@ -309,9 +309,9 @@ describe('武将', () => {
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { protect: 'early' } }]),
     };
     runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
-    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'none', protect: 'normal', onSight: 'objective', afterArrival: 'rush' });
-    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective', afterArrival: 'rush' });
-    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'none', protect: 'early', onSight: 'objective', afterArrival: 'rush' });
+    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'none', protect: 'normal', onSight: 'objective' });
+    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective' });
+    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'none', protect: 'early', onSight: 'objective' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
@@ -670,7 +670,7 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
   });
 
   it('迎え撃ちは、援護より先に選ぶ（同じ点数で、優先順が先頭）', () => {
-    expect(AIM_PRIORITY).toEqual(['defend', 'support', 'post', 'attack', 'favorable', 'even', 'halt', 'assault', 'lure', 'objective', 'raid']);
+    expect(AIM_PRIORITY).toEqual(['defend', 'support', 'post', 'attack', 'favorable', 'even', 'halt', 'lure', 'objective', 'raid']);
     // 騎馬の守勢の部隊。左で味方の槍が弓と戦い、救援が要る（弓は自分から 2.2 マスで、迎撃「慎重」の 2 マスの外）
     const rider = { ...self, type: 'cavalry' as const };
     const ally: UnitView = { ...self, id: 'P:a', pos: { x: 3, y: 2 }, engaged: true };
@@ -857,8 +857,9 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
     expect(decide(level, { units: [], objective: 'left' })?.aim).toBe('objective');
   });
 
-  it.each(['attack', 'favorable', 'even', 'stop'] as const)('%s: 目標の地点に着いたあとと、守勢の部隊には効かない', (level) => {
-    expect(decide(level, { objective: 'left', objectiveReached: true })?.aim).toBe('raid');
+  it.each([['attack', 'attack'], ['favorable', 'favorable'], ['even', 'even'], ['stop', 'halt']] as const)('%s: 目標の地点に着いたあとも効き、守勢の部隊には効かない（#170）', (level, aim) => {
+    expect(decide(level, { objective: 'left', objectiveReached: true })?.aim).toBe(decide(level)?.aim);
+    expect(decide(level)?.aim).toBe(aim);
     expect(decide(level, { operation: 'defense' })?.aim).not.toMatch(/^(attack|favorable|even|halt)$/);
   });
 
@@ -889,7 +890,7 @@ describe('個性「索敵時」の先読み（PR #159 のレビュー）', () =>
   });
 });
 
-describe('個性「到達後」（#158・#170）と索敵時の誘い出し（#170）', () => {
+describe('索敵時の誘い出し（#158 で到達後の段階として作り、#170 で索敵時に移した）と、目標の地点に着いたあとの索敵時（#170）', () => {
   const ENEMY_GOAL = { x: 5, y: 10 };
   // 目標「本陣手前左」(1, 7) に着いたところ
   const self: UnitView = {
@@ -915,31 +916,11 @@ describe('個性「到達後」（#158・#170）と索敵時の誘い出し（#1
     return { x: round(at.x + (me.x - at.x) / length * d), y: round(at.y + (me.y - at.y) / length * d) };
   };
 
-  it('既定は突入で、着いたらそのまま敵の本陣へ入る', () => {
-    expect(resolveTraits({}).afterArrival).toBe('rush');
-    expect(decide({ afterArrival: 'rush' })?.aim).toBe('raid');
-  });
-
-  it('有利なら攻めるは、見えている敵のうち相性で有利な一番近い敵へ向かう。いなければ敵の本陣へ入る', () => {
-    const archer = guard({ x: 3, y: 8.5 }, { id: 'E:archer', type: 'archer' });
-    // 同じ騎馬隊（互角）しか見えていなければ、本陣へ
-    expect(decide({ afterArrival: 'favorable' })?.aim).toBe('raid');
-    // 騎馬隊は弓隊に有利なので、遠くても弓隊へ向かう
-    expect(decide({ afterArrival: 'favorable' }, { units: [guard(), archer] }))
-      .toMatchObject({ aim: 'assault', intent: { kind: 'attack', target: 'E:archer' }, reaction: 'pass' });
-  });
-
-  it('互角以上なら攻めるは、相性で不利でない一番近い敵へ向かう。不利な敵しかいなければ敵の本陣へ入る', () => {
-    expect(decide({ afterArrival: 'even' })).toMatchObject({ aim: 'assault', intent: { kind: 'attack', target: 'E:guard' }, reaction: 'pass' });
-    const spear = guard({ x: 2, y: 8 }, { id: 'E:spear', type: 'spear' });
-    expect(decide({ afterArrival: 'even' }, { units: [spear] })?.aim).toBe('raid');
-    expect(decide({ afterArrival: 'even' }, { units: [] })?.aim).toBe('raid');
-  });
-
-  it.each(['favorable', 'even'] as const)('到達後 %s：着く前と、守勢の部隊には効かない。目標が本陣の部隊は、地点に着かないので効かない', (level) => {
-    expect(decide({ afterArrival: level }, { objectiveReached: false })?.aim).toBe('objective');
-    expect(decide({ afterArrival: level }, { operation: 'defense' })?.aim).not.toBe('assault');
-    expect(decide({ afterArrival: level }, { objective: 'base', objectiveReached: false })?.aim).toBe('raid');
+  it('目標の地点に着いたあとも、索敵時が効く（目標優先なら敵の本陣へ、互角以上なら攻めるなら見えている敵へ。#170）', () => {
+    expect(decide({})?.aim).toBe('raid');
+    expect(decide({ onSight: 'even' })).toMatchObject({ aim: 'even', intent: { kind: 'attack', target: 'E:guard' } });
+    expect(decide({ onSight: 'favorable' })?.aim).toBe('raid');
+    expect(decide({ onSight: 'lure' })?.aim).toBe('lure');
   });
 
   it('誘い出しは、待つ敵から 2.9 マスの地点（迎撃 標準の距離の少し内側）へ近づく（3.29 マスのところから）', () => {
@@ -1004,17 +985,10 @@ describe('個性「到達後」（#158・#170）と索敵時の誘い出し（#1
     expect(lure({ units: [] })?.aim).toBe('objective');
   });
 
-  it('索敵時の誘い出しは、地点に着く前に効く。目標が本陣の部隊にも効き、着いたあとは効かない（到達後で決まる）', () => {
+  it('索敵時の誘い出しは、地点に着く前も、着いたあとも、目標が本陣の部隊にも効く。守勢の部隊には効かない', () => {
     expect(lure()?.aim).toBe('lure');
+    expect(lure({ objectiveReached: true })?.aim).toBe('lure');
     expect(lure({ objective: 'base' })?.aim).toBe('lure');
-    expect(lure({ objectiveReached: true })?.aim).toBe('raid');
     expect(lure({ operation: 'defense' })?.aim).not.toBe('lure');
-  });
-
-  it('到達後は、攻勢で目標が本陣以外の部隊にだけ効く（画面の注記）', () => {
-    expect(traitInEffect(resolveTraits({}), 'offense', 'afterArrival', 'frontLeft')).toBe(true);
-    expect(traitInEffect(resolveTraits({}), 'offense', 'afterArrival', 'base')).toBe(false);
-    expect(traitInEffect(resolveTraits({}), 'offense', 'afterArrival')).toBe(false);
-    expect(traitInEffect(resolveTraits({}), 'defense', 'afterArrival', 'frontLeft')).toBe(false);
   });
 });

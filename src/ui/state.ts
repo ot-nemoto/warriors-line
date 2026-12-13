@@ -156,8 +156,8 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   // 前の版の援護の段階（1〜3：届く範囲）は、救援にする（#138）
   const support = (saved as Record<string, unknown>).support;
   if (Object.hasOwn(saved, 'support') && (support === 's1' || support === 's2' || support === 's3')) saved = { ...saved, support: 'rescue' };
-  // 前の版の到達後の段階「誘い出し」は、索敵時の誘い出しにした（#170）。索敵時を指定していなければ、索敵時の誘い出しにする。
-  // 到達後の段階「誘い出し」「攻撃」は今はないので、下で既定の段階（突入）にそろう
+  // 前の版の個性「到達後」は #170 でなくしたので、下で今はない個性として捨てる。段階「誘い出し」は索敵時の誘い出しにした（#170）ので、
+  // 索敵時を指定していなければ、索敵時の誘い出しにする
   if ((saved as Record<string, unknown>).afterArrival === 'lure' && !Object.hasOwn(saved, 'onSight')) saved = { ...saved, onSight: 'lure' };
   const entries = TRAIT_IDS
     .filter((id) => Object.hasOwn(saved, id))

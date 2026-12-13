@@ -2,7 +2,7 @@ import { nearestUnit, type BattlefieldView, type CombatRules, type Commander, ty
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
-import { objectivePoint, type Objective, type Operation } from '../core/operations';
+import { objectivePoint, type Operation } from '../core/operations';
 import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from './aims';
@@ -336,14 +336,14 @@ const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: Aim
 });
 
 /**
- * 個性「索敵時」（#157）：攻勢の部隊が、目標の地点に着くまで（目標が本陣なら、敵の本陣に着くまで）に、索敵範囲で敵が見えたときの狙い。
+ * 個性「索敵時」（#157）：攻勢の部隊が、索敵範囲で敵が見えたときの狙い（目標の地点に着く前も、着いたあとも。#170）。
  * 目標優先（既定）と、段階に合う敵が見えていないときは undefined（目標へ向かう）。
  * - 攻める・有利なら攻める・互角以上なら攻める：段階に合う敵（相性が ON_SIGHT_ATTACK 以上）のうち一番近い敵（同じなら先に並んでいる敵）へ向かう。
  *   一度決めた敵は、見えなくなるか倒れるまで追い続ける（もっと近い敵が現れても乗り換えない。旋回の途中で乗り換えると、回り直して時間を失うため。#144）。
  *   動いている敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
  *   反応は、攻めるなら、間に合う見込みか、反応する距離の中で近づいてくる敵のとき「進む」、ほかは「通り抜ける」（#147）。
  *   有利なら攻める・互角以上なら攻めるは「通り抜ける」（「進む」だと、シミュレーションが反応する距離の中の敵を選ぶので、段階に合わない敵へも向かうため）
- * - 誘い出し：狙い「敵を誘い出す」（lureAim）。誘い出す相手が見えていなければ undefined（目標へ向かう）。#158 では到達後の段階だったが、
+ * - 誘い出し：狙い「敵を誘い出す」（lureAim）。誘い出す相手が見えていなければ undefined（目標へ向かう）。#158 では個性「到達後」の段階だったが、
  *   着く前に索敵時で戦い始めると効かないので、索敵時に移した（#170）
  * - 止まる：その場で待ち、一番近い敵の方へ向きを変えておく（反応「その場で戦う」）
  * 段階「引く」は、見えたら引くだけでは釣り出しにならないので外した（PR #159。釣り出しは別の Issue で決める）
@@ -368,7 +368,7 @@ function approachingTo(self: UnitView, enemy: UnitView): boolean {
 }
 
 /**
- * 見えている敵へ向かう狙い（索敵時の攻める 3 段階・到達後の攻撃で共通。#157・#158）。
+ * 見えている敵へ向かう狙い（索敵時の攻める 3 段階で共通。#157。#158 では到達後の攻撃でも使っていたが、到達後は #170 でなくした）。
  * 相性が minMatchup 以上の敵のうち一番近い敵へ向かい、一度決めた敵は、見えなくなるか倒れるまで追い続ける（狙い aim を続けているあいだ）。
  * 動いている敵へは先読みの地点へ向かう。advance なら、間に合う見込みか、反応する距離の中で近づいてくる敵のとき反応「進む」、ほかは「通り抜ける」。
  * 向かう敵がいなければ undefined
@@ -477,30 +477,17 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
   return order({ intent: { kind: 'move', point }, path: [point], reaction: 'pass' });
 }
 
-/** 個性「到達後」の、攻める段階ごとの、向かう敵の相性の下限（索敵時の同じ名前の段階と同じ。#170） */
-const AFTER_ARRIVAL_MIN_MATCHUP: Readonly<Record<Exclude<TraitLevel<'afterArrival'>, 'rush'>, number>> = Object.freeze({ favorable: 1, even: 0 });
-
-/**
- * 個性「到達後」（#158・#170）：攻勢の部隊が目標の地点に着いたあとの狙い。突入（既定）と、向かう敵がいないときは undefined（敵の本陣へ入る）。
- * 有利なら攻める・互角以上なら攻めるは、索敵時の同じ名前の段階と同じ向かい方（pursueAim。反応は「通り抜ける」）で、狙いは「着いた地点から敵を攻める」
- */
-function afterArrivalAim(view: BattlefieldView): AimCandidate | undefined {
-  const level = view.traits.afterArrival;
-  if (level === 'rush' || view.enemies.length === 0) return undefined;
-  return pursueAim(view, 'assault', AFTER_ARRIVAL_MIN_MATCHUP[level], false);
-}
-
 /**
  * 攻勢の部隊の基本の狙い。
- * - 目標の地点に着くまで（目標が本陣なら、ずっと）は、個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）
- * - 目標の地点に着いたあとは、個性「到達後」で、着いた地点から敵を攻める狙いがあればそれを選ぶ（afterArrivalAim。#158・#170）
+ * - 個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）。目標の地点に着く前も、着いたあとも同じ
+ *   （#158 では、着いたあとを個性「到達後」で決めていたが、段階が索敵時と重なるのでなくした。#170）
  * - そうでなければ、指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
  *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal）
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
-  // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
-  const onSight = view.objectiveReached ? afterArrivalAim(view) : onSightAim(view);
+  const onSight = onSightAim(view);
   if (onSight) return onSight;
+  // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
   const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
   if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
   return { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
@@ -535,12 +522,10 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
  * - 索敵時は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
- * - 到達後は、攻勢で、目標が本陣以外の部隊だけで効く（objective を渡さなければ、目標は本陣とみなす）
  */
-export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId, objective?: Objective): boolean {
+export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId): boolean {
   if (id === 'protect') return operation === 'defense';
   if (id === 'onSight') return operation === 'offense';
-  if (id === 'afterArrival') return operation === 'offense' && objective !== undefined && objective !== 'base';
   return true;
 }
 
