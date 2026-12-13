@@ -175,6 +175,16 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   return entries.length ? Object.fromEntries(entries) as TraitSetup : undefined;
 }
 
+/**
+ * 部隊の個性 traits の、個性 id を段階 level にしたもの（設定画面で段階を押したとき）。押した個性だけを持たせるが、
+ * 索敵時を選ぶときは、実直の指定がなければ既定の段階（実直）も持たせる。保存データに版の印がなく、実直のない索敵時の指定は
+ * 前の版（#172 より前）のものとして実直「見えたら」に読み替える（normalizeTraits）ため（PR #173 のレビュー）
+ */
+export function withTrait(traits: TraitSetup | undefined, id: TraitId, level: string): TraitSetup {
+  const next = { ...traits, [id]: level } as TraitSetup;
+  return id === 'onSight' && !Object.hasOwn(next, 'steadfast') ? { ...next, steadfast: TRAITS.steadfast.defaultLevel } : next;
+}
+
 /** 最初の版（v1）の保存データ：部隊の配置と兵種だけを引き継ぐ（経路と反応は、武将が決めるので使わない） */
 function migratePlan(plan: LegacyPlan): PlayerPlan {
   const units = plan.army.units.map((unit): UnitSetup => ({ ...unit, path: [], reaction: 'advance' }));

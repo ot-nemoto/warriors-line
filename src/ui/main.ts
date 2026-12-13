@@ -17,7 +17,7 @@ import { drawBattleAlert, drawBattleRipple, drawSightRange, drawUnitRanges, draw
 import { showRules, traitLevelNote } from './rules';
 import {
   armiesFor, configFor, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, presetArmy,
-  saveFieldLines, savePlan, type FieldLineVisibility, type PlayerPlan,
+  saveFieldLines, savePlan, withTrait, type FieldLineVisibility, type PlayerPlan,
 } from './state';
 
 const app = document.getElementById('app')!;
@@ -521,7 +521,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         else unit.objective = value;
       }
     } else if (Object.hasOwn(TRAITS, field) && Object.hasOwn(TRAITS[field as TraitId].levels, value)) {
-      for (const unit of units) unit.traits = { ...unit.traits, [field]: value };
+      for (const unit of units) unit.traits = withTrait(unit.traits, field as TraitId, value);
     } else return;
     commit();
     controlsOf(side).querySelector<HTMLButtonElement>(`[data-field="${CSS.escape(field)}"][data-value="${CSS.escape(value)}"]`)

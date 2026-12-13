@@ -4,7 +4,7 @@ import { GENERAL_ID } from '../src/data/commanders';
 import { makeConfig, resolveTraits, runBattle, validateArmy } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import {
-  armiesFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy,
+  armiesFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy, withTrait,
 } from '../src/ui/state';
 
 describe('敵の部隊', () => {
@@ -142,6 +142,15 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits({ sight: 'r3' })).toEqual({ sight: 'r3' });
     // 今はない段階の索敵時は、既定の段階にそろえるだけ（実直は足さない）
     expect(normalizeTraits({ onSight: 'rush', sight: 'r3' })).toEqual({ sight: 'r3' });
+  });
+
+  it('今の版の設定画面で索敵時を選ぶと、実直の既定の段階も保存し、読み込み直しても実直のまま（PR #173 のレビュー）', () => {
+    expect(withTrait(undefined, 'onSight', 'attack')).toEqual({ steadfast: 'firm', onSight: 'attack' });
+    expect(normalizeTraits(withTrait({ sight: 'r3' }, 'onSight', 'even'))).toEqual({ sight: 'r3', steadfast: 'firm', onSight: 'even' });
+    // 実直を選んであれば、そのまま
+    expect(withTrait({ steadfast: 'arrived' }, 'onSight', 'lure')).toEqual({ steadfast: 'arrived', onSight: 'lure' });
+    // ほかの個性は、押した個性だけを持たせる
+    expect(withTrait({ sight: 'r3' }, 'support', 'rescue')).toEqual({ sight: 'r3', support: 'rescue' });
   });
 
   it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {
