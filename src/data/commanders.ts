@@ -2,7 +2,7 @@ import { nearestUnit, type BattlefieldView, type CombatRules, type Commander, ty
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
-import { objectivePoint, type Operation } from '../core/operations';
+import { objectivePoint, type Objective, type Operation } from '../core/operations';
 import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from './aims';
@@ -355,31 +355,116 @@ function onSightAim(view: BattlefieldView): AimCandidate | undefined {
     return { aim: 'halt', score: AIM_SCORE.base, order: { intent: { kind: 'hold', face: nearest.id }, path: [], reaction: 'hold' } };
   }
   const rule = ON_SIGHT_ATTACK[level]!;
+  return pursueAim(view, rule.aim, rule.minMatchup, level === 'attack');
+}
+
+/** enemy が、今の向きのまま動いて、self へ近づいてくるか（止まっている敵は近づいてこない） */
+function approachingTo(self: UnitView, enemy: UnitView): boolean {
+  const toSelf = { x: self.pos.x - enemy.pos.x, y: self.pos.y - enemy.pos.y };
+  return enemy.moving !== false && Math.cos(enemy.heading) * toSelf.x + Math.sin(enemy.heading) * toSelf.y > 0;
+}
+
+/**
+ * 見えている敵へ向かう狙い（索敵時の攻める 3 段階・到達後の攻撃で共通。#157・#158）。
+ * 相性が minMatchup 以上の敵のうち一番近い敵へ向かい、一度決めた敵は、見えなくなるか倒れるまで追い続ける（狙い aim を続けているあいだ）。
+ * 動いている敵へは先読みの地点へ向かう。advance なら、間に合う見込みか、反応する距離の中で近づいてくる敵のとき反応「進む」、ほかは「通り抜ける」。
+ * 向かう敵がいなければ undefined
+ */
+function pursueAim(view: BattlefieldView, aim: AimId, minMatchup: number, advance: boolean): AimCandidate | undefined {
+  const { self } = view;
   const current = view.currentIntent;
-  const kept = view.currentAim === rule.aim && current?.kind === 'attack' ? view.enemies.find((enemy) => enemy.id === current.target) : undefined;
-  const target = kept ?? nearestUnit(self.pos, view.enemies.filter((enemy) => matchup(self.type, enemy.type) >= rule.minMatchup));
+  const kept = view.currentAim === aim && current?.kind === 'attack' ? view.enemies.find((enemy) => enemy.id === current.target) : undefined;
+  const target = kept ?? nearestUnit(self.pos, view.enemies.filter((enemy) => matchup(self.type, enemy.type) >= minMatchup));
   if (!target) return undefined;
   const lead = leadPoint(view, target);
   // 敵が反応する距離の中にいて、こちらへ近づいてくるなら、間に合わない見込みでも反応して迎え撃つ（すれ違わないため。#147）
-  const toSelf = { x: self.pos.x - target.pos.x, y: self.pos.y - target.pos.y };
-  const approaching = target.moving !== false && Math.cos(target.heading) * toSelf.x + Math.sin(target.heading) * toSelf.y > 0;
-  const engage = lead.reachable || (dist(self.pos, target.pos) <= view.reactionRadius + EPS && approaching);
+  const engage = lead.reachable || (dist(self.pos, target.pos) <= view.reactionRadius + EPS && approachingTo(self, target));
   return {
-    aim: rule.aim,
+    aim,
     score: AIM_SCORE.base,
-    order: { intent: { kind: 'attack', target: target.id }, path: [lead.point], reaction: level === 'attack' && engage ? 'advance' : 'pass' },
+    order: { intent: { kind: 'attack', target: target.id }, path: [lead.point], reaction: advance && engage ? 'advance' : 'pass' },
   };
+}
+
+/** 誘い出しで、止まる地点を、迎撃の距離より内側にする量（マス）。ちょうどの距離だと、計算の誤差で迎撃の距離の外になることがあるため */
+const LURE_STOP_INSIDE = 0.1;
+/** 誘い出しで、相手の敵へ近づくときに止まる、相手からの距離（迎撃の距離の値より少し内側。広い順。#158） */
+const LURE_STOPS: readonly number[] = Object.freeze([...Object.values(PROTECT_RANGE)].sort((a, b) => b - a).map((d) => d - LURE_STOP_INSIDE));
+/** 誘い出しで出す地点を丸める単位（同じ指示が小さな誤差で揺れないようにする） */
+const LURE_ROUNDING = 0.01;
+/** 誘い出しで、止まる地点に着いたとみなす誤差（マス） */
+const LURE_STOP_REACH = 0.05;
+/** 誘い出しで、後退するときの下がる先までの距離（マス）。判断のたびに出し直す */
+const LURE_BACKSTEP = 2;
+
+/**
+ * 狙い「敵を誘い出す」（到達後の誘い出し。#158）。
+ * - 相手：誘い出している敵が見えていれば、その敵。いなければ、見えている敵のうち、交戦していなくて、止まっている（持ち場で待つ）か、こちらへ近づいてくる敵の一番近い敵。
+ *   相手がいなければ undefined（敵の本陣へ入る）
+ * - 相手がこちらへ近づいてくれば、相手の方を向いたまま、相手から離れる向きに後退する（#163）。接敵したら戦う
+ * - 近づいてこなければ、相手から LURE_STOPS の距離の地点で、それぞれ 1 回の判断のあいだ止まりながら近づく
+ *   （止まっているあいだに相手が出てきたかを確かめる。判断の間隔のあいだ近づき続けると、気づく前に接敵するため）。
+ *   一番近い地点でも出てこなければ、相手へ向かって戦う
+ */
+function lureAim(view: BattlefieldView): AimCandidate | undefined {
+  const { self } = view;
+  const current = view.currentIntent;
+  const currentTarget = view.currentAim !== 'lure' || !current ? undefined
+    : current.kind === 'attack' ? current.target
+      : current.kind === 'backstep' || current.kind === 'hold' ? current.face : undefined;
+  const target = (currentTarget === undefined ? undefined : view.enemies.find((enemy) => enemy.id === currentTarget))
+    ?? nearestUnit(self.pos, view.enemies.filter((enemy) => !enemy.engaged && (enemy.moving === false || approachingTo(self, enemy))));
+  if (!target) return undefined;
+  const order = (o: AimCandidate['order']): AimCandidate => ({ aim: 'lure', score: AIM_SCORE.base, order: o });
+  const away = { x: self.pos.x - target.pos.x, y: self.pos.y - target.pos.y };
+  const distance = Math.hypot(away.x, away.y);
+  // 重なっていて向きが決まらなければ、自軍の本陣の方を「離れる向き」とする
+  const dir = distance > EPS ? { x: away.x / distance, y: away.y / distance } : { x: 0, y: -1 };
+  const clamp = (value: number) => Math.round(Math.min(Math.max(value, 0), view.fieldSize) / LURE_ROUNDING) * LURE_ROUNDING;
+  const at = (d: number): Vec => ({ x: clamp(target.pos.x + dir.x * d), y: clamp(target.pos.y + dir.y * d) });
+  if (approachingTo(self, target) || current?.kind === 'backstep' && currentTarget === target.id && !target.engaged && target.moving !== false) {
+    const point = at(distance + LURE_BACKSTEP);
+    return order({ intent: { kind: 'backstep', point, face: target.id }, path: [point], reaction: 'pass' });
+  }
+  const attack = () => order({ intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' });
+  // 交戦中か、一番近い地点より近ければ、相手へ向かって戦う
+  const last = LURE_STOPS[LURE_STOPS.length - 1];
+  if (target.engaged || distance < last - LURE_STOP_REACH) return attack();
+  const stop = LURE_STOPS.find((d) => Math.abs(distance - d) <= LURE_STOP_REACH);
+  if (stop !== undefined) {
+    const point = at(stop);
+    // この地点で、前の判断から止まっていれば、次の地点へ進む（一番近い地点なら、相手へ向かって戦う）
+    const waited = current?.kind === 'hold' && currentTarget === target.id && current.point !== undefined && dist(current.point, point) <= LURE_STOP_REACH;
+    if (!waited) return order({ intent: { kind: 'hold', point, face: target.id }, path: [], reaction: 'pass' });
+    const next = LURE_STOPS.find((d) => d < stop - LURE_STOP_REACH);
+    if (next === undefined) return attack();
+    const nextPoint = at(next);
+    return order({ intent: { kind: 'move', point: nextPoint }, path: [nextPoint], reaction: 'pass' });
+  }
+  // 止まる地点のあいだにいれば、次に近い地点へ向かう
+  const next = LURE_STOPS.find((d) => d < distance)!;
+  const point = at(next);
+  return order({ intent: { kind: 'move', point }, path: [point], reaction: 'pass' });
+}
+
+/** 個性「到達後」（#158）：攻勢の部隊が目標の地点に着いたあとの狙い。突入（既定）と、向かう敵がいないときは undefined（敵の本陣へ入る） */
+function afterArrivalAim(view: BattlefieldView): AimCandidate | undefined {
+  const level = view.traits.afterArrival;
+  if (level === 'attack') return pursueAim(view, 'assault', -1, true);
+  if (level === 'lure') return lureAim(view);
+  return undefined;
 }
 
 /**
  * 攻勢の部隊の基本の狙い。
  * - 目標の地点に着くまで（目標が本陣なら、ずっと）は、個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）
+ * - 目標の地点に着いたあとは、個性「到達後」で、着いた地点から敵を攻める・敵を誘い出す狙いがあればそれを選ぶ（afterArrivalAim。#158）
  * - そうでなければ、指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
  *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal）
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
   // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
-  const onSight = view.objectiveReached ? undefined : onSightAim(view);
+  const onSight = view.objectiveReached ? afterArrivalAim(view) : onSightAim(view);
   if (onSight) return onSight;
   const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
   if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
@@ -415,10 +500,12 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
  * - 索敵時は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
+ * - 到達後は、攻勢で、目標が本陣以外の部隊だけで効く（objective を渡さなければ、目標は本陣とみなす）
  */
-export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId): boolean {
+export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId, objective?: Objective): boolean {
   if (id === 'protect') return operation === 'defense';
   if (id === 'onSight') return operation === 'offense';
+  if (id === 'afterArrival') return operation === 'offense' && objective !== undefined && objective !== 'base';
   return true;
 }
 
