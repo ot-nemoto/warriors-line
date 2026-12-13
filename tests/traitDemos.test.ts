@@ -103,13 +103,22 @@ describe('個性の見本（#120）', () => {
       ]);
     });
 
-    it('攻勢にすると、迎え撃ちに出ず、迎撃の距離の円も描かない（迎撃は守勢にだけ効く。#140）', () => {
+    it('攻勢にすると、迎え撃ちに出ず、迎撃の距離の円も描かない（迎撃は守勢にだけ効く。#140）。本陣へ向かう敵は、追いつけるなら援護で止めに戻る（#176）', () => {
       for (const protect of PROTECTS) {
-        const r = run('r5', protect, 'offense');
-        expect(aims(r.events)).not.toContain('defend');
-        // 敵の槍隊は止められないが、見る部隊が先に敵の本陣に着いて終わる（見どころの説明）
-        expect(destroyed(r.events, ENEMY)).toBe(false);
-        expect(r.reason).toBe('goal');
+        // 索敵 中距離以上では、本陣へ向かう敵の槍隊が見えたときに追いつけるので、援護で止めに戻って倒す（見どころの説明）
+        for (const sight of ['r3', 'r4', 'r5'] as const) {
+          const r = run(sight, protect, 'offense');
+          expect(aims(r.events), `${sight} ${protect}`).not.toContain('defend');
+          expect(aims(r.events), `${sight} ${protect}`).toContain('support');
+          expect(destroyed(r.events, ENEMY), `${sight} ${protect}`).toBe(true);
+        }
+        // 至近・近距離では、敵が見えたときには追いつけないので、敵の本陣へ向かい、先に着いて終わる
+        for (const sight of ['r1', 'r2'] as const) {
+          const r = run(sight, protect, 'offense');
+          expect(aims(r.events), `${sight} ${protect}`).not.toContain('support');
+          expect(destroyed(r.events, ENEMY), `${sight} ${protect}`).toBe(false);
+          expect(r.reason, `${sight} ${protect}`).toBe('goal');
+        }
       }
       expect(demo.range!({ operation: 'offense', objective: 'base', traits: { protect: 'early' } }, { x: 5, y: 2 })).toBeUndefined();
       expect(demo.range!({ operation: 'defense', objective: 'base', traits: { protect: 'early' } }, { x: 5, y: 2 })).toMatchObject({ radius: PROTECT_RANGE.early });

@@ -22,6 +22,8 @@ export interface CombatRules {
   damageMode: DamageMode;
   /** 角度別ダメージの倍率（側面・背面。正面は 1。#167）。指定がなければ、どの向きでも 1 とみなす */
   angleDamage?: Readonly<{ side: number; rear: number }>;
+  /** 本陣の半径（マス）。部隊の中心がこの距離以内に入ると本陣に着く。指定がなければ 0 とみなす（#176） */
+  goalRadius?: number;
 }
 
 /** 設定から、武将に渡す戦闘の決まりを作る */
@@ -34,6 +36,7 @@ export function combatRulesOf(cfg: GameConfig): CombatRules {
     turnSpeed: cfg.moveTurnSpeed,
     damageMode: cfg.damageMode,
     angleDamage: cfg.angleDamage,
+    goalRadius: cfg.goalRadius,
   };
 }
 

@@ -16,7 +16,7 @@ export interface AimDefinition {
 
 export const AIMS: Readonly<Record<AimId, AimDefinition>> = Object.freeze({
   defend: { id: 'defend', label: '自軍の本陣を守る' },
-  support: { id: 'support', label: '交戦中の味方を援護する' },
+  support: { id: 'support', label: '味方・本陣を援護する' },
   post: { id: 'post', label: '持ち場を守る' },
   raid: { id: 'raid', label: '敵の本陣を目指す' },
   objective: { id: 'objective', label: '目標の地点へ向かう' },

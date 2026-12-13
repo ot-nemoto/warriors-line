@@ -590,6 +590,77 @@ describe('個性「援護」（#138・#174）：味方の戦いを倒れるま�
     for (const level of LEVELS) expect(choice(level, losing, { ...self, engaged: true }), level).not.toBe('E:a');
   });
 
+  describe('自軍の本陣へ向かう敵（#176）：攻勢の部隊は、本陣に着く前に追いつけるなら止めに戻る', () => {
+    // 自分は (5, 4) で敵の本陣の方（上）を向いて進む。敵の騎馬は右上 (8, 5) から自軍の本陣 (5, 0) へまっすぐ進んでいる
+    const me = { ...self, pos: { x: 5, y: 4 } };
+    const toward = (from: { x: number; y: number }, to: { x: number; y: number }) => Math.atan2(to.y - from.y, to.x - from.x);
+    const runner = (id: string, x: number, y: number, extra: Partial<UnitView> = {}): UnitView =>
+      ({ ...enemy(id, x, y, 1000, 'cavalry'), engaged: false, moving: true, heading: toward({ x, y }, { x: 5, y: 0 }), ...extra });
+    const intruder = runner('E:i', 8, 5);
+
+    it.each(LEVELS)('%s: 追いつけるなら向かい、追いつけない・本陣へ向かっていない・止まっている敵には向かわない', (level) => {
+      expect(choice(level, [intruder], me)).toBe('E:i');
+      // 自分が敵の本陣の近く (5, 9) にいると、敵が本陣に着く前に追いつけない
+      expect(choice(level, [intruder], { ...me, pos: { x: 5, y: 9 } })).toBe('raid');
+      // 本陣から離れていく敵・止まっている敵は、本陣へ向かう敵ではない
+      expect(choice(level, [{ ...intruder, heading: Math.PI / 2 }], me)).toBe('raid');
+      expect(choice(level, [{ ...intruder, moving: false }], me)).toBe('raid');
+    });
+
+    it('本陣までの道に、敵を止める味方がいる敵は数えない（その味方とぶつかる）', () => {
+      // 敵の道の途中 (6.5, 2.5) に、交戦していない味方の槍がいる
+      const guard = ally('P:g', 6.5, 2.5, 1000, 'spear', { engaged: false });
+      for (const level of LEVELS) expect(choice(level, [intruder, guard], me), level).toBe('raid');
+    });
+
+    it('守勢の部隊は、本陣へ向かう敵を援護では追わない（迎撃の距離で迎え撃つ）', () => {
+      // 迎撃「慎重」（2 マス）の外にいる敵
+      expect(choice('danger', [intruder], { ...me, pos: { x: 5, y: 2 } }, { protect: 'near' }, DEFENSE)).toBe('post');
+    });
+
+    it('一番危険は、本陣へ向かう敵と味方の負けそうな戦いを、敵が本陣に迫るまでの時間で比べる', () => {
+      // 敵の本陣の近くで負けそうな戦い（味方が倒れるまで 6.7 秒＋敵が本陣まで約 10 秒）より、本陣へ向かう敵（本陣まで約 6 秒）が先
+      const farFight = [ally('P:f', 3, 6), enemy('E:f', 3, 7)];
+      expect(choice('danger', [...farFight, intruder], me)).toBe('E:i');
+      // 自軍の本陣のすぐ前で負けそうな戦い（倒れるまで 3.3 秒＋本陣の円まで約 2.5 秒）は、本陣へ向かう敵より危ない
+      const baseFight = [ally('P:b', 4, 1.8, 500), enemy('E:b', 4, 2.8, 300)];
+      expect(choice('danger', [...baseFight, intruder], me)).toBe('E:b');
+    });
+
+    it('一番効率は、追いつける本陣へ向かう敵を、ほかの戦いより先にする（自分が行かなければ誰も倒さない）', () => {
+      const winning = [ally('P:w', 4, 5), enemy('E:w', 4, 6, 1000, 'cavalry')];
+      expect(choice('efficient', [...winning, intruder], me)).toBe('E:i');
+      expect(choice('near', [...winning, intruder], me)).toBe('E:w');
+    });
+
+    it('すでに援護で向かっている味方が、自分より早く着く敵は、その味方に任せる', () => {
+      const chaser = (x: number, y: number) => ally('P:c', x, y, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:i' });
+      // 敵のすぐそば (7.5, 4) の味方が追っていれば任せる
+      expect(choice('danger', [intruder, chaser(7.5, 4)], me)).toBe('raid');
+      // 自分より遠い (1, 8) の味方が追っていても、自分が向かう
+      expect(choice('danger', [intruder, chaser(1, 8)], me)).toBe('E:i');
+    });
+
+    it('自分と、援護で向かう味方を、同じ見積もりで比べる：同じくらい早く追いつける 2 部隊は、任せ合わずにどちらも追う（PR #177 のレビュー）', () => {
+      // 敵の騎馬が真上 (5, 7.6) から自軍の本陣へ下りてくる。自分 (3, 4) と味方 (7, 4) は左右対称の位置で、
+      // どちらも敵の今の位置ではなく、追いつく地点のあたり (5, 5) を向いている（敵の今の位置へは、どちらも少し回る）
+      const runnerDown = runner('E:d', 5, 7.6);
+      const a = { ...me, pos: { x: 3, y: 4 }, heading: toward({ x: 3, y: 4 }, { x: 5, y: 5 }) };
+      const b = ally('P:b', 7, 4, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:d', heading: toward({ x: 7, y: 4 }, { x: 5, y: 5 }) });
+      expect(choice('danger', [runnerDown, b], a)).toBe('E:d');
+    });
+
+    it('一番効率で、本陣へ向かう敵どうしを比べるときは、左右で対称な場面なら残兵の少ない敵を選ぶ（当たる向きが左右で偏らない。PR #177 のレビュー）', () => {
+      const ahead = { ...self, pos: { x: 5, y: 2.5 } };
+      for (const [weakX, strongX] of [[0.5, 9.5], [9.5, 0.5]]) {
+        const weak = { ...runner('E:w', weakX, 3), strength: 900 };
+        const strong = runner('E:s', strongX, 3);
+        expect(choice('efficient', [weak, strong], ahead), `${weakX}`).toBe('E:w');
+        expect(choice('efficient', [strong, weak], ahead), `${weakX}`).toBe('E:w');
+      }
+    });
+  });
+
   it('援護は基本の狙いより先に考える。守勢の部隊にも効く（型で縛らない）', () => {
     expect(choice('danger', [])).toBe('raid');
     // 守勢の部隊は、迎撃を「慎重」（2 マス）にして、3 マス先の弓を迎え撃たない場面で確かめる
