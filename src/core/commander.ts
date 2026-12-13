@@ -20,6 +20,8 @@ export interface CombatRules {
   turnSpeed: number;
   /** 'all' は交戦している敵の全員に、'single' は 1 部隊だけにダメージを与える */
   damageMode: DamageMode;
+  /** 角度別ダメージの倍率（側面・背面。正面は 1。#167）。指定がなければ、どの向きでも 1 とみなす */
+  angleDamage?: Readonly<{ side: number; rear: number }>;
 }
 
 /** 設定から、武将に渡す戦闘の決まりを作る */
@@ -31,6 +33,7 @@ export function combatRulesOf(cfg: GameConfig): CombatRules {
     contactDistance: cfg.unitDiameter,
     turnSpeed: cfg.moveTurnSpeed,
     damageMode: cfg.damageMode,
+    angleDamage: cfg.angleDamage,
   };
 }
 

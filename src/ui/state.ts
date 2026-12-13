@@ -153,9 +153,15 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
     ? { ...raw, sight: (raw as Record<string, unknown>).insight }
     : raw;
   // 前の版の個性「交戦」（engage）・その前の名前の「目標」（target）は、#151 で削除したので、下で今はない個性として捨てる
-  // 前の版の援護の段階（1〜3：届く範囲）は、救援にする（#138）
+  // 前の版の援護の段階は、#174 で「どの戦いを先に助けるか」の段階にした。なし・救援と、その前の届く範囲の段階（1〜3。#138 で救援にした）は
+  // 一番危険（既定なので持たない）に、加勢は一番効率にする
   const support = (saved as Record<string, unknown>).support;
-  if (Object.hasOwn(saved, 'support') && (support === 's1' || support === 's2' || support === 's3')) saved = { ...saved, support: 'rescue' };
+  if (Object.hasOwn(saved, 'support') && typeof support === 'string' && ['none', 'rescue', 's1', 's2', 's3'].includes(support)) {
+    const { support: _dropped, ...rest } = saved as Record<string, unknown>;
+    saved = rest;
+  } else if (support === 'reinforce') {
+    saved = { ...saved, support: 'efficient' };
+  }
   // 前の版の個性「到達後」は #170 でなくしたので、下で今はない個性として捨てる。段階「誘い出し」は索敵時の誘い出しにした（#170）ので、
   // 索敵時を指定していなければ、索敵時の誘い出しにする
   if ((saved as Record<string, unknown>).afterArrival === 'lure' && !Object.hasOwn(saved, 'onSight')) saved = { ...saved, onSight: 'lure' };

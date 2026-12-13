@@ -180,68 +180,68 @@ describe('個性の見本（#120）', () => {
     });
   });
 
-  describe('援護（#138）', () => {
+  describe('援護（#174）', () => {
     const demo = TRAIT_DEMOS.find((d) => d.id === 'support')!;
-    const LEFT = battleUnitId('player', 'left');
-    const RIGHT = battleUnitId('player', 'right');
-    const ARCHER = battleUnitId('enemy', 'archer');
-    const CAVALRY = battleUnitId('enemy', 'cavalry');
-    const run = (support: 'none' | 'rescue' | 'reinforce', operation: 'offense' | 'defense' = 'offense') =>
+    const P_NEAR = battleUnitId('player', 'near');
+    const P_BASE = battleUnitId('player', 'base');
+    const P_FAR = battleUnitId('player', 'far');
+    const E_NEAR = battleUnitId('enemy', 'near');
+    const E_BASE = battleUnitId('enemy', 'base');
+    const E_FAR = battleUnitId('enemy', 'far');
+    const LEVELS = ['near', 'danger', 'efficient'] as const;
+    const run = (support: (typeof LEVELS)[number], operation: 'offense' | 'defense' = 'offense') =>
       runTraitDemo(demo, { operation, traits: { support } });
     const destroyedAt = (events: readonly BattleEvent[], unit: string) =>
       events.find((e) => e.kind === 'destroyed' && e.unit === unit)?.time;
-    /** 部隊 unit を狙って出した援護の指示の、最初の時刻 */
-    const supportAt = (events: readonly BattleEvent[], target: string) =>
-      events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'support' && e.intent.kind === 'attack' && e.intent.target === target)?.time;
-    const left = (result: ReturnType<typeof run>, unit: string) => result.frames.at(-1)!.units.find((u) => u.id === unit)?.strength;
+    /** 見る部隊が最初に援護で狙った敵 */
+    const firstSupport = (events: readonly BattleEvent[]) => {
+      const order = events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'support');
+      return order?.kind === 'order' && order.intent.kind === 'attack' ? order.intent.target : undefined;
+    };
 
-    it('最初は左右とも攻勢で、左が救援、右が加勢', () => {
+    it('最初は左右とも攻勢で、左が一番危険、右が一番効率', () => {
       expect(demo.initial).toEqual([
-        { operation: 'offense', objective: 'base', traits: { support: 'rescue' } },
-        { operation: 'offense', objective: 'base', traits: { support: 'reinforce' } },
+        { operation: 'offense', objective: 'base', traits: { support: 'danger' } },
+        { operation: 'offense', objective: 'base', traits: { support: 'efficient' } },
       ]);
     });
 
-    it('守勢にすると、敵の本陣へ向かわず、迎撃の距離（標準 3 マス）に入った敵を迎え撃つ（#140）', () => {
-      expect(aims(run('none').events)).toContain('raid');
-      const defense = run('none', 'defense');
-      expect(aims(defense.events)).not.toContain('raid');
-      expect(aims(defense.events)).toContain('defend');
-      expect(destroyed(defense.events, battleUnitId('player', 'left'))).toBe(false);
-      // 援護の段階によらず、左の弓隊と右の騎馬隊を順に倒す（見どころの説明）
-      for (const support of ['none', 'rescue', 'reinforce'] as const) {
+    it('近くでは、一番早く着ける右上の戦いへ向かって敵の槍隊を倒すが、左下と右の味方は倒れる', () => {
+      const { events } = run('near');
+      expect(firstSupport(events)).toBe(E_NEAR);
+      expect(destroyed(events, E_NEAR)).toBe(true);
+      expect(destroyed(events, P_NEAR)).toBe(false);
+      expect(destroyed(events, P_BASE)).toBe(true);
+      expect(destroyed(events, P_FAR)).toBe(true);
+    });
+
+    it('一番危険では、自軍の本陣に近い左下の戦いへ向かい、弓隊を倒して左下の味方を救う。右の味方は倒れる', () => {
+      const { events } = run('danger');
+      expect(firstSupport(events)).toBe(E_BASE);
+      expect(destroyedAt(events, E_BASE)!).toBeLessThan(destroyedAt(events, P_FAR)!);
+      expect(destroyed(events, P_BASE)).toBe(false);
+      expect(destroyed(events, P_FAR)).toBe(true);
+    });
+
+    it('一番効率では、背を向けた右の弓隊へ後ろから当たって倒し、右の味方を救う。左下の味方は倒れる', () => {
+      const { events } = run('efficient');
+      expect(firstSupport(events)).toBe(E_FAR);
+      expect(destroyedAt(events, E_FAR)!).toBeLessThan(destroyedAt(events, E_BASE) ?? Infinity);
+      expect(destroyed(events, P_FAR)).toBe(false);
+      expect(destroyed(events, P_BASE)).toBe(true);
+    });
+
+    it('三つの段階は、最初に助ける戦いがすべて違う', () => {
+      expect(new Set(LEVELS.map((level) => firstSupport(run(level).events))).size).toBe(3);
+    });
+
+    it('守勢にすると、敵の本陣へ向かわず、迎撃で近づいた敵を迎え撃ちに出るのが先になる', () => {
+      expect(aims(run('danger').events)).toContain('raid');
+      for (const support of LEVELS) {
         const { events } = run(support, 'defense');
-        expect(destroyedAt(events, ARCHER)!).toBeLessThan(destroyedAt(events, CAVALRY)!);
+        expect(aims(events), support).not.toContain('raid');
+        expect(aims(events)[0], support).toBe('defend');
       }
-    });
-
-    it('なしでは助けに行かず、左の槍隊が倒れる', () => {
-      const { events } = run('none');
-      expect(aims(events)).not.toContain('support');
-      expect(destroyed(events, LEFT)).toBe(true);
-    });
-
-    it('救援では、すぐ左の弓隊へ向かって左の槍隊を救い、右の戦いには加わらない', () => {
-      const { events } = run('rescue');
-      expect(supportAt(events, ARCHER)).toBe(0);
-      expect(destroyed(events, LEFT)).toBe(false);
-      expect(destroyed(events, ARCHER)).toBe(true);
-      expect(supportAt(events, CAVALRY)).toBeUndefined();
-    });
-
-    it('加勢では、左の槍隊を救ったあと右の戦いにも加わり、救援より早く敵の騎馬隊を倒して、右の槍隊の残兵を多く残す', () => {
-      const rescue = run('rescue');
-      const reinforce = run('reinforce');
-      expect(supportAt(reinforce.events, ARCHER)).toBe(0);
-      expect(destroyed(reinforce.events, LEFT)).toBe(false);
-      // 弓隊を倒したステップで、右の騎馬隊へ向かう。撃破はステップの終わりの時刻で記録されるので、指示の時刻は撃破の 1 ステップ前
-      const { dt } = demoConfig(demo);
-      const turned = supportAt(reinforce.events, CAVALRY)!;
-      const archerDown = destroyedAt(reinforce.events, ARCHER)!;
-      expect(turned).toBeGreaterThan(archerDown - 1.5 * dt);
-      expect(turned).toBeLessThan(archerDown - 0.5 * dt);
-      expect(destroyedAt(reinforce.events, CAVALRY)!).toBeLessThan(destroyedAt(rescue.events, CAVALRY)!);
-      expect(left(reinforce, RIGHT)!).toBeGreaterThan(left(rescue, RIGHT)!);
     });
   });
 

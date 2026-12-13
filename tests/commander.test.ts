@@ -286,7 +286,7 @@ describe('武将', () => {
 
   it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
     // 継承したプロパティは、検証（traitErrors）と同じく読まない
-    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'none', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
+    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'danger', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
     const traits = resolveTraits({ sight: 'r1' });
     expect(Object.isFrozen(traits)).toBe(true);
     expect(() => { (traits as { sight: string }).sight = 'r5'; }).toThrow(TypeError);
@@ -309,9 +309,9 @@ describe('武将', () => {
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { protect: 'early' } }]),
     };
     runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
-    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'none', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
-    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'none', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
-    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'none', protect: 'early', orders: 'faithful', onSight: 'proceed' });
+    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'danger', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
+    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'danger', protect: 'normal', orders: 'faithful', onSight: 'proceed' });
+    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'danger', protect: 'early', orders: 'faithful', onSight: 'proceed' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
@@ -350,7 +350,7 @@ describe('武将', () => {
     const player = mirrorArmy(getPreset('standard').army);
     player.units.forEach((unit, i) => {
       unit.commanderId = G;
-      unit.traits = i < 7 ? {} : { support: 'rescue' };
+      unit.traits = i < 7 ? {} : { support: 'efficient' };
     });
     const setup: BattleSetup = { player, enemy: getPreset('dango').army };
     for (const mode of ['all', 'single'] as const) {
@@ -436,8 +436,9 @@ describe('武将の狙い', () => {
       used.set(name, new Set(aims.map(String)));
       for (const aim of aims) expect(general.aims).toContain(aim);
     }
-    expect(used.get('個性なし')).toEqual(new Set(['raid']));
-    expect(used.get('守勢')).toEqual(new Set(['post', 'defend']));
+    // 援護は「なし」がなくなったので、個性なしの部隊も助けに行く（#174）
+    expect(used.get('個性なし')).toEqual(new Set(['raid', 'support']));
+    expect(used.get('守勢')).toEqual(new Set(['post', 'defend', 'support']));
   });
 
   it('指示の狙いだけが変わったときも、行動履歴の出来事を残す', () => {
@@ -477,91 +478,126 @@ describe('武将の狙い', () => {
   });
 });
 
-describe('個性「援護」（#138）：味方の戦いを、倒れるまでの時間で見積もる', () => {
+describe('個性「援護」（#138・#174）：味方の戦いを倒れるまでの時間で見積もり、どの戦いを先に助けるかを段階で選ぶ', () => {
   // 自軍の本陣の近くにいる、交戦していない騎馬隊（前＝y が増える向きを向いている）
   const self: UnitView = {
     id: 'P:s', side: 'player', type: 'cavalry', pos: { x: 5, y: 1 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: true,
   };
   const ally = (id: string, x: number, y: number, strength = 1000, type: UnitView['type'] = 'spear', extra: Partial<UnitView> = {}): UnitView =>
     ({ ...self, id, pos: { x, y }, strength, type, engaged: true, ...extra });
+  // 敵は、下にいる味方の方（y が減る向き）を向いて戦っている
   const enemy = (id: string, x: number, y: number, strength = 1000, type: UnitView['type'] = 'archer'): UnitView =>
-    ({ ...self, id, side: 'enemy', pos: { x, y }, strength, type, engaged: true });
+    ({ ...self, id, side: 'enemy', pos: { x, y }, heading: -Math.PI / 2, strength, type, engaged: true });
   type Level = TraitLevel<'support'>;
   const decide = (level: Level, units: UnitView[], me: UnitView = self, base: TraitSetup = {}, operation?: Operation) => general.decide(battlefieldViewFor(me, [me, ...units], {
     time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...base, support: level }), operation, sightRange: 20,
-    goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+    goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, combat: combatRulesOf(makeConfig()),
   }));
   const choice = (...args: Parameters<typeof decide>) => {
     const order = decide(...args);
     return order?.aim === 'support' && order.intent.kind === 'attack' ? order.intent.target : order?.aim;
   };
+  const LEVELS = ['near', 'danger', 'efficient'] as const;
   // 味方の槍（残兵 1000）が、自分から 3 マス先で、槍に強い弓（残兵 1000）と戦っている。
   // 味方は毎秒 150 受けて 6.7 秒で倒れ、弓は毎秒 67 しか受けないので倒しきるまで 15 秒（このままでは抜かれる）
   const losing = [ally('P:a', 5, 3), enemy('E:a', 5, 4)];
 
-  it('救援：味方が先に倒れる見積もりで、自分が間に合い、加われば先に倒しきれるときだけ助けに行く', () => {
-    expect(choice('none', losing)).not.toBe('E:a');
+  it('既定は一番危険で、「なし」はない', () => {
+    expect(resolveTraits({}).support).toBe('danger');
+    expect(traitLevels('support')).toEqual(['near', 'danger', 'efficient']);
+  });
+
+  it.each(LEVELS)('%s: 味方が負けそうな戦いは、自分が間に合い、加われば味方より先に倒しきれるときだけ助けに行く', (level) => {
     // 騎馬（弓に強い）は 2.5 秒で着き、弓を 6.3 秒で倒しきれる（味方が倒れる 6.7 秒より先）
-    expect(choice('rescue', losing)).toBe('E:a');
-    expect(choice('reinforce', losing)).toBe('E:a');
-    // 槍（弓に弱い）が加わっても、弓を倒しきるのは 8.8 秒で、味方が先に倒れるので行かない
-    expect(choice('rescue', losing, { ...self, type: 'spear' })).not.toBe('E:a');
+    expect(choice(level, losing)).toBe('E:a');
+    // 槍（弓に弱い）が加わっても、弓を倒しきるのは 8.8 秒で、味方が先に倒れるので行かない（#138）
+    expect(choice(level, losing, { ...self, type: 'spear' })).not.toBe('E:a');
     // 同じ戦いでも、6 マス先（着くまで 7.5 秒）なら間に合わないので行かない
-    expect(choice('rescue', [ally('P:a', 5, 6), enemy('E:a', 5, 7)])).not.toBe('E:a');
+    expect(choice(level, [ally('P:a', 5, 6), enemy('E:a', 5, 7)])).not.toBe('E:a');
   });
 
-  it('加勢：抜かれそうにない味方には、救援では行かず、加勢なら戦いが終わる前に着けるときだけ加わる', () => {
+  it.each(LEVELS)('%s: 味方が負けそうでない戦いにも、戦いが終わる前に着けるなら加わる', (level) => {
     // 味方の槍が、槍に弱い騎馬と戦っている（味方が倒れるまで 15 秒、騎馬を倒しきるまで 6.7 秒）
-    const winning = [ally('P:w', 5, 3), enemy('E:w', 5, 4, 1000, 'cavalry')];
-    expect(choice('rescue', winning)).not.toBe('E:w');
-    expect(choice('reinforce', winning)).toBe('E:w');
+    expect(choice(level, [ally('P:w', 5, 3), enemy('E:w', 5, 4, 1000, 'cavalry')])).toBe('E:w');
     // 7 マス先（着くまで 8.75 秒）では、戦いが終わる 6.7 秒に間に合わないので加わらない
-    expect(choice('reinforce', [ally('P:w', 5, 8), enemy('E:w', 5, 9, 1000, 'cavalry')])).not.toBe('E:w');
-    // 救援が要る味方がいれば、近くで加勢できる味方より先に助ける（並び順によらない）
-    const close = [ally('P:w', 6, 1.5), enemy('E:w', 6, 2.5, 1000, 'cavalry')];
-    expect(choice('reinforce', [...close, ...losing])).toBe('E:a');
-    expect(choice('reinforce', [...losing, ...close])).toBe('E:a');
+    expect(choice(level, [ally('P:w', 5, 8), enemy('E:w', 5, 9, 1000, 'cavalry')])).not.toBe('E:w');
   });
 
-  it('救援が要る味方が何部隊もいれば、守勢の味方を先に、それ以外は倒れるまでが短い味方を先に助ける', () => {
-    // 左の味方（残兵 800、5.3 秒で倒れる）と右の味方（残兵 1000、6.7 秒で倒れる）が、どちらも弓（残兵 600）と戦っている
-    const left = [ally('P:l', 3, 2, 800), enemy('E:l', 3, 3, 600)];
-    const right = (operation?: Operation) => [ally('P:r', 7, 2, 1000, 'spear', { operation }), enemy('E:r', 7, 3, 600)];
-    expect(choice('rescue', [...left, ...right()])).toBe('E:l');
-    expect(choice('rescue', [...right(), ...left])).toBe('E:l');
-    expect(choice('rescue', [...left, ...right(DEFENSE)])).toBe('E:r');
-    expect(choice('rescue', [...right(DEFENSE), ...left])).toBe('E:r');
+  describe('3 つの戦い：近くで味方が勝っている戦い、自軍の本陣に近い左下の負けそうな戦い、右の負けそうな戦い', () => {
+    const me = { ...self, pos: { x: 5, y: 3 } };
+    // 近く：味方の槍が騎馬と戦う（味方が勝っている）。自分が着くまで約 2.1 秒
+    const near = [ally('P:n', 4, 4.2), enemy('E:n', 4, 5.2, 1000, 'cavalry')];
+    // 左下：味方の槍が弓（残兵 600）と戦う。自分が着くまで約 4.4 秒。弓が自軍の本陣に近い
+    const left = [ally('P:l', 2, 0.7), enemy('E:l', 2, 1.7, 600)];
+    // 右：味方の槍が弓（残兵 600）と戦う。自分が着くまで約 2.4 秒。弓は自軍の本陣から遠い
+    const right = [ally('P:r', 7, 3.5), enemy('E:r', 7, 4.5, 600)];
+    const all = [...near, ...left, ...right];
+
+    it('近くは一番早く着ける戦い、一番危険は自軍の本陣が一番危ない戦い、一番効率は敵を倒しきるまでが一番縮む戦いを選ぶ（並び順によらない）', () => {
+      for (const units of [all, [...right, ...left, ...near]]) {
+        expect(choice('near', units, me)).toBe('E:n');
+        expect(choice('danger', units, me)).toBe('E:l');
+        expect(choice('efficient', units, me)).toBe('E:r');
+      }
+    });
+
+    it('一番危険は、味方が負けそうな戦いがなければ、近い戦いを選ぶ', () => {
+      expect(choice('danger', near, me)).toBe('E:n');
+    });
+
+    it('すでに援護に向かっている味方を数える：その味方で足りる戦いは、危険でも効率でも後回しにする', () => {
+      // 左下の弓へ向かっている騎馬（あと 0.25 秒で着く）がいると、左下の味方は倒れずに済むので、一番危険は右を選ぶ
+      const toLeft = ally('P:h', 2.8, 2.6, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:l' });
+      expect(choice('danger', [...all, toLeft], me)).toBe('E:r');
+      // 右の弓へ向かっている騎馬（あと 1 秒で着く）がいると、自分が加わっても縮む時間が小さいので、一番効率は左下を選ぶ
+      const toRight = ally('P:h', 8, 3, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:r' });
+      expect(choice('efficient', [...all, toRight], me)).toBe('E:l');
+      // 援護ではなく、ほかの狙いで動いている味方は数えない
+      expect(choice('danger', [...all, { ...toLeft, aim: 'raid' }], me)).toBe('E:l');
+    });
+
+    it('一番効率は、敵の横や後ろから当たれる戦いほど縮む時間が大きいとみなす（角度別ダメージ）', () => {
+      // 左下と右を、どちらも自分から同じくらいの距離に置き、右の弓だけ、自分に背を向ける（上を向く）
+      const a = [ally('P:a', 3, 4.5), enemy('E:a', 3, 3.5, 600)];
+      const b = [ally('P:b', 7, 4.5), { ...enemy('E:b', 7, 3.5, 600), heading: Math.PI / 2 }];
+      const ahead = { ...self, pos: { x: 5, y: 1.5 } };
+      expect(choice('efficient', [...a, ...b], ahead)).toBe('E:b');
+      expect(choice('efficient', [...b, ...a], ahead)).toBe('E:b');
+    });
   });
 
   it('向かう敵は、味方に一番ダメージを与えている敵', () => {
     // 味方の槍（残兵 800）が、騎馬（槍に与えるのは毎秒 67）と弓（毎秒 150）の 2 部隊に挟まれている。どちらも自分から同じ距離
     const units = [ally('P:a', 5, 3, 800), enemy('E:c', 4.2, 3.6, 300, 'cavalry'), enemy('E:a', 5.8, 3.6, 300)];
-    expect(choice('rescue', units)).toBe('E:a');
-    expect(choice('rescue', [units[0], units[2], units[1]])).toBe('E:a');
+    expect(choice('danger', units)).toBe('E:a');
+    expect(choice('danger', [units[0], units[2], units[1]])).toBe('E:a');
   });
 
   it('ダメージの与え方が「一人だけ」なら、味方に接していても、別の味方を攻撃している敵には向かわない（#139 のレビュー）', () => {
     // 弓 E:x は味方の槍 P:a にも接しているが、より近い味方の騎馬 P:b を攻撃しているとみなす。P:a を攻撃しているのは騎馬 E:c だけ
     const me = { ...self, type: 'spear' as const, pos: { x: 5, y: 1.5 } };
     const units = [ally('P:a', 5, 3), ally('P:b', 6.5, 4, 1000, 'cavalry'), enemy('E:c', 5, 3.9, 1000, 'cavalry'), enemy('E:x', 5.8, 3.6)];
-    const order = general.decide(battlefieldViewFor(me, [me, ...units], {
-      time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ support: 'reinforce' }), sightRange: 20,
-      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, combat: combatRulesOf(makeConfig({ damageMode: 'single' })),
-    }));
-    expect(order?.aim === 'support' && order.intent.kind === 'attack' && order.intent.target).not.toBe('E:x');
+    for (const level of LEVELS) {
+      const order = general.decide(battlefieldViewFor(me, [me, ...units], {
+        time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ support: level }), sightRange: 20,
+        goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, combat: combatRulesOf(makeConfig({ damageMode: 'single' })),
+      }));
+      expect(order?.aim === 'support' && order.intent.kind === 'attack' && order.intent.target, level).not.toBe('E:x');
+    }
   });
 
-  it('自分が交戦中なら、救援が要る味方がいても助けに行かない', () => {
-    expect(choice('reinforce', losing, { ...self, engaged: true })).not.toBe('E:a');
+  it('自分が交戦中なら、助けが要る味方がいても助けに行かない', () => {
+    for (const level of LEVELS) expect(choice(level, losing, { ...self, engaged: true }), level).not.toBe('E:a');
   });
 
   it('援護は基本の狙いより先に考える。守勢の部隊にも効く（型で縛らない）', () => {
-    expect(choice('none', losing)).toBe('raid');
+    expect(choice('danger', [])).toBe('raid');
     // 守勢の部隊は、迎撃を「慎重」（2 マス）にして、3 マス先の弓を迎え撃たない場面で確かめる
-    expect(choice('none', losing, self, { protect: 'near' }, DEFENSE)).toBe('post');
-    expect(choice('rescue', losing, self, { protect: 'near' }, DEFENSE)).toBe('E:a');
+    expect(choice('danger', [], self, { protect: 'near' }, DEFENSE)).toBe('post');
+    expect(choice('danger', losing, self, { protect: 'near' }, DEFENSE)).toBe('E:a');
   });
 });
+
 
 describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
   // 自軍の本陣（5, 0）から 2 マスの持ち場で待つ槍隊
@@ -675,7 +711,7 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     const rider = { ...self, type: 'cavalry' as const };
     const ally: UnitView = { ...self, id: 'P:a', pos: { x: 3, y: 2 }, engaged: true };
     const archer: UnitView = { ...enemy('E:a', 3, 3), type: 'archer', engaged: true };
-    const opts = { me: rider, base: { support: 'rescue' } as TraitSetup };
+    const opts = { me: rider, base: { support: 'danger' } as TraitSetup };
     expect(choice('near', [ally, archer], opts)).toEqual(['support', 'E:a']);
     // 自分から 1.8 マスに入った敵がいれば、迎え撃ちを先にする
     expect(choice('near', [ally, archer, at18], opts)).toEqual(['defend', 'E:18']);
@@ -713,8 +749,8 @@ describe('索敵範囲（#125）：武将は、見えている敵に対してだ
     const rider = { ...self, type: 'cavalry' as const };
     const ally = unit('P:ally', 'player', 'spear', 5, 5.9, { engaged: true, contacted: true });
     const archer = unit('E:a', 'enemy', 'archer', 5, 6.8, { engaged: true, contacted: true, strength: 700 });
-    expect(general.decide(view([ally, archer], { support: 'rescue', sight: 'r2' }, rider))?.aim).toBe('raid');
-    expect(general.decide(view([ally, archer], { support: 'rescue', sight: 'r3' }, rider))).toMatchObject({ aim: 'support', intent: { kind: 'attack', target: 'E:a' } });
+    expect(general.decide(view([ally, archer], { support: 'danger', sight: 'r2' }, rider))?.aim).toBe('raid');
+    expect(general.decide(view([ally, archer], { support: 'danger', sight: 'r3' }, rider))).toMatchObject({ aim: 'support', intent: { kind: 'attack', target: 'E:a' } });
   });
 
   it('迎撃：本陣に迫った敵でも、見えていなければ迎え撃たず、見えていれば迎え撃つ', () => {

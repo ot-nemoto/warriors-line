@@ -1288,13 +1288,13 @@ describe('上下を反転した対戦の対称性', () => {
   // 部隊に付ける個性と作戦（作戦を指定しなければ攻勢）
   type Assigned = Pick<UnitSetup, 'traits' | 'operation'>;
   const DEFENSE: Assigned = { operation: 'defense' };
-  const RESCUE: Assigned = { traits: { support: 'rescue', sight: 'r5' } };
-  const MIXED: Record<string, Assigned> = { c1: RESCUE, c2: RESCUE, c3: DEFENSE, a2: DEFENSE, a3: DEFENSE, a1: { traits: { support: 'reinforce' } } };
+  const RESCUE: Assigned = { traits: { support: 'danger', sight: 'r5' } };
+  const MIXED: Record<string, Assigned> = { c1: RESCUE, c2: RESCUE, c3: DEFENSE, a2: DEFENSE, a3: DEFENSE, a1: { traits: { support: 'efficient' } }, s1: { traits: { support: 'near' } } };
   // null はプリセットの個性・作戦のまま動かす
   const assignments: [string, ((id: string) => Assigned) | null][] = [
     ['プリセットどおり', null],
     ['全員 個性なし', () => ({})],
-    ['全員 救援', () => RESCUE],
+    ['全員 一番危険（索敵 超遠距離）', () => RESCUE],
     ['全員 守勢', () => DEFENSE],
     ['混成', (id) => MIXED[id] ?? {}],
   ];
