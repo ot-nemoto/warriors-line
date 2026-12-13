@@ -160,6 +160,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   const levelOf = (settings: DemoSettings, trait: TraitId): string => settings.traits[trait] ?? TRAITS[trait].defaultLevel;
   /**
    * 見る部隊の作戦・目標・個性を選ぶ欄（編成の画面と同じセグメントボタン。説明文は出さない。#155）。
+   * 作戦・目標（人が指示するもの）と個性（部隊の癖）は、見出し付きの枠に分ける（#161）。
    * 項目名の id に左右を入れ、ボタンの組の読み上げ名を「左の作戦」のようにする
    */
   function renderPick(i: number): void {
@@ -169,12 +170,16 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       `<div class="setting-row${disabled ? ' is-inactive' : ''}"><span class="setting-name" id="demo-${side}-${key}" aria-label="${boards[i].side}の${esc(name)}">${esc(name)}</span>
         ${segmented(`demo-${side}-${key}`, key, entries, current, { disabled })}</div>`;
     const entry = (value: string, label: string, isDefault: boolean): Segment => ({ value, label, title: `${label}${isDefault ? '（既定）' : ''}`, isDefault });
+    const group = (legend: string, rows: string[]) =>
+      `<fieldset class="rules-demo-group"><legend>${esc(legend)}</legend>${rows.join('')}</fieldset>`;
     boards[i].pick.innerHTML = [
-      row('operation', '作戦', OPERATION_IDS.map((op) => entry(op, OPERATIONS[op].name, op === DEFAULT_OPERATION)), settings.operation),
-      // 目標は攻勢の部隊だけに効くので、守勢のあいだは押せない（#148）
-      row('objective', '目標', OBJECTIVE_IDS.map((id) => entry(id, OBJECTIVES[id].name, id === DEFAULT_OBJECTIVE)), settings.objective, settings.operation !== 'offense'),
-      ...DEMO_TRAITS.map((trait) => row(trait, TRAITS[trait].name,
-        traitLevels(trait).map((lv) => entry(lv, levelName(trait, lv), lv === TRAITS[trait].defaultLevel)), levelOf(settings, trait))),
+      group('作戦', [
+        row('operation', '作戦', OPERATION_IDS.map((op) => entry(op, OPERATIONS[op].name, op === DEFAULT_OPERATION)), settings.operation),
+        // 目標は攻勢の部隊だけに効くので、守勢のあいだは押せない（#148）
+        row('objective', '目標', OBJECTIVE_IDS.map((id) => entry(id, OBJECTIVES[id].name, id === DEFAULT_OBJECTIVE)), settings.objective, settings.operation !== 'offense'),
+      ]),
+      group('個性', DEMO_TRAITS.map((trait) => row(trait, TRAITS[trait].name,
+        traitLevels(trait).map((lv) => entry(lv, levelName(trait, lv), lv === TRAITS[trait].defaultLevel)), levelOf(settings, trait)))),
     ].join('');
   }
 
