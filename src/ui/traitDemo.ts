@@ -1,6 +1,9 @@
 import type { Frame } from '../core/types';
 import { TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
-import { OBJECTIVE_IDS, OBJECTIVES, OPERATION_IDS, OPERATIONS, isObjective, isOperation, objectivePoint } from '../core/operations';
+import {
+  DEFAULT_OBJECTIVE, DEFAULT_OPERATION, OBJECTIVE_IDS, OBJECTIVES, OPERATION_IDS, OPERATIONS, isObjective, isOperation, objectivePoint,
+} from '../core/operations';
+import { enableSegmentKeys, segmented, type Segment } from './segmented';
 import { aimLabel } from '../data/aims';
 import {
   aimAt, battleUnitId, DEMO_TRAITS, demoConfig, demoSight, runTraitDemo, TRAIT_DEMOS, type DemoSettings, type TraitDemo,
@@ -42,13 +45,13 @@ export function traitDemoSection(): string {
       <div class="rules-demo-boards">
         <figure>
           <figcaption id="demo-left-title"></figcaption>
-          <div class="rules-demo-pick row" id="demo-left-pick"></div>
+          <div class="rules-demo-pick" id="demo-left-pick"></div>
           <canvas id="demo-left" role="img"></canvas>
           <p class="rules-demo-aim" id="demo-left-aim"></p>
         </figure>
         <figure>
           <figcaption id="demo-right-title"></figcaption>
-          <div class="rules-demo-pick row" id="demo-right-pick"></div>
+          <div class="rules-demo-pick" id="demo-right-pick"></div>
           <canvas id="demo-right" role="img"></canvas>
           <p class="rules-demo-aim" id="demo-right-aim"></p>
         </figure>
@@ -155,25 +158,32 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   const levelName = (trait: TraitId, lv: string) => traitLevelInfo(trait, lv as TraitLevel<TraitId>).name;
   /** 個性 trait の、見る部隊の段階（選んでいなければ既定の段階） */
   const levelOf = (settings: DemoSettings, trait: TraitId): string => settings.traits[trait] ?? TRAITS[trait].defaultLevel;
-  /** 欄 1 つ（作戦か個性）。見出しの「左」「右」は欄の読み上げ名に入らないので、aria-label に左右を入れる */
-  const field = (side: string, key: string, name: string, options: string) =>
-    `<label for="demo-${side}-${key}">${esc(name)}</label><select id="demo-${side}-${key}" data-pick="${key}" aria-label="${side === 'left' ? '左' : '右'}の${esc(name)}">${options}</select>`;
+  /**
+   * 見る部隊の作戦・目標・個性を選ぶ欄（編成の画面と同じセグメントボタン。説明文は出さない。#155）。
+   * 項目名の id に左右を入れ、ボタンの組の読み上げ名を「左の作戦」のようにする
+   */
+  function renderPick(i: number): void {
+    const side = i === 0 ? 'left' : 'right';
+    const settings = picks[i];
+    const row = (key: string, name: string, entries: Segment[], current: string, disabled = false) =>
+      `<div class="setting-row${disabled ? ' is-inactive' : ''}"><span class="setting-name" id="demo-${side}-${key}" aria-label="${boards[i].side}の${esc(name)}">${esc(name)}</span>
+        ${segmented(`demo-${side}-${key}`, key, entries, current, { disabled })}</div>`;
+    const entry = (value: string, label: string, isDefault: boolean): Segment => ({ value, label, title: `${label}${isDefault ? '（既定）' : ''}`, isDefault });
+    boards[i].pick.innerHTML = [
+      row('operation', '作戦', OPERATION_IDS.map((op) => entry(op, OPERATIONS[op].name, op === DEFAULT_OPERATION)), settings.operation),
+      // 目標は攻勢の部隊だけに効くので、守勢のあいだは押せない（#148）
+      row('objective', '目標', OBJECTIVE_IDS.map((id) => entry(id, OBJECTIVES[id].name, id === DEFAULT_OBJECTIVE)), settings.objective, settings.operation !== 'offense'),
+      ...DEMO_TRAITS.map((trait) => row(trait, TRAITS[trait].name,
+        traitLevels(trait).map((lv) => entry(lv, levelName(trait, lv), lv === TRAITS[trait].defaultLevel)), levelOf(settings, trait))),
+    ].join('');
+  }
 
   function selectDemo(id: string): void {
     demo = TRAIT_DEMOS.find((d) => d.id === id) ?? TRAIT_DEMOS[0];
     picks = [0, 1].map((i) => ({ ...demo.initial[i], traits: { ...demo.initial[i].traits } })) as [DemoSettings, DemoSettings];
     root.querySelector('#demo-scene')!.textContent = demo.scene;
     root.querySelector('#demo-point')!.textContent = demo.point;
-    boards.forEach((board, i) => {
-      const side = i === 0 ? 'left' : 'right';
-      const operation = field(side, 'operation', '作戦', OPERATION_IDS.map((op) =>
-        `<option value="${op}"${op === picks[i].operation ? ' selected' : ''}>${esc(OPERATIONS[op].name)}</option>`).join(''));
-      // 目標は攻勢の部隊だけに効くので、守勢のあいだは選べない（#148）
-      const objective = field(side, 'objective', '目標', OBJECTIVE_IDS.map((id) =>
-        `<option value="${id}"${id === picks[i].objective ? ' selected' : ''}>${esc(OBJECTIVES[id].name)}</option>`).join(''));
-      board.pick.innerHTML = operation + objective + DEMO_TRAITS.map((trait) => field(side, trait, TRAITS[trait].name, traitLevels(trait).map((lv) =>
-        `<option value="${lv}"${lv === levelOf(picks[i], trait) ? ' selected' : ''}>${esc(levelName(trait, lv))}</option>`).join(''))).join('');
-    });
+    boards.forEach((_, i) => renderPick(i));
     rerun();
   }
 
@@ -185,16 +195,6 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
     boards.forEach((board, i) => {
       // 見出しは左右だけにする（選んだ段階は、すぐ下の欄に出ている）。盤面の読み上げには、選んだ段階も入れる
       board.title.textContent = board.side;
-      // 選んだ作戦・段階の説明を、欄のツールチップに出す
-      for (const select of board.pick.querySelectorAll<HTMLSelectElement>('select')) {
-        const key = select.dataset.pick!;
-        if (key === 'objective') select.disabled = picks[i].operation !== 'offense';
-        select.title = key === 'operation'
-          ? OPERATIONS[picks[i].operation].description
-          : key === 'objective'
-          ? (picks[i].operation === 'offense' ? OBJECTIVES[picks[i].objective].description : '目標は、作戦が「攻勢」の部隊だけに効く')
-          : traitLevelInfo(key as TraitId, levelOf(picks[i], key as TraitId) as TraitLevel<TraitId>).description;
-      }
       const traitNames = DEMO_TRAITS.map((trait) => `${TRAITS[trait].name} ${levelName(trait, levelOf(picks[i], trait))}`);
       const objectiveName = picks[i].operation === 'offense' ? [`目標 ${OBJECTIVES[picks[i].objective].name}`] : [];
       board.summary = `${board.side}（${[`作戦 ${OPERATIONS[picks[i].operation].name}`, ...objectiveName, ...traitNames].join('・')}）`;
@@ -273,18 +273,32 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   }
 
   traitSelect?.addEventListener('change', () => selectDemo(traitSelect.value));
-  boards.forEach((board, i) => board.pick.addEventListener('change', (event) => {
-    const select = event.target as HTMLSelectElement;
-    const key = select.dataset.pick!;
+  /** 盤面 i の見る部隊の、項目 key（作戦・目標・個性）を value にし、欄を作り直して動かし直す。押したボタンにフォーカスを戻す */
+  function setPick(i: number, key: string, value: string): void {
+    // 選んでいるボタンを押し直しても、動かし直さない（再生を止めて最初に戻さないため。前の選択欄と同じ。#156 のレビュー）
+    const current = key === 'operation' ? picks[i].operation : key === 'objective' ? picks[i].objective : picks[i].traits[key as TraitId] ?? TRAITS[key as TraitId]?.defaultLevel;
+    if (current === value) return;
     if (key === 'operation') {
-      if (isOperation(select.value)) picks[i] = { ...picks[i], operation: select.value };
+      if (!isOperation(value)) return;
+      picks[i] = { ...picks[i], operation: value };
     } else if (key === 'objective') {
-      if (isObjective(select.value)) picks[i] = { ...picks[i], objective: select.value };
-    } else {
-      picks[i] = { ...picks[i], traits: { ...picks[i].traits, [key]: select.value } };
-    }
+      if (!isObjective(value) || picks[i].operation !== 'offense') return;
+      picks[i] = { ...picks[i], objective: value };
+    } else if ((DEMO_TRAITS as readonly string[]).includes(key) && Object.hasOwn(TRAITS[key as TraitId].levels, value)) {
+      picks[i] = { ...picks[i], traits: { ...picks[i].traits, [key]: value } };
+    } else return;
+    renderPick(i);
     rerun();
-  }));
+    boards[i].pick.querySelector<HTMLButtonElement>(`[data-field="${CSS.escape(key)}"][data-value="${CSS.escape(value)}"]`)?.focus({ preventScroll: true });
+  }
+
+  boards.forEach((board, i) => {
+    board.pick.addEventListener('click', (event) => {
+      const segment = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-field][data-value]');
+      if (segment && !segment.disabled) setPick(i, segment.dataset.field!, segment.dataset.value!);
+    });
+    enableSegmentKeys(board.pick, (key, value) => setPick(i, key, value));
+  });
   playBtn.addEventListener('click', () => {
     if (!playing && t >= end()) t = 0;
     playing = !playing;

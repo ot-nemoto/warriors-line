@@ -1,4 +1,5 @@
 import './style.css';
+import { enableSegmentKeys, segmented, type Segment } from './segmented';
 import { EPS } from '../core/config';
 import { dist, initialHeading } from '../core/geometry';
 import { runBattle, type BattleEvent } from '../core/simulation';
@@ -298,28 +299,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return units.every((unit) => value(unit) === first) ? first : undefined;
   }
 
-  /** セグメントボタンの 1 つの選択肢 */
-  interface Segment { value: string; label: string; title?: string; isDefault?: boolean }
-
-  /**
-   * 兵種・個性の段階を選ぶセグメントボタン（全選択肢を横に並べ、選んだものを強調する）。
-   * field は、兵種なら 'type'、個性ならその個性の ID。矢印キーで前後の選択肢へ移れる。
-   * 複数の部隊で値が異なるとき（current が undefined）は、どれも選ばず「部隊ごとに異なる」と添える
-   */
-  function segmented(labelId: string, field: string, entries: Segment[], current: string | undefined): string {
-    const buttons = entries.map(({ value, label, title, isDefault }, index) => {
-      const checked = value === current;
-      const focusable = checked || (current === undefined && index === 0);
-      return `<button type="button" role="radio" class="segment${isDefault ? ' is-default' : ''}"
-        data-field="${esc(field)}" data-value="${esc(value)}" aria-checked="${checked}" tabindex="${focusable ? 0 : -1}"
-        ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</button>`;
-    }).join('');
-    // 値がそろっていないことは、スクリーンリーダーにも伝える（aria-describedby）
-    const mixed = current === undefined;
-    return `<div class="segmented" role="radiogroup" aria-labelledby="${labelId}"${mixed ? ` aria-describedby="${labelId}-mixed"` : ''}>${buttons}</div>
-      ${mixed ? `<span class="small segment-mixed" id="${labelId}-mixed">部隊ごとに異なる</span>` : ''}`;
-  }
-
   /** 軍 side のタブの中身：部隊の一覧・追加と削除・プリセットの読み込み・選んだ部隊の兵種と個性 */
   function renderArmyControls(side: Side): void {
     const army = armyOf(side).units;
@@ -576,18 +555,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       container.querySelector<HTMLButtonElement>(`[data-select-unit="${button.dataset.selectUnit}"]`)?.focus({ preventScroll: true });
     });
     // セグメントボタンの中は、矢印キーで前後の選択肢へ移り、それを選ぶ（ラジオボタンと同じ）
-    container.addEventListener('keydown', (event) => {
-      const ev = event as KeyboardEvent;
-      const segment = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-field][data-value]');
-      // Alt＋← などのブラウザの操作は、そのままにする
-      if (!segment || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[ev.key];
-      if (step === undefined) return;
-      ev.preventDefault();
-      const siblings = [...segment.parentElement!.querySelectorAll<HTMLButtonElement>('[data-value]')];
-      const next = siblings[(siblings.indexOf(segment) + step + siblings.length) % siblings.length];
-      setField(side, next.dataset.field!, next.dataset.value!);
-    });
+    enableSegmentKeys(container, (field, value) => setField(side, field, value));
     container.addEventListener('change', (ev) => {
       // 選択欄は、プリセットの欄だけ（兵種・個性はセグメントボタン）
       const control = ev.target;

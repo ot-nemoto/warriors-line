@@ -159,7 +159,11 @@
 .rules-demo-boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .rules-demo-boards figure { margin: 0; }
 .rules-demo-boards figcaption { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
-.rules-demo-pick { align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin-bottom: 6px; }
+.rules-demo-pick { display: grid; gap: 4px; margin-bottom: 6px; }
+/* 見本で押せない欄（守勢の盤面の目標）は、編成の画面の効かない個性と同じく薄くする（#155） */
+.rules-demo-pick .is-inactive .setting-name,
+.rules-demo-pick .is-inactive .segmented { opacity: 0.55; }
+.rules-demo-pick .segment:disabled { cursor: default; }
 .rules-demo-boards canvas { width: 100%; height: auto; display: block; }
 .rules-demo-aim { font-size: 13px; font-weight: 650; margin: 4px 0 0; min-height: 1.65em; }
 .rules-demo-legend { font-size: 12px; color: #444; }
