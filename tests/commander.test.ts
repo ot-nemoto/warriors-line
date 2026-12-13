@@ -828,7 +828,7 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
   }));
   const target = (order: ReturnType<typeof decide>) => (order?.intent.kind === 'attack' ? order.intent.target : undefined);
 
-  it('既定は指示で、索敵時の段階にかかわらず、見えた敵には向かわない（#172）', () => {
+  it('既定は忠実で、索敵時の段階にかかわらず、見えた敵には向かわない（#172）', () => {
     expect(resolveTraits({}).orders).toBe('faithful');
     expect(resolveTraits({}).onSight).toBe('attack');
     for (const level of traitLevels('onSight')) {
@@ -934,7 +934,7 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     return { x: round(at.x + (me.x - at.x) / length * d), y: round(at.y + (me.y - at.y) / length * d) };
   };
 
-  it('目標の地点に着いたあとも、索敵時が効く（指示なら敵の本陣へ、互角以上なら攻めるなら見えている敵へ。#170・#172）', () => {
+  it('目標の地点に着いたあとも、索敵時が効く（忠実なら敵の本陣へ、互角以上なら攻めるなら見えている敵へ。#170・#172）', () => {
     expect(decide({ orders: 'faithful', onSight: 'even' })?.aim).toBe('raid');
     expect(decide({ onSight: 'even' })).toMatchObject({ aim: 'even', intent: { kind: 'attack', target: 'E:guard' } });
     expect(decide({ onSight: 'favorable' })?.aim).toBe('raid');
