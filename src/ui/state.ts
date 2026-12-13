@@ -127,7 +127,7 @@ const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, { traits: TraitSetup; ope
   guard: { traits: {}, operation: 'defense', dropped: ['support'] },
 };
 
-/** 初期状態：青は槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通す）。赤は最初のプリセット */
+/** 初期状態：青は槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通し、助けに行ける味方の戦いがあれば援護する（援護の既定は一番危険。#174））。赤は最初のプリセット */
 export function defaultPlan(): PlayerPlan {
   const types: UnitType[] = ['spear', 'spear', 'spear', 'spear', 'cavalry', 'cavalry', 'cavalry', 'archer', 'archer', 'archer'];
   const units: UnitSetup[] = types.map((type, i) => ({

@@ -26,7 +26,7 @@ describe('保存した作戦の読み込み', () => {
     vi.stubGlobal('localStorage', { getItem: (key: string) => items[key] ?? null, setItem: () => undefined });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('初期状態の部隊は、すべて武将が付き、個性を持たない（敵の本陣へ押し通す）', () => {
+  it('初期状態の部隊は、すべて武将が付き、個性を持たない（すべて既定の段階）', () => {
     expect(defaultPlan().army.units.every((unit) => unit.commanderId === GENERAL_ID && unit.traits === undefined)).toBe(true);
   });
 
