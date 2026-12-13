@@ -275,6 +275,9 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   traitSelect?.addEventListener('change', () => selectDemo(traitSelect.value));
   /** 盤面 i の見る部隊の、項目 key（作戦・目標・個性）を value にし、欄を作り直して動かし直す。押したボタンにフォーカスを戻す */
   function setPick(i: number, key: string, value: string): void {
+    // 選んでいるボタンを押し直しても、動かし直さない（再生を止めて最初に戻さないため。前の選択欄と同じ。#156 のレビュー）
+    const current = key === 'operation' ? picks[i].operation : key === 'objective' ? picks[i].objective : picks[i].traits[key as TraitId] ?? TRAITS[key as TraitId]?.defaultLevel;
+    if (current === value) return;
     if (key === 'operation') {
       if (!isOperation(value)) return;
       picks[i] = { ...picks[i], operation: value };
