@@ -286,7 +286,7 @@ describe('武将', () => {
 
   it('個性は自前の指定だけを読み、武将が書き換えても部隊の個性は変わらない', () => {
     // 継承したプロパティは、検証（traitErrors）と同じく読まない
-    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'none', protect: 'normal' });
+    expect(resolveTraits(Object.create({ sight: 'r5' }))).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective' });
     const traits = resolveTraits({ sight: 'r1' });
     expect(Object.isFrozen(traits)).toBe(true);
     expect(() => { (traits as { sight: string }).sight = 'r5'; }).toThrow(TypeError);
@@ -309,9 +309,9 @@ describe('武将', () => {
       enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 5, y: 9 }, commanderId: 'spy', traits: { protect: 'early' } }]),
     };
     runBattle(setup, makeConfig({ timeLimit: 0.1 }), { spy });
-    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'none', protect: 'normal' });
-    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'none', protect: 'normal' });
-    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'none', protect: 'early' });
+    expect(seen.get('P:careful')).toEqual({ sight: 'r5', support: 'none', protect: 'normal', onSight: 'objective' });
+    expect(seen.get('P:plain')).toEqual({ sight: 'r2', support: 'none', protect: 'normal', onSight: 'objective' });
+    expect(seen.get('E:e')).toEqual({ sight: 'r2', support: 'none', protect: 'early', onSight: 'objective' });
   });
 
   it('どちらの軍の武将にも、自軍の本陣が下に見え、返した経路は軍に合わせて戻される', () => {
@@ -670,7 +670,7 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
   });
 
   it('迎え撃ちは、援護より先に選ぶ（同じ点数で、優先順が先頭）', () => {
-    expect(AIM_PRIORITY).toEqual(['defend', 'support', 'post', 'objective', 'raid']);
+    expect(AIM_PRIORITY).toEqual(['defend', 'support', 'post', 'attack', 'favorable', 'even', 'halt', 'withdraw', 'objective', 'raid']);
     // 騎馬の守勢の部隊。左で味方の槍が弓と戦い、救援が要る（弓は自分から 2.2 マスで、迎撃「慎重」の 2 マスの外）
     const rider = { ...self, type: 'cavalry' as const };
     const ally: UnitView = { ...self, id: 'P:a', pos: { x: 3, y: 2 }, engaged: true };
@@ -801,5 +801,70 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
   it('存在しない目標は、検証でエラーになる', () => {
     expect(validateArmy(soloArmy([{ id: 'u', type: 'spear', pos: { x: 5, y: 1 }, objective: 'back' as Objective }]), 'player', makeConfig()))
       .toContain('存在しない目標: u (back)');
+  });
+});
+
+describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点に着くまでに敵が見えたときの動き', () => {
+  const ENEMY_GOAL = { x: 5, y: 10 };
+  const self: UnitView = {
+    id: 'P:me', side: 'player', type: 'cavalry', pos: { x: 5, y: 2 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
+  };
+  const enemy = (id: string, type: UnitView['type'], x: number, y: number): UnitView => ({
+    id, side: 'enemy', type, pos: { x, y }, heading: -Math.PI / 2, strength: 1000, engaged: false, contacted: false, moving: false,
+  });
+  // 槍隊（騎馬に強い）が一番近く、弓隊（騎馬に弱い）、騎馬隊（互角）の順
+  const spear = enemy('E:spear', 'spear', 5, 4);
+  const archer = enemy('E:archer', 'archer', 3, 4.5);
+  const cavalry = enemy('E:cavalry', 'cavalry', 7, 4.5);
+  const decide = (
+    onSight: TraitLevel<'onSight'>,
+    { units = [spear, archer, cavalry], operation = 'offense' as Operation, objective = 'base' as Objective, objectiveReached = false,
+      currentAim = undefined as AimId | undefined, currentIntent = undefined as OrderIntent | undefined } = {},
+  ) => general.decide(battlefieldViewFor(self, [self, ...units], {
+    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ onSight }), sightRange: 3.5, operation, objective, objectiveReached,
+    goals: { player: { x: 5, y: 0 }, enemy: ENEMY_GOAL }, currentAim, currentIntent,
+  }));
+  const target = (order: ReturnType<typeof decide>) => (order?.intent.kind === 'attack' ? order.intent.target : undefined);
+
+  it('既定は目標優先で、見えた敵には向かわない', () => {
+    expect(resolveTraits({}).onSight).toBe('objective');
+    expect(decide('objective')?.aim).toBe('raid');
+  });
+
+  it('攻めるは一番近い敵、有利なら攻めるは相性の良い敵、互角以上なら攻めるは相性が互角以上の一番近い敵へ向かう', () => {
+    expect([decide('attack')?.aim, target(decide('attack'))]).toEqual(['attack', 'E:spear']);
+    expect([decide('favorable')?.aim, target(decide('favorable'))]).toEqual(['favorable', 'E:archer']);
+    // 互角以上なら、一番近い槍隊（相性が悪い）を飛ばして、騎馬隊（互角）へ向かう
+    expect(target(decide('even', { units: [spear, cavalry] }))).toBe('E:cavalry');
+  });
+
+  it('向かう相手がいなければ（有利なら攻めるで、相性の悪い敵しか見えない）、目標へ進む', () => {
+    expect(decide('favorable', { units: [spear] })?.aim).toBe('raid');
+    expect(decide('even', { units: [spear] })?.aim).toBe('raid');
+  });
+
+  it('向かっている敵が見えている間は、より近い敵が現れても、その敵を追い続ける', () => {
+    const order = decide('attack', { currentAim: 'attack', currentIntent: { kind: 'attack', target: 'E:cavalry' } });
+    expect(target(order)).toBe('E:cavalry');
+  });
+
+  it('止まるは、一番近い敵の方を向いてその場で止まる。引くは、一番近い敵から離れる向きに下がる', () => {
+    expect(decide('stop')).toEqual({ aim: 'halt', intent: { kind: 'hold', face: 'E:spear' }, path: [], reaction: 'hold' });
+    expect(decide('retreat')).toEqual({ aim: 'withdraw', intent: { kind: 'move', point: { x: 5, y: 1 } }, path: [{ x: 5, y: 1 }], reaction: 'retreat' });
+  });
+
+  it.each(['attack', 'favorable', 'even', 'stop', 'retreat'] as const)('%s: 敵が見えていなければ目標へ進む', (level) => {
+    expect(decide(level, { units: [] })?.aim).toBe('raid');
+    expect(decide(level, { units: [], objective: 'left' })?.aim).toBe('objective');
+  });
+
+  it.each(['attack', 'favorable', 'even', 'stop', 'retreat'] as const)('%s: 目標の地点に着いたあとと、守勢の部隊には効かない', (level) => {
+    expect(decide(level, { objective: 'left', objectiveReached: true })?.aim).toBe('raid');
+    expect(decide(level, { operation: 'defense' })?.aim).not.toMatch(/^(attack|favorable|even|halt|withdraw)$/);
+  });
+
+  it('索敵時は、攻勢の部隊にだけ効く（画面の注記）', () => {
+    expect(traitInEffect(resolveTraits({}), 'offense', 'onSight')).toBe(true);
+    expect(traitInEffect(resolveTraits({}), 'defense', 'onSight')).toBe(false);
   });
 });
