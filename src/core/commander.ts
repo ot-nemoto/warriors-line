@@ -1,6 +1,6 @@
 import { DEFAULT_CONFIG, EPS, type DamageMode, type GameConfig } from './config';
 import { dist } from './geometry';
-import { DEFAULT_OPERATION, type Operation } from './operations';
+import { DEFAULT_OBJECTIVE, DEFAULT_OPERATION, type Objective, type Operation } from './operations';
 import type { Traits } from './traits';
 import type { Reaction, Side, UnitType, Vec } from './types';
 
@@ -88,6 +88,10 @@ export interface BattlefieldView {
   traits: Traits;
   /** 自分の部隊の作戦（指定がなければ攻勢） */
   operation: Operation;
+  /** 自分の部隊の目標（指定がなければ本陣。地点は src/core/operations.ts の objectivePoint） */
+  objective: Objective;
+  /** 自分の部隊が、目標の地点に一度でも着いたか（地点から OBJECTIVE_REACH 以内に入ったか。着いたあとは敵の本陣へ向かう） */
+  objectiveReached: boolean;
   /** 個性「索敵」の段階に応じた索敵範囲（マス）。部隊の中心から、この距離以内の敵が見えている */
   sightRange: number;
   /** 戦いの先を見積もるための、戦闘の決まり（#138） */
@@ -133,7 +137,7 @@ export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
   context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'reactionRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'sightRange'>
-    & Partial<Pick<BattlefieldView, 'operation' | 'combat'>> & { goals: Record<Side, Vec> },
+    & Partial<Pick<BattlefieldView, 'operation' | 'objective' | 'objectiveReached' | 'combat'>> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -148,6 +152,8 @@ export function battlefieldViewFor(
     traits: context.traits,
     // 作戦を指定しなければ攻勢（UnitSetup と同じ）
     operation: context.operation ?? DEFAULT_OPERATION,
+    objective: context.objective ?? DEFAULT_OBJECTIVE,
+    objectiveReached: context.objectiveReached ?? false,
     sightRange: context.sightRange,
     // 指定がなければ、既定の設定の決まり
     combat: context.combat ?? combatRulesOf(DEFAULT_CONFIG),

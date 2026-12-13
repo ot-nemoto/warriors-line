@@ -6,7 +6,9 @@ import type { OrderIntent } from '../core/commander';
 import type { BattleSetup, Frame, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange, validateArmy } from '../core/validate';
 import { resolveTraits, TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
-import { DEFAULT_OPERATION, isOperation, OPERATION_IDS, OPERATIONS, resolveOperation } from '../core/operations';
+import {
+  DEFAULT_OBJECTIVE, DEFAULT_OPERATION, isObjective, isOperation, OBJECTIVE_IDS, OBJECTIVES, OPERATION_IDS, OPERATIONS, resolveObjective, resolveOperation,
+} from '../core/operations';
 import { aimLabel } from '../data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
@@ -124,7 +126,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
             </div>
           </div>
           <h3 class="army-heading" id="army-heading">両軍の部隊</h3>
-          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・作戦・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、作戦が攻勢（既定）なら敵の本陣を、守勢なら自軍の本陣の前を守ります。</p>
+          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・作戦・目標・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、作戦が攻勢（既定）なら敵の本陣を（目標を選べば、敵の本陣の周りの地点を経由して）目指し、守勢なら自軍の本陣の前を守ります。</p>
           <div class="setup-tabs" role="tablist" aria-labelledby="army-heading">
             ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
@@ -341,8 +343,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
           ${segmented(`${side}-type`, 'type', (Object.keys(TYPE_NAME) as UnitType[]).map((type) => ({ value: type, label: TYPE_NAME[type] })), sharedValue(units, (unit) => unit.type))}
         </div>
         ${operationControl(units, side)}
+        ${objectiveControl(units, side)}
         ${traitControls(units, side)}
-      </div>` : '<p class="small">部隊を選ぶと、兵種・作戦・個性を変えられます。</p>'}`;
+      </div>` : '<p class="small">部隊を選ぶと、兵種・作戦・目標・個性を変えられます。</p>'}`;
   }
 
   /** 部隊の個性の段階（指定がなければ既定の段階） */
@@ -354,7 +357,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     protect: '作戦が「守勢」の部隊',
-    target: '作戦が「攻勢」の部隊',
+    engage: '作戦が「攻勢」の部隊',
   };
 
   /** 選んだ部隊の作戦の選択欄（個性とは別の欄）。prefix は、軍ごとの欄で id を分けるため */
@@ -366,6 +369,32 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     return `<div class="setting-row operation-control"><span class="setting-name" id="${prefix}-operation">作戦</span>
       ${segmented(`${prefix}-operation`, 'operation', options, current)}
       <p class="small trait-description">${current === undefined ? '軍として、武将ごとに攻勢か守勢かを決める。' : `<strong>${esc(OPERATIONS[current].name)}</strong>：${esc(OPERATIONS[current].description)}`}</p>
+    </div>`;
+  }
+
+  /**
+   * 選んだ部隊の目標の選択欄（作戦のすぐ下。#148）。目標は攻勢の部隊だけに効くので、選んだ部隊が全部攻勢のときだけ選べる。
+   * prefix は、軍ごとの欄で id を分けるため
+   */
+  function objectiveControl(units: UnitSetup[], prefix: string): string {
+    const offense = units.every((unit) => resolveOperation(unit.operation) === 'offense');
+    if (!offense) {
+      return `<div class="setting-row objective-control is-inactive"><span class="setting-name">目標</span>
+        <p class="small trait-applies">目標は、作戦が「攻勢」の部隊だけに選べます。</p>
+      </div>`;
+    }
+    const current = sharedValue(units, (unit) => resolveObjective(unit.objective));
+    const options: Segment[] = OBJECTIVE_IDS.map((id) => ({
+      value: id, label: OBJECTIVES[id].name, title: `${OBJECTIVES[id].name}${id === DEFAULT_OBJECTIVE ? '（既定）' : ''}`, isDefault: id === DEFAULT_OBJECTIVE,
+    }));
+    // 個性「交戦」が敵の部隊は、目標の敵が見えないあいだ今の列のまま真っすぐ進むので、目標の地点を使わない
+    const engaging = units.filter((unit) => traitLevelOf(unit, 'engage') !== 'base').length;
+    const note = engaging === 0 ? ''
+      : `${engaging === units.length ? (units.length > 1 ? '選んだ部隊' : 'この部隊') : `選んだ部隊のうち ${engaging} 部隊`}は、個性「交戦」が本陣ではないので、目標の地点を使いません。`;
+    return `<div class="setting-row objective-control"><span class="setting-name" id="${prefix}-objective">目標</span>
+      ${segmented(`${prefix}-objective`, 'objective', options, current)}
+      ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
+      <p class="small trait-description">敵の本陣のどこから攻め込むか（左右は画面の左右）。${current === undefined ? '' : `<strong>${esc(OBJECTIVES[current].name)}</strong>：${esc(OBJECTIVES[current].description)}`}</p>
     </div>`;
   }
 
@@ -493,7 +522,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   }
 
   /**
-   * 軍 side の選んだ部隊の兵種（field が 'type'）か作戦（field が 'operation'）か個性（field が個性の ID）を、value にそろえる。
+   * 軍 side の選んだ部隊の兵種（field が 'type'）か作戦（field が 'operation'）か目標（field が 'objective'）か個性（field が個性の ID）を、value にそろえる。
    * 欄を作り直したあと、押したボタンにフォーカスを戻す
    */
   function setField(side: Side, field: string, value: string): void {
@@ -507,6 +536,14 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       for (const unit of units) {
         if (value === DEFAULT_OPERATION) delete unit.operation;
         else unit.operation = value;
+        // 目標は攻勢の部隊だけに効くので、守勢にしたら外す（#148）
+        if (value !== 'offense') delete unit.objective;
+      }
+    } else if (field === 'objective') {
+      if (!isObjective(value)) return;
+      for (const unit of units) {
+        if (value === DEFAULT_OBJECTIVE) delete unit.objective;
+        else unit.objective = value;
       }
     } else if (Object.hasOwn(TRAITS, field) && Object.hasOwn(TRAITS[field as TraitId].levels, value)) {
       for (const unit of units) unit.traits = { ...unit.traits, [field]: value };

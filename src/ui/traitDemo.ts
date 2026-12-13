@@ -1,6 +1,6 @@
 import type { Frame } from '../core/types';
 import { TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
-import { OPERATION_IDS, OPERATIONS, isOperation } from '../core/operations';
+import { OBJECTIVE_IDS, OBJECTIVES, OPERATION_IDS, OPERATIONS, isObjective, isOperation, objectivePoint } from '../core/operations';
 import { aimLabel } from '../data/aims';
 import {
   aimAt, battleUnitId, DEMO_TRAITS, demoConfig, demoSight, runTraitDemo, TRAIT_DEMOS, type DemoSettings, type TraitDemo,
@@ -21,6 +21,8 @@ const REASON: Record<string, string> = { goal: '本陣に着いた', annihilatio
 const WINNER: Record<string, string> = { player: '味方', enemy: '敵', draw: '引き分け' };
 /** 個性の段階の距離の円の色（索敵範囲の橙と見分ける。rules.css の .rules-demo-range と同じ色） */
 const LEVEL_RANGE_COLOR = '#2e8b57';
+/** 目標の地点の印の色（rules.css の .rules-demo-objective と同じ色） */
+const OBJECTIVE_COLOR = '#7b3fa0';
 
 type DemoRun = ReturnType<typeof runTraitDemo>;
 
@@ -28,7 +30,7 @@ export function traitDemoSection(): string {
   return `
     <section class="rules-card rules-demo" aria-labelledby="demo-title">
       <h2 id="demo-title">個性の見本</h2>
-      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の作戦と個性（${DEMO_TRAITS.map((trait) => TRAITS[trait].name).join('・')}）を選んで動かします。見る部隊だけに武将と作戦・個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま選んだ作戦・個性の違いの効き目です。選べない個性と、ルールは既定の値で動かします。</p>
+      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の作戦・目標と個性（${DEMO_TRAITS.map((trait) => TRAITS[trait].name).join('・')}）を選んで動かします（目標は攻勢のときだけ選べます）。見る部隊だけに武将と作戦・目標・個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます。左右の違いが、そのまま選んだ作戦・個性の違いの効き目です。選べない個性と、ルールは既定の値で動かします。</p>
       ${TRAIT_DEMOS.length > 1 ? `<div class="rules-demo-choice row">
         <label for="demo-trait">見本</label>
         <select id="demo-trait">${TRAIT_DEMOS.map((demo) => `<option value="${demo.id}">${esc(demo.name)}</option>`).join('')}</select>
@@ -84,6 +86,28 @@ function drawTrail(ctx: CanvasRenderingContext2D, view: View, frames: readonly F
   ctx.restore();
 }
 
+/** 目標の地点の印（紫の×） */
+function drawObjective(ctx: CanvasRenderingContext2D, view: View, point: Vec): void {
+  const c = view.toScreen(point);
+  const size = 0.25 * VIEW.scale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(c.x - size, c.y - size);
+  ctx.lineTo(c.x + size, c.y + size);
+  ctx.moveTo(c.x + size, c.y - size);
+  ctx.lineTo(c.x - size, c.y + size);
+  ctx.strokeStyle = OBJECTIVE_COLOR;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 見る部隊（プレイヤー側。敵の本陣は盤面の上の中央）の目標の地点。攻勢でないか、目標が本陣なら undefined */
+function demoObjectivePoint(settings: DemoSettings, cfg: GameConfig): Vec | undefined {
+  if (settings.operation !== 'offense') return undefined;
+  return objectivePoint(settings.objective, { x: cfg.fieldSize / 2, y: cfg.fieldSize });
+}
+
 /** 個性の段階の距離の円（緑の破線） */
 function drawLevelRange(ctx: CanvasRenderingContext2D, view: View, center: Vec, radius: number): void {
   const c = view.toScreen(center);
@@ -118,7 +142,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
 
   let demo: TraitDemo = TRAIT_DEMOS[0];
   /** 左右の盤面の、見る部隊の作戦と個性 */
-  let picks: [DemoSettings, DemoSettings] = [{ operation: 'offense', traits: {} }, { operation: 'offense', traits: {} }];
+  let picks: [DemoSettings, DemoSettings] = [{ operation: 'offense', objective: 'base', traits: {} }, { operation: 'offense', objective: 'base', traits: {} }];
   let runs: [DemoRun, DemoRun] | undefined;
   let view: View | undefined;
   let t = 0;
@@ -137,14 +161,17 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
 
   function selectDemo(id: string): void {
     demo = TRAIT_DEMOS.find((d) => d.id === id) ?? TRAIT_DEMOS[0];
-    picks = [0, 1].map((i) => ({ operation: demo.initial[i].operation, traits: { ...demo.initial[i].traits } })) as [DemoSettings, DemoSettings];
+    picks = [0, 1].map((i) => ({ ...demo.initial[i], traits: { ...demo.initial[i].traits } })) as [DemoSettings, DemoSettings];
     root.querySelector('#demo-scene')!.textContent = demo.scene;
     root.querySelector('#demo-point')!.textContent = demo.point;
     boards.forEach((board, i) => {
       const side = i === 0 ? 'left' : 'right';
       const operation = field(side, 'operation', '作戦', OPERATION_IDS.map((op) =>
         `<option value="${op}"${op === picks[i].operation ? ' selected' : ''}>${esc(OPERATIONS[op].name)}</option>`).join(''));
-      board.pick.innerHTML = operation + DEMO_TRAITS.map((trait) => field(side, trait, TRAITS[trait].name, traitLevels(trait).map((lv) =>
+      // 目標は攻勢の部隊だけに効くので、守勢のあいだは選べない（#148）
+      const objective = field(side, 'objective', '目標', OBJECTIVE_IDS.map((id) =>
+        `<option value="${id}"${id === picks[i].objective ? ' selected' : ''}>${esc(OBJECTIVES[id].name)}</option>`).join(''));
+      board.pick.innerHTML = operation + objective + DEMO_TRAITS.map((trait) => field(side, trait, TRAITS[trait].name, traitLevels(trait).map((lv) =>
         `<option value="${lv}"${lv === levelOf(picks[i], trait) ? ' selected' : ''}>${esc(levelName(trait, lv))}</option>`).join(''))).join('');
     });
     rerun();
@@ -161,12 +188,16 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       // 選んだ作戦・段階の説明を、欄のツールチップに出す
       for (const select of board.pick.querySelectorAll<HTMLSelectElement>('select')) {
         const key = select.dataset.pick!;
+        if (key === 'objective') select.disabled = picks[i].operation !== 'offense';
         select.title = key === 'operation'
           ? OPERATIONS[picks[i].operation].description
+          : key === 'objective'
+          ? (picks[i].operation === 'offense' ? OBJECTIVES[picks[i].objective].description : '目標は、作戦が「攻勢」の部隊だけに効く')
           : traitLevelInfo(key as TraitId, levelOf(picks[i], key as TraitId) as TraitLevel<TraitId>).description;
       }
       const traitNames = DEMO_TRAITS.map((trait) => `${TRAITS[trait].name} ${levelName(trait, levelOf(picks[i], trait))}`);
-      board.summary = `${board.side}（${[`作戦 ${OPERATIONS[picks[i].operation].name}`, ...traitNames].join('・')}）`;
+      const objectiveName = picks[i].operation === 'offense' ? [`目標 ${OBJECTIVES[picks[i].objective].name}`] : [];
+      board.summary = `${board.side}（${[`作戦 ${OPERATIONS[picks[i].operation].name}`, ...objectiveName, ...traitNames].join('・')}）`;
       board.ctx = setupCanvas(board.canvas, view!);
       board.canvas.style.width = '';
     });
@@ -191,6 +222,9 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       if (label) parts.push(`<span class="rules-demo-range">緑の破線</span>＝${esc(label)}（${sizes((settings) => demo.range!(settings, { x: 0, y: 0 })?.radius)}）`);
       if (demo.noRangeNote && ranges.some((range) => range === undefined)) parts.push(esc(demo.noRangeNote));
     }
+    if (picks.some((settings) => demoObjectivePoint(settings, cfg))) {
+      parts.push('<span class="rules-demo-objective">紫の×</span>＝見る部隊の目標の地点（ここを経由して敵の本陣へ入る）');
+    }
     return parts.join('　');
   }
 
@@ -206,6 +240,8 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       // 段階の距離の円（見る部隊が中心の円は、見る部隊が全滅していれば range が undefined を返す）
       const range = demo.range?.(picks[i], self);
       if (range) drawLevelRange(ctx!, view!, range.center, range.radius);
+      const objective = demoObjectivePoint(picks[i], view!.cfg);
+      if (objective) drawObjective(ctx!, view!, objective);
       drawTrail(ctx!, view!, run.frames, subject, f);
       for (const u of f.units) drawUnit(ctx!, view!, u, u.heading, u.side, u.type, u.strength, { selected: u.id === subject });
       const label = aimLabel(aimAt(run.events, subject, f.time));
@@ -242,6 +278,8 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
     const key = select.dataset.pick!;
     if (key === 'operation') {
       if (isOperation(select.value)) picks[i] = { ...picks[i], operation: select.value };
+    } else if (key === 'objective') {
+      if (isObjective(select.value)) picks[i] = { ...picks[i], objective: select.value };
     } else {
       picks[i] = { ...picks[i], traits: { ...picks[i].traits, [key]: select.value } };
     }

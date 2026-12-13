@@ -165,6 +165,7 @@
 .rules-demo-legend { font-size: 12px; color: #444; }
 .rules-demo-sight { color: #c26a12; font-weight: 650; }
 .rules-demo-range { color: #2e8b57; font-weight: 650; }
+.rules-demo-objective { color: #7b3fa0; font-weight: 650; }
 .rules-demo-controls { align-items: center; gap: 8px; flex-wrap: wrap; }
 .rules-demo-controls output { font-variant-numeric: tabular-nums; margin-left: auto; }
 #demo-seek { width: 100%; margin-top: 8px; }

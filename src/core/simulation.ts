@@ -1,6 +1,6 @@
 import { battlefieldViewFor, combatRulesOf, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
-import { resolveOperation, type Operation } from './operations';
+import { OBJECTIVE_REACH, objectivePoint, resolveObjective, resolveOperation, type Objective, type Operation } from './operations';
 import { resolveTraits, type Traits } from './traits';
 import { add, dist, headingOf, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
 import type {
@@ -66,6 +66,10 @@ interface UnitState {
   traits: Traits;
   /** 部隊の作戦（指定がなければ攻勢） */
   operation: Operation;
+  /** 部隊の目標（指定がなければ本陣） */
+  objective: Objective;
+  /** 目標の地点に一度でも着いたか（武将の判断のときに確かめる） */
+  objectiveReached: boolean;
   /** 割り当てた武将。いれば path と reaction を武将が決める */
   commander?: Commander;
   orderIntent?: OrderIntent;
@@ -183,6 +187,8 @@ export class Simulation {
         detour: null,
         traits: resolveTraits(unit.traits),
         operation: resolveOperation(unit.operation),
+        objective: resolveObjective(unit.objective),
+        objectiveReached: false,
         ...(commander && { commander }),
       });
     }
@@ -389,8 +395,18 @@ export class Simulation {
       player: { player: this.toCommander(this.goals.player, 'player'), enemy: this.toCommander(this.goals.enemy, 'player') },
       enemy: { player: this.toCommander(this.goals.player, 'enemy'), enemy: this.toCommander(this.goals.enemy, 'enemy') },
     };
+    // 目標の地点に着いたかを、判断の前に確かめる（一度着いたら、そのあとは敵の本陣へ向かう。#148）
+    units.forEach((u, i) => {
+      if (u.objectiveReached || !u.commander) return;
+      // goals の外側は見る軍、内側はどちらの軍の本陣か。部隊にとっての敵の本陣は、相手の軍の本陣（#149 のレビュー）
+      const point = objectivePoint(u.objective, goals[u.side][u.side === 'player' ? 'enemy' : 'player']);
+      if (point && dist(views[u.side][i].pos, point) <= OBJECTIVE_REACH + EPS) u.objectiveReached = true;
+    });
     const orders = units.map((u, i) => u.commander?.decide(
-      battlefieldViewFor(views[u.side][i], views[u.side], { ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation, sightRange: this.cfg.sightRange[u.traits.sight], combat }),
+      battlefieldViewFor(views[u.side][i], views[u.side], {
+        ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation,
+        objective: u.objective, objectiveReached: u.objectiveReached, sightRange: this.cfg.sightRange[u.traits.sight], combat,
+      }),
     ));
     units.forEach((u, i) => {
       const order = orders[i];

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, type TraitId, type TraitSetup } from '../src/core';
 import type { BattleEvent } from '../src/core/simulation';
+import { OBJECTIVE_IDS, type Objective, type Operation } from '../src/core/operations';
 import { PROTECT_RANGE } from '../src/data/aims';
 import { aimAt, battleUnitId, DEMO_TRAITS, demoConfig, runTraitDemo, TRAIT_DEMOS, type TraitDemo } from '../src/data/traitDemos';
 
@@ -11,28 +12,31 @@ const aims = (events: readonly BattleEvent[], unit = ME) =>
 const destroyed = (events: readonly BattleEvent[], unit: string) => events.some((e) => e.kind === 'destroyed' && e.unit === unit);
 
 describe('個性の見本（#120）', () => {
-  it('見本の id は重ならず、最初の個性は選べる個性（索敵・迎撃・援護・目標）だけを持つ（#140・#144）', () => {
-    expect(DEMO_TRAITS).toEqual(['sight', 'protect', 'support', 'target']);
+  it('見本の id は重ならず、最初の個性は選べる個性（索敵・迎撃・援護・交戦）だけを持つ（#140・#144・#148）', () => {
+    expect(DEMO_TRAITS).toEqual(['sight', 'protect', 'support', 'engage']);
     expect(new Set(TRAIT_DEMOS.map((d) => d.id)).size).toBe(TRAIT_DEMOS.length);
     for (const demo of TRAIT_DEMOS) {
       for (const { traits } of demo.initial) expect(Object.keys(traits).every((k) => DEMO_TRAITS.includes(k as TraitId)), demo.id).toBe(true);
     }
   });
 
-  it('見本は迎撃・援護（#138）・目標（#144）・先読み（#146）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
-    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'target', 'lead']);
+  it('見本は迎撃・援護（#138）・交戦（#144。前の名前は目標）・先読み（#146）・指示「目標」（#148）。相性の見本はない（動きの決まりが固まっていないので外した。#131）', () => {
+    expect(TRAIT_DEMOS.map((d) => d.id)).toEqual(['protect', 'support', 'engage', 'lead', 'objective']);
   });
 
-  it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の作戦と個性だけ', (_, demo: TraitDemo) => {
-    // 左右で作戦も変えて確かめる
-    const [left, right] = [demo.setup({ operation: 'offense', traits: demo.initial[0].traits }), demo.setup({ operation: 'defense', traits: demo.initial[1].traits })];
+  it.each(TRAIT_DEMOS.map((d) => [d.id, d] as const))('%s: 武将が付くのは見る部隊だけで、左右の違いは見る部隊の作戦・目標・個性だけ', (_, demo: TraitDemo) => {
+    // 左右で作戦と目標も変えて確かめる
+    const [left, right] = [
+      demo.setup({ operation: 'offense', objective: 'base', traits: demo.initial[0].traits }),
+      demo.setup({ operation: 'defense', objective: 'left', traits: demo.initial[1].traits }),
+    ];
     const commanded = [...right.player.units, ...right.enemy.units].filter((u) => u.commanderId !== undefined);
     expect(commanded.map((u) => u.id)).toEqual([demo.subject]);
     // 見る部隊の作戦と個性を外すと、左右の配置はまったく同じ
-    const strip = (setup: typeof left) => JSON.stringify(setup, (key, value) => (key === 'traits' || key === 'operation' ? undefined : value));
+    const strip = (setup: typeof left) => JSON.stringify(setup, (key, value) => (key === 'traits' || key === 'operation' || key === 'objective' ? undefined : value));
     expect(strip(right)).toBe(strip(left));
     const subjectOf = (setup: typeof left) => setup.player.units.find((u) => u.id === demo.subject)!;
-    expect(subjectOf(right)).toMatchObject({ operation: 'defense', traits: demo.initial[1].traits });
+    expect(subjectOf(right)).toMatchObject({ operation: 'defense', objective: 'left', traits: demo.initial[1].traits });
     expect(subjectOf(left)).toMatchObject({ operation: 'offense', traits: demo.initial[0].traits });
   });
 
@@ -93,8 +97,8 @@ describe('個性の見本（#120）', () => {
 
     it('最初は左右とも守勢で、左が索敵 近距離・迎撃 標準、右が索敵 近距離・迎撃 積極', () => {
       expect(demo.initial).toEqual([
-        { operation: 'defense', traits: { sight: 'r2', protect: 'normal' } },
-        { operation: 'defense', traits: { sight: 'r2', protect: 'early' } },
+        { operation: 'defense', objective: 'base', traits: { sight: 'r2', protect: 'normal' } },
+        { operation: 'defense', objective: 'base', traits: { sight: 'r2', protect: 'early' } },
       ]);
     });
 
@@ -106,8 +110,8 @@ describe('個性の見本（#120）', () => {
         expect(destroyed(r.events, ENEMY)).toBe(false);
         expect(r.reason).toBe('goal');
       }
-      expect(demo.range!({ operation: 'offense', traits: { protect: 'early' } }, { x: 5, y: 2 })).toBeUndefined();
-      expect(demo.range!({ operation: 'defense', traits: { protect: 'early' } }, { x: 5, y: 2 })).toMatchObject({ radius: PROTECT_RANGE.early });
+      expect(demo.range!({ operation: 'offense', objective: 'base', traits: { protect: 'early' } }, { x: 5, y: 2 })).toBeUndefined();
+      expect(demo.range!({ operation: 'defense', objective: 'base', traits: { protect: 'early' } }, { x: 5, y: 2 })).toMatchObject({ radius: PROTECT_RANGE.early });
       expect(demo.noRangeNote).toBeDefined();
     });
 
@@ -192,8 +196,8 @@ describe('個性の見本（#120）', () => {
 
     it('最初は左右とも攻勢で、左が救援、右が加勢', () => {
       expect(demo.initial).toEqual([
-        { operation: 'offense', traits: { support: 'rescue' } },
-        { operation: 'offense', traits: { support: 'reinforce' } },
+        { operation: 'offense', objective: 'base', traits: { support: 'rescue' } },
+        { operation: 'offense', objective: 'base', traits: { support: 'reinforce' } },
       ]);
     });
 
@@ -240,10 +244,10 @@ describe('個性の見本（#120）', () => {
     });
   });
 
-  describe('目標（#144）', () => {
-    const demo = TRAIT_DEMOS.find((d) => d.id === 'target')!;
-    const run = (target: TraitSetup['target'], extra: TraitSetup = {}, operation: 'offense' | 'defense' = 'offense') =>
-      runTraitDemo(demo, { operation, traits: { ...extra, target } });
+  describe('交戦（#144。前の名前は目標）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'engage')!;
+    const run = (target: TraitSetup['engage'], extra: TraitSetup = {}, operation: 'offense' | 'defense' = 'offense') =>
+      runTraitDemo(demo, { operation, traits: { ...extra, engage: target } });
     const SPEAR = battleUnitId('enemy', 'spear');
     const ARCHER = battleUnitId('enemy', 'archer');
     const attackTargets = (events: readonly BattleEvent[]) =>
@@ -280,7 +284,7 @@ describe('個性の見本（#120）', () => {
       expect(aims(result.events)).toEqual(['forward', 'favorable', 'forward', 'raid']);
     });
 
-    it('守勢では目標は効かず、迎撃の距離にいる槍隊を迎え撃ちに出る', () => {
+    it('守勢では交戦は効かず、迎撃の距離にいる槍隊を迎え撃ちに出る', () => {
       for (const target of ['base', 'nearest', 'favorable'] as const) {
         const result = run(target, {}, 'defense');
         expect(aims(result.events)[0], target).toBe('defend');
@@ -289,7 +293,7 @@ describe('個性の見本（#120）', () => {
     });
   });
 
-  describe('目標の先読み（#146）', () => {
+  describe('交戦の先読み（#146）', () => {
     const demo = TRAIT_DEMOS.find((d) => d.id === 'lead')!;
     const run = (traits: TraitSetup) => runTraitDemo(demo, { operation: 'offense', traits });
     const SPEAR = battleUnitId('enemy', 'spear');
@@ -297,7 +301,7 @@ describe('個性の見本（#120）', () => {
     const unitAt = (result: ReturnType<typeof run>, id: string, time: number) => frameAt(result, time).units.find((u) => u.id === id);
 
     it('中距離では、敵の進む先へ向かって間に合い、横から接敵して敵を倒す', () => {
-      const result = run({ sight: 'r3', target: 'nearest' });
+      const result = run({ sight: 'r3', engage: 'nearest' });
       expect(destroyed(result.events, SPEAR)).toBe(true);
       expect(result).toMatchObject({ winner: 'player', reason: 'annihilation' });
       const contact = result.events.find((e) => e.kind === 'contact');
@@ -305,7 +309,7 @@ describe('個性の見本（#120）', () => {
     });
 
     it.each(['r1', 'r2'] as const)('索敵 %s では、間に合わないので、敵の目的（自軍の本陣）へ真っすぐ向かうが、敵が本陣に着いて終わる', (sight) => {
-      const result = run({ sight, target: 'nearest' });
+      const result = run({ sight, engage: 'nearest' });
       expect(result).toMatchObject({ winner: 'enemy', reason: 'goal' });
       expect(result.events.some((e) => e.kind === 'contact')).toBe(false);
       // 敵を見つけたあとは、回り込まずに（横にずれずに）自軍の本陣 (5, 0) へ下がる
@@ -315,8 +319,51 @@ describe('個性の見本（#120）', () => {
       expect(unitAt(result, ME, 10)!.y).toBeLessThan(unitAt(result, ME, found)!.y - 2);
     });
 
-    it('目標が本陣なら、敵に向かわず、敵より先に敵の本陣に着く', () => {
-      expect(run({ sight: 'r3', target: 'base' })).toMatchObject({ winner: 'player', reason: 'goal' });
+    it('交戦が本陣なら、敵に向かわず、敵より先に敵の本陣に着く', () => {
+      expect(run({ sight: 'r3', engage: 'base' })).toMatchObject({ winner: 'player', reason: 'goal' });
+    });
+  });
+  describe('指示「目標」（#148）', () => {
+    const demo = TRAIT_DEMOS.find((d) => d.id === 'objective')!;
+    const run = (objective: Objective, operation: Operation = 'offense', traits: TraitSetup = {}) => runTraitDemo(demo, { operation, objective, traits });
+    const selfAt = (result: ReturnType<typeof run>) => result.frames.flatMap((f) => f.units.filter((u) => u.id === ME));
+    const closest = (result: ReturnType<typeof run>, point: { x: number; y: number }) =>
+      Math.min(...selfAt(result).map((u) => Math.hypot(u.x - point.x, u.y - point.y)));
+
+    it('本陣では、正面の槍隊を押し通そうとして、相性で負けて倒れる', () => {
+      const result = run('base');
+      expect(new Set(aims(result.events))).toEqual(new Set(['raid']));
+      expect(result).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
+    });
+
+    it.each([
+      ['left', { x: 1, y: 9 }],
+      ['right', { x: 9, y: 9 }],
+      ['frontLeft', { x: 1, y: 7 }],
+    ] as const)('%s では、地点を経由して（地点から 0.5 マス以内を通って）敵の本陣に着く', (objective, point) => {
+      const result = run(objective);
+      expect(aims(result.events)[0]).toBe('objective');
+      expect(aims(result.events).at(-1)).toBe('raid');
+      expect(closest(result, point)).toBeLessThanOrEqual(0.5);
+      expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
+    });
+
+    it.each(['front', 'frontRight'] as const)('%s では、地点を経由したあと、槍隊にぶつかって倒れる', (objective) => {
+      const result = run(objective);
+      expect(aims(result.events)).toEqual(['objective', 'raid']);
+      expect(result).toMatchObject({ winner: 'enemy', reason: 'annihilation' });
+    });
+
+    it('守勢では目標は効かず、持ち場で待つ', () => {
+      for (const objective of OBJECTIVE_IDS) {
+        const result = run(objective, 'defense');
+        expect(aims(result.events), objective).not.toContain('objective');
+        expect(result.reason, objective).toBe('timeout');
+      }
+    });
+
+    it('交戦が本陣でなければ、目標の地点を使わない', () => {
+      expect(aims(run('left', 'offense', { engage: 'nearest' }).events)).not.toContain('objective');
     });
   });
 });
