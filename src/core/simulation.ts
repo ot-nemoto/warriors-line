@@ -448,7 +448,11 @@ export class Simulation {
       }
       if (changed) {
         const intent = (order.intent.kind === 'move' || order.intent.kind === 'hold' || order.intent.kind === 'backstep') && order.intent.point
-          ? { ...order.intent, point: this.toOuter(this.fromCommander(order.intent.point, u.side)) }
+          ? {
+            ...order.intent,
+            point: this.toOuter(this.fromCommander(order.intent.point, u.side)),
+            ...(order.intent.watch && { watch: { ...order.intent.watch, at: this.toOuter(this.fromCommander(order.intent.watch.at, u.side)) } }),
+          }
           : order.intent;
         this.events.push({ time: t, kind: 'order', unit: u.id, ...(order.aim !== undefined && { aim: order.aim }), intent, reaction: order.reaction });
       }
