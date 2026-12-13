@@ -122,11 +122,26 @@ describe('保存した作戦の読み込み', () => {
   });
 
   it('前の版の個性「到達後」は捨て、段階が「誘い出し」なら索敵時の誘い出しに読み替える（#170）', () => {
-    expect(normalizeTraits({ afterArrival: 'lure', sight: 'r3' })).toEqual({ sight: 'r3', onSight: 'lure' });
+    // 索敵時の誘い出しは、実直が「見えたら」の部隊にだけ効くので（#172）、実直を「見えたら」にする
+    expect(normalizeTraits({ afterArrival: 'lure', sight: 'r3' })).toEqual({ sight: 'r3', steadfast: 'seen', onSight: 'lure' });
     // 索敵時を指定していれば、そのまま
-    expect(normalizeTraits({ afterArrival: 'lure', onSight: 'attack' })).toEqual({ onSight: 'attack' });
+    expect(normalizeTraits({ afterArrival: 'lure', onSight: 'attack' })).toEqual({ steadfast: 'seen', onSight: 'attack' });
     expect(normalizeTraits({ afterArrival: 'attack' })).toBeUndefined();
     expect(normalizeTraits({ afterArrival: 'rush', sight: 'r3' })).toEqual({ sight: 'r3' });
+  });
+
+  it('前の版の索敵時「目標優先」は実直の「実直」にし、索敵時のほかの段階は、実直を「見えたら」にして今までどおり動かす（#172）', () => {
+    expect(normalizeTraits({ onSight: 'objective', sight: 'r3' })).toEqual({ sight: 'r3', steadfast: 'firm' });
+    for (const level of ['attack', 'favorable', 'even', 'stop', 'lure'] as const) {
+      expect(normalizeTraits({ onSight: level }), level).toEqual({ steadfast: 'seen', onSight: level });
+    }
+    // 実直を指定していれば、そのまま（今の版で保存したもの）
+    expect(normalizeTraits({ steadfast: 'arrived', onSight: 'even' })).toEqual({ steadfast: 'arrived', onSight: 'even' });
+    expect(normalizeTraits({ steadfast: 'arrived', onSight: 'objective' })).toEqual({ steadfast: 'arrived' });
+    // 索敵時を指定していない部隊（前の版の既定の目標優先）は、今の既定の実直のまま
+    expect(normalizeTraits({ sight: 'r3' })).toEqual({ sight: 'r3' });
+    // 今はない段階の索敵時は、既定の段階にそろえるだけ（実直は足さない）
+    expect(normalizeTraits({ onSight: 'rush', sight: 'r3' })).toEqual({ sight: 'r3' });
   });
 
   it('今はない個性・段階や、形の崩れた個性は外し、既定の段階にそろえる', () => {

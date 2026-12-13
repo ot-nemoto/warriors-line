@@ -337,7 +337,7 @@ const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: Aim
 
 /**
  * 個性「索敵時」（#157）：攻勢の部隊が、索敵範囲で敵が見えたときの狙い（目標の地点に着く前も、着いたあとも。#170）。
- * 目標優先（既定）と、段階に合う敵が見えていないときは undefined（目標へ向かう）。
+ * 段階に合う敵が見えていないときは undefined（目標へ向かう）。いつ効くかは個性「実直」で決まる（offenseAim。#172。前の段階「目標優先」は実直にした）。
  * - 攻める・有利なら攻める・互角以上なら攻める：段階に合う敵（相性が ON_SIGHT_ATTACK 以上）のうち一番近い敵（同じなら先に並んでいる敵）へ向かう。
  *   一度決めた敵は、見えなくなるか倒れるまで追い続ける（もっと近い敵が現れても乗り換えない。旋回の途中で乗り換えると、回り直して時間を失うため。#144）。
  *   動いている敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
@@ -350,7 +350,7 @@ const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: Aim
  */
 function onSightAim(view: BattlefieldView): AimCandidate | undefined {
   const level = view.traits.onSight;
-  if (level === 'objective' || view.enemies.length === 0) return undefined;
+  if (view.enemies.length === 0) return undefined;
   if (level === 'lure') return lureAim(view);
   const { self } = view;
   if (level === 'stop') {
@@ -481,13 +481,16 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
 
 /**
  * 攻勢の部隊の基本の狙い。
- * - 個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）。目標の地点に着く前も、着いたあとも同じ
+ * - 個性「実直」で索敵時が効くときは、個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）。
+ *   実直なら効かない。着いてからなら、目標の地点に着いたあと（目標が本陣なら着かないので効かない）。見えたらなら、いつも（#172）
  *   （#158 では、着いたあとを個性「到達後」で決めていたが、段階が索敵時と重なるのでなくした。#170）
  * - そうでなければ、指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
  *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal）
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
-  const onSight = onSightAim(view);
+  const steadfast = view.traits.steadfast;
+  const reacting = steadfast === 'seen' || (steadfast === 'arrived' && view.objectiveReached);
+  const onSight = reacting ? onSightAim(view) : undefined;
   if (onSight) return onSight;
   // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
   const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
@@ -523,11 +526,13 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
- * - 索敵時は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
+ * - 実直は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
+ * - 索敵時は、攻勢で、実直が「実直」以外の部隊だけで効く（#172）
  */
-export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId): boolean {
+export function traitInEffect(traits: Traits, operation: Operation, id: TraitId): boolean {
   if (id === 'protect') return operation === 'defense';
-  if (id === 'onSight') return operation === 'offense';
+  if (id === 'steadfast') return operation === 'offense';
+  if (id === 'onSight') return operation === 'offense' && traits.steadfast !== 'firm';
   return true;
 }
 

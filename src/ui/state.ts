@@ -159,6 +159,15 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   // 前の版の個性「到達後」は #170 でなくしたので、下で今はない個性として捨てる。段階「誘い出し」は索敵時の誘い出しにした（#170）ので、
   // 索敵時を指定していなければ、索敵時の誘い出しにする
   if ((saved as Record<string, unknown>).afterArrival === 'lure' && !Object.hasOwn(saved, 'onSight')) saved = { ...saved, onSight: 'lure' };
+  // 前の版の索敵時の段階「目標優先」は、個性「実直」の実直にした（#172）。索敵時のほかの段階を選んでいて、実直を指定していなければ、
+  // 今までどおり見えたら反応するように、実直を「見えたら」にする
+  const onSight = (saved as Record<string, unknown>).onSight;
+  if (onSight === 'objective') {
+    const { onSight: _dropped, ...rest } = saved as Record<string, unknown>;
+    saved = Object.hasOwn(rest, 'steadfast') ? rest : { ...rest, steadfast: 'firm' };
+  } else if (typeof onSight === 'string' && Object.hasOwn(TRAITS.onSight.levels, onSight) && !Object.hasOwn(saved, 'steadfast')) {
+    saved = { ...saved, steadfast: 'seen' };
+  }
   const entries = TRAIT_IDS
     .filter((id) => Object.hasOwn(saved, id))
     .map((id) => [id, (saved as Record<string, unknown>)[id]] as const)
