@@ -1300,15 +1300,15 @@ describe('後退（#163）：向きを変えずに、敵の方を向いたまま
     enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5, y: 7.5 }, path: [{ x: 5, y: 0 }] }]),
   }, cfg, { [commander.id]: commander });
 
-  it('後退の速さは、全部隊で同じ、移動速度の 0.5 倍', () => {
-    expect(makeConfig().backstepSpeedRatio).toBe(0.5);
+  it('後退の速さは、全部隊で同じ、移動速度の 0.7 倍（#166）', () => {
+    expect(makeConfig().backstepSpeedRatio).toBe(0.7);
   });
 
-  it('向きを変えずに、毎秒 0.4 マスで下がり、正面を向いたまま接敵して、すぐ攻撃する', () => {
-    const cfg = makeConfig({ timeLimit: 12, deployDepth: 6 });
+  it('下がっている最中でも、追ってくる敵は追いつける（後退の速さを 0.5 倍に固定。#163 の追いつく処理を確かめる。PR #168 のレビュー）', () => {
+    const cfg = makeConfig({ timeLimit: 12, deployDepth: 6, backstepSpeedRatio: 0.5 });
     const r = chased(backstep({ x: 5, y: 0.5 }), cfg);
     const contact = r.events.find((e) => e.kind === 'contact')!;
-    // 接敵までの余裕は 3.5 − 1 = 2.5 マス。間が毎秒 0.8 − 0.4 = 0.4 マス詰まるので、6.25 秒で接敵し、その間に 2.5 マス下がる
+    // 接敵までの余裕は 3.5 − 1 = 2.5 マス。間が毎秒 0.8 − 0.4 = 0.4 マス詰まるので、6.25 秒で接敵し、その間に 2.5 マス下がる（下がる先の y = 0.5 には着かない）
     expect(contact.time).toBeCloseTo(6.25, 1);
     const at = Math.round(contact.time / cfg.dt);
     expect(self(r, at).y).toBeCloseTo(1.5, 1);
@@ -1316,6 +1316,25 @@ describe('後退（#163）：向きを変えずに、敵の方を向いたまま
       expect(self(r, i).heading).toBeCloseTo(Math.PI / 2, 6);
       expect(self(r, i - 1).y - self(r, i).y).toBeCloseTo(cfg.speed * cfg.backstepSpeedRatio * cfg.dt, 6);
     }
+    const enemyAt = (i: number) => r.frames[i].units.find((u) => u.id === 'E:b')!.strength;
+    expect(enemyAt(at + 2)).toBeLessThan(enemyAt(at));
+  });
+
+  it('向きを変えずに、毎秒 0.56 マスで下がり、正面を向いたまま接敵して、すぐ攻撃する', () => {
+    const cfg = makeConfig({ timeLimit: 12, deployDepth: 6 });
+    const r = chased(backstep({ x: 5, y: 0.5 }), cfg);
+    const contact = r.events.find((e) => e.kind === 'contact')!;
+    // (5, 4) から (5, 0.5) までの 3.5 マスを毎秒 0.56 マスで 6.25 秒かけて下がる。そのあいだに間は毎秒 0.8 − 0.56 = 0.24 マス詰まり、
+    // 接敵までの余裕 3.5 − 1 = 2.5 マスのうち 1.5 マスが詰まる。残りの 1 マスを、止まったあと 1.25 秒で詰められて、7.5 秒で接敵する
+    expect(contact.time).toBeCloseTo(7.5, 1);
+    const arrived = Math.round(6.25 / cfg.dt);
+    for (let i = 1; i <= arrived; i++) {
+      expect(self(r, i).heading).toBeCloseTo(Math.PI / 2, 6);
+      expect(self(r, i - 1).y - self(r, i).y).toBeCloseTo(cfg.speed * cfg.backstepSpeedRatio * cfg.dt, 6);
+    }
+    const at = Math.round(contact.time / cfg.dt);
+    expect(self(r, at).y).toBeCloseTo(0.5, 6);
+    expect(self(r, at).heading).toBeCloseTo(Math.PI / 2, 6);
     // 正面を向いているので、接敵した次のステップから敵の兵が減る
     const enemyAt = (i: number) => r.frames[i].units.find((u) => u.id === 'E:b')!.strength;
     expect(enemyAt(at + 2)).toBeLessThan(enemyAt(at));
@@ -1336,10 +1355,10 @@ describe('後退（#163）：向きを変えずに、敵の方を向いたまま
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 4 }, commanderId: commander.id }]),
       enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 8, y: 4 }, reaction: 'hold' }]),
     }, cfg, { [commander.id]: commander });
-    // 1 ステップに回れる角度は、移動の旋回の速さ × dt。回っているあいだも、毎秒 0.4 マスで下がり続ける
+    // 1 ステップに回れる角度は、移動の旋回の速さ × dt。回っているあいだも、毎秒 0.56 マスで下がり続ける
     const turnStep = cfg.moveTurnSpeed * cfg.dt;
     expect(self(r, 2).heading).toBeCloseTo(Math.PI / 2 - turnStep, 6);
-    expect(self(r, 2).y).toBeCloseTo(4 - 0.4 * 2 * cfg.dt, 6);
+    expect(self(r, 2).y).toBeCloseTo(4 - 0.56 * 2 * cfg.dt, 6);
     // 下がり終えたら (5, 3) で止まり、敵 (8, 4) の方を向いている
     const last = self(r, r.frames.length - 1);
     expect(last.y).toBeCloseTo(3, 6);
@@ -1366,7 +1385,7 @@ describe('後退（#163）：向きを変えずに、敵の方を向いたまま
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 4 }, commanderId: commander.id }]),
       enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5.9, y: 4.5 }, reaction: 'hold' }]),
     }, cfg, { [commander.id]: commander });
-    // 1.25 秒で下がり終える。そのあと、敵の方へ回り続けて止まることはなく、移動の向きへ回ってから、
+    // 0.5 マスを毎秒 0.56 マスで、約 0.89 秒で下がり終える（1.25 秒の時点で確かめる）。そのあと、敵の方へ回り続けて止まることはなく、移動の向きへ回ってから、
     // 引く反応をやめる距離（反応する距離 + 余裕 = 2.5 マス）まで敵から離れる
     const done = self(r, Math.round(1.25 / cfg.dt) + 1);
     expect(Math.hypot(done.x - 5, done.y - 3.5)).toBeLessThan(1e-6);
