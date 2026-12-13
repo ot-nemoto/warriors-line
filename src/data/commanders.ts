@@ -290,7 +290,8 @@ const LEAD_MARGIN = 0.25;
  * 進んでいる敵は、今の向きのまま、全部隊に共通の速さで真っすぐ進み続けると見て（敵の経路は武将に見えない）、
  * 敵が t 秒後にいる地点の LEAD_REACH 手前まで、自分が敵より LEAD_MARGIN 以上先に着ける（今の向きからの旋回＋移動の時間＋余裕が t 以下）一番早い地点へ向かう。
  * 敵が反応する距離に入ったあとは、シミュレーションの側で、敵の今の位置へ向かって追う（反応「進む」）。
- * 探すのは、敵が戦場の外へ出るまで。間に合う地点がなければ、敵の目的へ真っすぐ向かう（enemyObjective。蛇行しても意味がないため。ユーザーの指示）。
+ * 探すのは、敵が戦場の外へ出るまで。間に合う地点がなければ、敵が進む先でぶつかる味方の位置へ真っすぐ向かう（enemyObjective。蛇行しても意味がないため。ユーザーの指示）。
+ * ぶつかる味方がいなければ、敵の今の位置へ向かう（#151 の前は自軍の本陣へ向かったが、索敵時の部隊が目標と逆へ引き返すので変えた。PR #159 のレビュー）。
  * reachable は、間に合う（先読みの地点か、敵の今の位置へ向かう）か
  * 判断のたびに計算し直す。
  * 地点そのものに着く時間で見積もる形や、地点で待って来る敵の方へ向き直す形も試したが、全部隊の速さが同じなので、
@@ -311,20 +312,20 @@ function leadPoint(view: BattlefieldView, target: UnitView): { point: Vec; reach
     const point = at(t);
     if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, reachable: true };
   }
-  return { point: enemyObjective(view, target.pos, at(end)), reachable: false };
+  return { point: enemyObjective(view, target.pos, at(end)) ?? target.pos, reachable: false };
 }
 
 /**
  * 進んでいる敵の目的の見込み（間に合わないときに、自分が真っすぐ向かう先）。敵が from から今の向きのまま to（戦場の端）まで進むとき、
- * 道から接敵する距離以内にいる味方があれば、そのうち敵が先に出会う味方の位置（敵はその味方とぶつかる）。なければ自軍の本陣
+ * 道から接敵する距離以内にいる味方があれば、そのうち敵が先に出会う味方の位置（敵はその味方とぶつかる）。なければ undefined
  */
-function enemyObjective(view: BattlefieldView, from: Vec, to: Vec): Vec {
+function enemyObjective(view: BattlefieldView, from: Vec, to: Vec): Vec | undefined {
   let first: { pos: Vec; t: number } | undefined;
   for (const ally of view.allies) {
     const { distance, t } = segmentDistance(ally.pos, from, to);
     if (distance <= view.combat.contactDistance + EPS && t > 0 && t <= 1 && (!first || t < first.t)) first = { pos: ally.pos, t };
   }
-  return first?.pos ?? view.ownGoal;
+  return first?.pos;
 }
 
 /** 個性「索敵時」の段階ごとの、向かう敵を選ぶ狙いの id と、候補にする敵の相性（自分から見て、この値以上の敵） */

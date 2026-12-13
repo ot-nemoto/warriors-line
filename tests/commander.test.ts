@@ -868,3 +868,24 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
     expect(traitInEffect(resolveTraits({}), 'defense', 'onSight')).toBe(false);
   });
 });
+
+describe('個性「索敵時」の先読み（PR #159 のレビュー）', () => {
+  const self: UnitView = {
+    id: 'P:me', side: 'player', type: 'cavalry', pos: { x: 5, y: 2 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
+  };
+  const decide = (enemy: UnitView, onSight: TraitLevel<'onSight'>) => general.decide(battlefieldViewFor(self, [self, enemy], {
+    time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ onSight }), sightRange: 3.5, operation: 'offense', objective: 'base', objectiveReached: false,
+    goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
+  }));
+  it.each([
+    ['離れていく敵', { x: 5, y: 5 }, Math.PI / 2],
+    ['横へ進む敵', { x: 6, y: 5 }, 0],
+  ] as const)('%s に間に合わなくても、自軍の本陣へ引き返さず、敵の今の位置へ向かう', (_, pos, heading) => {
+    const enemy: UnitView = { id: 'E:a', side: 'enemy', type: 'archer', pos, heading, strength: 1000, engaged: false, contacted: false, moving: true };
+    for (const level of ['attack', 'favorable'] as const) {
+      const order = decide(enemy, level);
+      expect(order?.intent).toEqual({ kind: 'attack', target: 'E:a' });
+      expect(order?.path, level).toEqual([pos]);
+    }
+  });
+});
