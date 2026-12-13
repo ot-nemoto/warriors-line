@@ -9,7 +9,7 @@ import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate } 
 
 /*
  * 武将は 1 人だけ（#100）。全部隊が同じ判断を使い、部隊の違いは個性だけで出す。
- * 基本の狙いは、攻勢なら個性「交戦」と指示「目標」で決まる狙い（既定は「敵の本陣を目指す」）、守勢なら「持ち場を守る」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
+ * 基本の狙いは、攻勢なら指示「目標」で決まる狙い（既定は「敵の本陣を目指す」）、守勢なら「持ち場を守る」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
  */
 
 /** attacker が target に与えるダメージ（毎秒）。正面を向いている前提 */
@@ -273,123 +273,18 @@ function holdPost(view: BattlefieldView): AimCandidate['order'] {
   return { intent: { kind: 'move', point: post }, path: [post], reaction: 'hold' };
 }
 
-/** 敵陣の端：敵の本陣の高さから、この距離（マス）手前の高さ。目標の敵が見えずに真っすぐ前へ進む部隊は、ここまで来たら敵の本陣へ向かう */
-const FRONT_EDGE_MARGIN = 1.5;
-
 /**
- * 狙い「真っすぐ前へ進む」（個性「交戦」が敵のとき、目標の敵が見えないあいだ）での向かい方：今いる列（x）のまま、
- * 敵陣の端（敵の本陣の高さから FRONT_EDGE_MARGIN 手前）まで進み、そのまま敵の本陣へ向かう。反応は「通り抜ける」（道をふさぐ敵とだけ戦う）。
- * 列は、真っすぐ前へ進み始めたときの列を、見失うか端に着くまで使い続ける（味方を避けて横にずれても、指示を出し直さないため）。
- * 端に着いていれば undefined（敵の本陣へ向かう）
- */
-function marchForward(view: BattlefieldView): AimCandidate['order'] | undefined {
-  const { self, enemyGoal } = view;
-  const forward = Math.sign(enemyGoal.y - self.pos.y) || 1;
-  const edgeY = enemyGoal.y - FRONT_EDGE_MARGIN * forward;
-  if ((edgeY - self.pos.y) * forward <= PUSH_DETOUR_REACHED) return undefined;
-  const current = view.currentIntent;
-  const point = current?.kind === 'move' && view.currentAim === 'forward' && current.point.y === edgeY
-    ? current.point
-    : { x: self.pos.x, y: edgeY };
-  // 端に着いたら、次の判断を待たずに敵の本陣へ進み続ける（端で止まらないため。#145 のレビュー）
-  return { intent: { kind: 'move', point }, path: [point, enemyGoal], reaction: 'pass' };
-}
-
-/** 先読みで、敵が t 秒後にいる地点を探す刻み（秒） */
-const LEAD_STEP = 0.05;
-/**
- * 先読みで、敵が来る地点のどこまで近くに先に着ければ間に合うとみなすか（マス）と、求める余裕（秒）。
- * 接敵する距離（1 マス）の手前・余裕 0 秒で見積もると、ぎりぎりの場面（索敵 近距離の見本）で、回り込んでから
- * 敵が反応する距離に入ったところで後ろから追う形になり、1.02 マスまで迫って届かずに、蛇行するだけになった。
- * 0.5 マス・0.25 秒なら、その場面は間に合わない側に入って敵の目的へ真っすぐ向かい、中距離〜超遠距離の見本は先読みで倒せる
- * （#147 の確認中の比較。0 マス・0 秒でも蛇行しないが、中距離で倒すのが遅れる）
- */
-const LEAD_REACH = 0.5;
-const LEAD_MARGIN = 0.25;
-
-/**
- * 目標の敵へ向かう先（#146）。止まっている敵と、交戦中の敵なら、敵の今の位置。
- * 進んでいる敵は、今の向きのまま、全部隊に共通の速さで真っすぐ進み続けると見て（敵の経路は武将に見えない）、
- * 敵が t 秒後にいる地点の LEAD_REACH 手前まで、自分が敵より LEAD_MARGIN 以上先に着ける（今の向きからの旋回＋移動の時間＋余裕が t 以下）一番早い地点へ向かう。
- * 敵が反応する距離に入ったあとは、シミュレーションの側で、敵の今の位置へ向かって追う（反応「進む」）。
- * 探すのは、敵が戦場の外へ出るまで。間に合う地点がなければ、敵の目的へ真っすぐ向かう（enemyObjective。蛇行しても意味がないため。ユーザーの指示）。
- * reachable は、間に合う（先読みの地点か、敵の今の位置へ向かう）か
- * 判断のたびに計算し直す。
- * 地点そのものに着く時間で見積もる形や、地点で待って来る敵の方へ向き直す形も試したが、全部隊の速さが同じなので、
- * 間に合う地点が減るか、接敵したときに敵と同じだけ振り向くことになって、勝てる場面が減った（#146）
- */
-function leadPoint(view: BattlefieldView, target: UnitView): { point: Vec; reachable: boolean } {
-  // 交戦中の敵は、経路が残っていても（moving が true でも）その場で戦っているので、先読みしない（#147 のレビュー）
-  if (target.moving === false || target.engaged) return { point: target.pos, reachable: true };
-  const { speed } = view.combat;
-  const vx = Math.cos(target.heading) * speed;
-  const vy = Math.sin(target.heading) * speed;
-  // 戦場の端に着くまでの時間（先読みで探すのは、ここまで）
-  const exit = (p: number, v: number) => (v > EPS ? (view.fieldSize - p) / v : v < -EPS ? -p / v : Infinity);
-  const end = Math.max(0, Math.min(exit(target.pos.x, vx), exit(target.pos.y, vy)));
-  if (!Number.isFinite(end)) return { point: target.pos, reachable: true };
-  const at = (t: number): Vec => ({ x: target.pos.x + vx * t, y: target.pos.y + vy * t });
-  for (let t = 0; t < end; t += LEAD_STEP) {
-    const point = at(t);
-    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, reachable: true };
-  }
-  return { point: enemyObjective(view, target.pos, at(end)), reachable: false };
-}
-
-/**
- * 進んでいる敵の目的の見込み（間に合わないときに、自分が真っすぐ向かう先）。敵が from から今の向きのまま to（戦場の端）まで進むとき、
- * 道から接敵する距離以内にいる味方があれば、そのうち敵が先に出会う味方の位置（敵はその味方とぶつかる）。なければ自軍の本陣
- */
-function enemyObjective(view: BattlefieldView, from: Vec, to: Vec): Vec {
-  let first: { pos: Vec; t: number } | undefined;
-  for (const ally of view.allies) {
-    const { distance, t } = segmentDistance(ally.pos, from, to);
-    if (distance <= view.combat.contactDistance + EPS && t > 0 && t <= 1 && (!first || t < first.t)) first = { pos: ally.pos, t };
-  }
-  return first?.pos ?? view.ownGoal;
-}
-
-/**
- * 攻勢の部隊の基本の狙い。個性「交戦」（前の名前は「目標」）で決まる（#144）。
- * - 本陣：指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、そうでなければ「敵の本陣を目指す」（rushGoal）
- * - 近くの敵：見えている敵のうち一番近い敵（同じなら先に並んでいる敵）へ向かう（反応「進む」。近づいた敵と戦う）
- * - 相性のいい敵：見えている敵のうち、相性で有利な一番近い敵へ向かう（反応「通り抜ける」。有利でない敵には、道をふさがれたときだけ向かう）
- * 目標の敵は、一度決めたら、見えなくなるか倒れるまで追い続ける（見えている敵だけが view.enemies に入り、倒れた敵は入らない）。
- * 目標の敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
- * 目標の敵が見えなければ「真っすぐ前へ進む」、敵陣の端に着いていれば「敵の本陣を目指す」
+ * 攻勢の部隊の基本の狙い。指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
+ * そうでなければ「敵の本陣を目指す」（rushGoal）。
+ * 途中で見えた敵へ向かう個性「交戦」（前の名前は「目標」。近くの敵・相性のいい敵・動く敵の先読み）は、#151 でいったん削除した（docs/decisions/0017）
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
-  const level = view.traits.engage;
-  if (level === 'base') {
-    const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
-    if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
-  }
-  const raid: AimCandidate = { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
-  if (level === 'base') return raid;
-  const { self } = view;
-  // 一度決めた目標の敵は、見えなくなるか倒れるまで追い続ける（もっと近い敵が現れても乗り換えない。旋回の途中で乗り換えると、回り直して時間を失うため）
-  const current = view.currentIntent;
-  const kept = view.currentAim === level && current?.kind === 'attack' ? view.enemies.find((enemy) => enemy.id === current.target) : undefined;
-  const candidates = level === 'favorable' ? view.enemies.filter((enemy) => matchup(self.type, enemy.type) > 0) : view.enemies;
-  const target = kept ?? nearestUnit(self.pos, candidates);
-  if (target) {
-    const lead = leadPoint(view, target);
-    // 敵が反応する距離の中にいて、こちらへ近づいてくるなら、間に合わない見込みでも反応して迎え撃つ（すれ違わないため）
-    const toSelf = { x: self.pos.x - target.pos.x, y: self.pos.y - target.pos.y };
-    const approaching = target.moving !== false && Math.cos(target.heading) * toSelf.x + Math.sin(target.heading) * toSelf.y > 0;
-    const engage = lead.reachable || (dist(self.pos, target.pos) <= view.reactionRadius + EPS && approaching);
-    return {
-      aim: level,
-      score: AIM_SCORE.base,
-      // 間に合わずに敵の目的へ向かうあいだは、反応「通り抜ける」（近づいた敵に反応して、向きを変えたり止まったりしない。ユーザーの指示）
-      order: { intent: { kind: 'attack', target: target.id }, path: [lead.point], reaction: level === 'nearest' && engage ? 'advance' : 'pass' },
-    };
-  }
-  const forward = marchForward(view);
-  return forward ? { aim: 'forward', score: AIM_SCORE.base, order: forward } : raid;
+  const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
+  if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
+  return { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
 }
 
-/** 部隊の基本の狙い。作戦が「守勢」なら「持ち場を守る」、「攻勢」なら個性「交戦」と指示「目標」で決まる狙い（offenseAim） */
+/** 部隊の基本の狙い。作戦が「守勢」なら「持ち場を守る」、「攻勢」なら指示「目標」で決まる狙い（offenseAim） */
 function baseAim(view: BattlefieldView): AimCandidate {
   if (view.operation === 'defense') return { aim: 'post', score: AIM_SCORE.base, order: holdPost(view) };
   return offenseAim(view);
@@ -402,7 +297,7 @@ function baseAim(view: BattlefieldView): AimCandidate {
 const general: Commander = {
   id: 'general',
   name: '武将',
-  description: '作戦が攻勢なら敵の本陣を目指し（どこから攻め込むかは指示「目標」、途中で何を目指すかは個性「交戦」で決まる）、守勢なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
+  description: '作戦が攻勢なら敵の本陣を目指し（どこから攻め込むかは指示「目標」で決まる）、守勢なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
   aims: AIM_PRIORITY,
   decide: (view) => chooseAim([interceptIntruder(view), supportAlly(view), baseAim(view)], AIM_PRIORITY),
 };
@@ -417,11 +312,9 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
- * - 交戦は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
  */
 export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId): boolean {
   if (id === 'protect') return operation === 'defense';
-  if (id === 'engage') return operation === 'offense';
   return true;
 }
 

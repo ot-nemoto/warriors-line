@@ -357,7 +357,6 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     protect: '作戦が「守勢」の部隊',
-    engage: '作戦が「攻勢」の部隊',
   };
 
   /** 選んだ部隊の作戦の選択欄（個性とは別の欄）。prefix は、軍ごとの欄で id を分けるため */
@@ -387,13 +386,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const options: Segment[] = OBJECTIVE_IDS.map((id) => ({
       value: id, label: OBJECTIVES[id].name, title: `${OBJECTIVES[id].name}${id === DEFAULT_OBJECTIVE ? '（既定）' : ''}`, isDefault: id === DEFAULT_OBJECTIVE,
     }));
-    // 個性「交戦」が敵の部隊は、目標の敵が見えないあいだ今の列のまま真っすぐ進むので、目標の地点を使わない
-    const engaging = units.filter((unit) => traitLevelOf(unit, 'engage') !== 'base').length;
-    const note = engaging === 0 ? ''
-      : `${engaging === units.length ? (units.length > 1 ? '選んだ部隊' : 'この部隊') : `選んだ部隊のうち ${engaging} 部隊`}は、個性「交戦」が本陣ではないので、目標の地点を使いません。`;
     return `<div class="setting-row objective-control"><span class="setting-name" id="${prefix}-objective">目標</span>
       ${segmented(`${prefix}-objective`, 'objective', options, current)}
-      ${note ? `<p class="small trait-applies">${esc(note)}</p>` : ''}
       <p class="small trait-description">敵の本陣のどこから攻め込むか（左右は画面の左右）。${current === undefined ? '' : `<strong>${esc(OBJECTIVES[current].name)}</strong>：${esc(OBJECTIVES[current].description)}`}</p>
     </div>`;
   }

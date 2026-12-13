@@ -200,16 +200,14 @@ describe('保存した作戦の読み込み', () => {
     expect('traits' in units[1]).toBe(false);
   });
 
-  it('前の版の個性「目標」（target）は、個性「交戦」（engage）に読み替える。交戦の指定もあれば、そちらを使う（#148）', () => {
+  it('前の版の個性「目標」（target）・「交戦」（engage）は、削除したので捨て、ほかの個性は残す（#151）', () => {
     const saved = defaultPlan();
-    saved.army.units[0].traits = { target: 'nearest' } as never;
-    saved.army.units[1].traits = { target: 'nearest', engage: 'favorable' } as never;
-    saved.army.units[2].traits = { target: 'nowhere' } as never;
+    saved.army.units[0].traits = { target: 'nearest', support: 'rescue' } as never;
+    saved.army.units[1].traits = { engage: 'favorable' } as never;
     stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
     const units = loadPlan().army.units;
-    expect(units[0].traits).toEqual({ engage: 'nearest' });
-    expect(units[1].traits).toEqual({ engage: 'favorable' });
-    expect('traits' in units[2]).toBe(false);
+    expect(units[0].traits).toEqual({ support: 'rescue' });
+    expect('traits' in units[1]).toBe(false);
   });
 
   it('指示「目標」を保存して読み込める。本陣（既定）・今はない目標・守勢の部隊の目標は持たない（#148）', () => {

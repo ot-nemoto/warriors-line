@@ -45,7 +45,7 @@ export interface DemoSettings {
 }
 
 /** どの見本でも、左右の盤面で選べる個性（画面の欄の順。作戦の欄はこの前に出す。#140） */
-export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support', 'engage']);
+export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support']);
 
 /** 見本の盤面に描く、個性の届く範囲 */
 export interface DemoRange {
@@ -108,40 +108,6 @@ const supportDemo: TraitDemo = {
   duration: 20,
 };
 
-const engageDemo: TraitDemo = {
-  id: 'engage',
-  name: '交戦',
-  initial: [
-    { operation: 'offense', objective: 'base', traits: { engage: 'nearest' } },
-    { operation: 'offense', objective: 'base', traits: { engage: 'favorable' } },
-  ],
-  scene: '騎馬隊（見る部隊）の左前に敵の槍隊（騎馬に強い）、右前の少し遠くに敵の弓隊（騎馬に弱い）がいる。敵はどちらも、その場で戦う。どちらの敵も、見る部隊の本陣へのまっすぐの道からは外れている。',
-  point: '最初の値の攻勢で見る。本陣では、どちらの敵にも寄らず、敵の本陣へまっすぐ向かって着く。近くの敵では、一番近い左の槍隊へ向かい、相性で負けて倒れる。相性のいい敵では、近い槍隊には向かわず、右の弓隊を倒してから、相性で有利な敵が見えないので（槍隊は見えているが、目標にしない）、今いる列のまま真っすぐ前へ進み、敵陣の端（敵の本陣の 1.5 マス手前）まで来たら、敵の本陣へ向かう。索敵を至近にすると、相性のいい敵では、はじめは弓隊が見えないので真っすぐ前へ進み、少し進んで弓隊が見えたところで向かう。守勢にすると、交戦は効かず、迎撃の距離（標準は 3 マス）に入っている左の槍隊を迎え撃ちに出て、倒れる。',
-  subject: 'me',
-  setup: (settings) => ({
-    player: { units: [subject('me', 'cavalry', P(3, 2), settings)] },
-    enemy: { units: [hold('spear', 'spear', P(1.5, 4)), hold('archer', 'archer', P(5.5, 4))] },
-  }),
-  duration: 25,
-};
-
-const leadDemo: TraitDemo = {
-  id: 'lead',
-  name: '交戦（動く敵の先読み）',
-  initial: [
-    { operation: 'offense', objective: 'base', traits: { sight: 'r1', engage: 'nearest' } },
-    { operation: 'offense', objective: 'base', traits: { sight: 'r3', engage: 'nearest' } },
-  ],
-  scene: '迎撃の見本と同じ場面。槍隊（見る部隊）は、自軍の本陣から 2 マスのところにいる。敵の槍隊（同じ兵種）が、右奥から自軍の本陣へまっすぐ向かってくる（ほかの敵には向かわない）。',
-  point: '最初の値の攻勢・交戦「近くの敵」で見る。見る部隊は、敵が見えるまで真っすぐ前へ進み、見えたら、敵が今の向きのまま進むと見て、旋回と移動の時間を数えて、敵より先に着ける地点へ向きを変える（敵の今の位置ではなく、進む先へ向かう）。中距離（右）では、敵が早く見えるので間に合い、6.8 秒ごろに横から接敵して敵を倒す。至近（左）と近距離では、見えたときには間に合わないので、回り込まずに、敵の目的（自軍の本陣）へ真っすぐ向かうが、敵が先に本陣に着いて終わる。交戦を本陣にすると、敵に向かわず、敵より先に敵の本陣に着いて終わる。',
-  subject: 'me',
-  setup: (settings) => ({
-    player: { units: [subject('me', 'spear', P(5, 2), settings)] },
-    enemy: { units: [march('spear', 'spear', P(9.5, 8), [OWN_BASE])] },
-  }),
-  duration: 20,
-};
-
 const objectiveDemo: TraitDemo = {
   id: 'objective',
   name: '目標（攻め込む地点）',
@@ -150,7 +116,7 @@ const objectiveDemo: TraitDemo = {
     { operation: 'offense', objective: 'left', traits: {} },
   ],
   scene: '騎馬隊（見る部隊）の正面、敵の本陣の手前に敵の槍隊（騎馬に強い）がいて、その右にも敵の槍隊がいる。敵はどちらも、その場で戦う。',
-  point: '最初の値の攻勢・交戦「本陣」で見る。指示「目標」で、どこから敵の本陣へ攻め込むかを選ぶ（目標の地点は、盤面に印で描く）。本陣（左）では、正面の槍隊が道をふさぎ、少しの回り道では避けられないので押し通そうとして、相性で負けて倒れる。本陣左（右）では、敵の本陣の左の地点 (1, 9) へ向かって正面の槍隊を避け、地点に着いたら敵の本陣へ入る。本陣右でも、右の槍隊の外側を回って着く。本陣手前では、地点 (5, 7) が正面の槍隊のすぐ前なので、ぶつかって倒れる。本陣手前左では (1, 7) を経由して着き、本陣手前右では (9, 7) から敵の本陣へ向かう途中で右の槍隊にぶつかって倒れる。守勢にすると、目標は効かず、持ち場で待ったまま時間切れになる。',
+  point: '最初の値の攻勢で見る。指示「目標」で、どこから敵の本陣へ攻め込むかを選ぶ（目標の地点は、盤面に印で描く）。本陣（左）では、正面の槍隊が道をふさぎ、少しの回り道では避けられないので押し通そうとして、相性で負けて倒れる。本陣左（右）では、敵の本陣の左の地点 (1, 9) へ向かって正面の槍隊を避け、地点に着いたら敵の本陣へ入る。本陣右でも、右の槍隊の外側を回って着く。本陣手前では、地点 (5, 7) が正面の槍隊のすぐ前なので、ぶつかって倒れる。本陣手前左では (1, 7) を経由して着き、本陣手前右では (9, 7) から敵の本陣へ向かう途中で右の槍隊にぶつかって倒れる。守勢にすると、目標は効かず、持ち場で待ったまま時間切れになる。',
   subject: 'me',
   setup: (settings) => ({
     player: { units: [subject('me', 'cavalry', P(5, 2), settings)] },
@@ -161,9 +127,9 @@ const objectiveDemo: TraitDemo = {
 
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。目標の見本（今の交戦の見本）は #144、先読みの見本は #146、指示「目標」の見本は #148 で足した
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。指示「目標」の見本は #148 で足した。個性「交戦」（前の名前は目標）の見本・先読みの見本（#144・#146）は、交戦とともに #151 で外した
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, engageDemo, leadDemo, objectiveDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, objectiveDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {
