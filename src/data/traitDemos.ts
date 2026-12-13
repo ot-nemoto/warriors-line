@@ -45,7 +45,7 @@ export interface DemoSettings {
 }
 
 /** どの見本でも、左右の盤面で選べる個性（画面の欄の順。作戦の欄はこの前に出す。#140） */
-export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support']);
+export const DEMO_TRAITS: readonly TraitId[] = Object.freeze(['sight', 'protect', 'support', 'onSight']);
 
 /** 見本の盤面に描く、個性の届く範囲 */
 export interface DemoRange {
@@ -125,11 +125,28 @@ const objectiveDemo: TraitDemo = {
   duration: 25,
 };
 
+const onSightDemo: TraitDemo = {
+  id: 'onSight',
+  name: '索敵時',
+  initial: [
+    { operation: 'offense', objective: 'base', traits: { onSight: 'objective' } },
+    { operation: 'offense', objective: 'base', traits: { onSight: 'favorable' } },
+  ],
+  scene: '騎馬隊（見る部隊）の右前に敵の槍隊（騎馬に強い）、左奥に敵の弓隊（騎馬に弱い）、右奥に敵の騎馬隊（互角）がいる。敵はどれも、その場で戦う。槍隊は、はじめから見えている（索敵 近距離）。',
+  point: '最初の値の攻勢・目標「本陣」で見る。目標優先（左）では、どの敵にも向かわず、敵の本陣へまっすぐ向かって着く。有利なら攻める（右）では、槍隊には向かわず、少し進んで弓隊が見えたら向かって倒し、敵の本陣へ向かう。攻めるでは、一番近い槍隊へ向かい、相性で負けて倒れる。互角以上なら攻めるでは、弓隊を倒したあと、騎馬隊が見えて向かい、時間切れまで戦う。止まるでは、はじめから槍隊が見えているので、その場で止まったまま時間切れになる。守勢にすると、索敵時は効かず、迎撃の距離に入った槍隊を迎え撃ちに出る。',
+  subject: 'me',
+  setup: (settings) => ({
+    player: { units: [subject('me', 'cavalry', P(5, 2), settings)] },
+    enemy: { units: [hold('spear', 'spear', P(6, 4.5)), hold('archer', 'archer', P(3, 5.5)), hold('cavalry', 'cavalry', P(7.5, 6.5))] },
+  }),
+  duration: 25,
+};
+
 /**
  * 個性の見本の一覧（画面に出す順）。
- * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。指示「目標」の見本は #148 で足した。個性「交戦」（前の名前は目標）の見本・先読みの見本（#144・#146）は、交戦とともに #151 で外した
+ * 相性の見本（#121）は、動きの決まりがまだ固まっていないので外した（#131）。個性「相性」も #142 で削除した。援護の見本は、援護を時間の見積もりにして足した（#138）。指示「目標」の見本は #148、索敵時の見本は #157 で足した。個性「交戦」（前の名前は目標）の見本・先読みの見本（#144・#146）は、交戦とともに #151 で外した
  */
-export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, objectiveDemo]);
+export const TRAIT_DEMOS: readonly TraitDemo[] = Object.freeze([protectDemo, supportDemo, objectiveDemo, onSightDemo]);
 
 /** 見本の見る部隊の索敵の段階（選んでいなければ既定の段階） */
 export function demoSight(traits: TraitSetup) {

@@ -3,13 +3,13 @@ import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
 import { objectivePoint, type Operation } from '../core/operations';
-import type { TraitId, Traits } from '../core/traits';
+import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
-import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate } from './aims';
+import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from './aims';
 
 /*
  * 武将は 1 人だけ（#100）。全部隊が同じ判断を使い、部隊の違いは個性だけで出す。
- * 基本の狙いは、攻勢なら指示「目標」で決まる狙い（既定は「敵の本陣を目指す」）、守勢なら「持ち場を守る」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
+ * 基本の狙いは、攻勢なら指示「目標」と個性「索敵時」で決まる狙い（既定は「敵の本陣を目指す」）、守勢なら「持ち場を守る」。個性で、ほかの狙いの候補を足したり、向かい方を変えたりする（docs/decisions/0008）。
  */
 
 /** attacker が target に与えるダメージ（毎秒）。正面を向いている前提 */
@@ -273,12 +273,114 @@ function holdPost(view: BattlefieldView): AimCandidate['order'] {
   return { intent: { kind: 'move', point: post }, path: [post], reaction: 'hold' };
 }
 
+/** 先読みで、敵が t 秒後にいる地点を探す刻み（秒） */
+const LEAD_STEP = 0.05;
 /**
- * 攻勢の部隊の基本の狙い。指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
- * そうでなければ「敵の本陣を目指す」（rushGoal）。
- * 途中で見えた敵へ向かう個性「交戦」（前の名前は「目標」。近くの敵・相性のいい敵・動く敵の先読み）は、#151 でいったん削除した（docs/decisions/0017）
+ * 先読みで、敵が来る地点のどこまで近くに先に着ければ間に合うとみなすか（マス）と、求める余裕（秒）。
+ * 接敵する距離（1 マス）の手前・余裕 0 秒で見積もると、ぎりぎりの場面（索敵 近距離の見本）で、回り込んでから
+ * 敵が反応する距離に入ったところで後ろから追う形になり、1.02 マスまで迫って届かずに、蛇行するだけになった。
+ * 0.5 マス・0.25 秒なら、その場面は間に合わない側に入って敵の目的へ真っすぐ向かい、中距離〜超遠距離の見本は先読みで倒せる
+ * （#147 の確認中の比較。0 マス・0 秒でも蛇行しないが、中距離で倒すのが遅れる）
+ */
+const LEAD_REACH = 0.5;
+const LEAD_MARGIN = 0.25;
+
+/**
+ * 目標の敵へ向かう先（#146）。止まっている敵と、交戦中の敵なら、敵の今の位置。
+ * 進んでいる敵は、今の向きのまま、全部隊に共通の速さで真っすぐ進み続けると見て（敵の経路は武将に見えない）、
+ * 敵が t 秒後にいる地点の LEAD_REACH 手前まで、自分が敵より LEAD_MARGIN 以上先に着ける（今の向きからの旋回＋移動の時間＋余裕が t 以下）一番早い地点へ向かう。
+ * 敵が反応する距離に入ったあとは、シミュレーションの側で、敵の今の位置へ向かって追う（反応「進む」）。
+ * 探すのは、敵が戦場の外へ出るまで。間に合う地点がなければ、敵が進む先でぶつかる味方の位置へ真っすぐ向かう（enemyObjective。蛇行しても意味がないため。ユーザーの指示）。
+ * ぶつかる味方がいなければ、敵の今の位置へ向かう（#151 の前は自軍の本陣へ向かったが、索敵時の部隊が目標と逆へ引き返すので変えた。PR #159 のレビュー）。
+ * reachable は、間に合う（先読みの地点か、敵の今の位置へ向かう）か
+ * 判断のたびに計算し直す。
+ * 地点そのものに着く時間で見積もる形や、地点で待って来る敵の方へ向き直す形も試したが、全部隊の速さが同じなので、
+ * 間に合う地点が減るか、接敵したときに敵と同じだけ振り向くことになって、勝てる場面が減った（#146）
+ */
+function leadPoint(view: BattlefieldView, target: UnitView): { point: Vec; reachable: boolean } {
+  // 交戦中の敵は、経路が残っていても（moving が true でも）その場で戦っているので、先読みしない（#147 のレビュー）
+  if (target.moving === false || target.engaged) return { point: target.pos, reachable: true };
+  const { speed } = view.combat;
+  const vx = Math.cos(target.heading) * speed;
+  const vy = Math.sin(target.heading) * speed;
+  // 戦場の端に着くまでの時間（先読みで探すのは、ここまで）
+  const exit = (p: number, v: number) => (v > EPS ? (view.fieldSize - p) / v : v < -EPS ? -p / v : Infinity);
+  const end = Math.max(0, Math.min(exit(target.pos.x, vx), exit(target.pos.y, vy)));
+  if (!Number.isFinite(end)) return { point: target.pos, reachable: true };
+  const at = (t: number): Vec => ({ x: target.pos.x + vx * t, y: target.pos.y + vy * t });
+  for (let t = 0; t < end; t += LEAD_STEP) {
+    const point = at(t);
+    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, reachable: true };
+  }
+  return { point: enemyObjective(view, target.pos, at(end)) ?? target.pos, reachable: false };
+}
+
+/**
+ * 進んでいる敵の目的の見込み（間に合わないときに、自分が真っすぐ向かう先）。敵が from から今の向きのまま to（戦場の端）まで進むとき、
+ * 道から接敵する距離以内にいる味方があれば、そのうち敵が先に出会う味方の位置（敵はその味方とぶつかる）。なければ undefined
+ */
+function enemyObjective(view: BattlefieldView, from: Vec, to: Vec): Vec | undefined {
+  let first: { pos: Vec; t: number } | undefined;
+  for (const ally of view.allies) {
+    const { distance, t } = segmentDistance(ally.pos, from, to);
+    if (distance <= view.combat.contactDistance + EPS && t > 0 && t <= 1 && (!first || t < first.t)) first = { pos: ally.pos, t };
+  }
+  return first?.pos;
+}
+
+/** 個性「索敵時」の段階ごとの、向かう敵を選ぶ狙いの id と、候補にする敵の相性（自分から見て、この値以上の敵） */
+const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: AimId; minMatchup: number }>>> = Object.freeze({
+  attack: { aim: 'attack', minMatchup: -1 },
+  favorable: { aim: 'favorable', minMatchup: 1 },
+  even: { aim: 'even', minMatchup: 0 },
+});
+
+/**
+ * 個性「索敵時」（#157）：攻勢の部隊が、目標の地点に着くまで（目標が本陣なら、敵の本陣に着くまで）に、索敵範囲で敵が見えたときの狙い。
+ * 目標優先（既定）と、段階に合う敵が見えていないときは undefined（目標へ向かう）。
+ * - 攻める・有利なら攻める・互角以上なら攻める：段階に合う敵（相性が ON_SIGHT_ATTACK 以上）のうち一番近い敵（同じなら先に並んでいる敵）へ向かう。
+ *   一度決めた敵は、見えなくなるか倒れるまで追い続ける（もっと近い敵が現れても乗り換えない。旋回の途中で乗り換えると、回り直して時間を失うため。#144）。
+ *   動いている敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
+ *   反応は、攻めるなら、間に合う見込みか、反応する距離の中で近づいてくる敵のとき「進む」、ほかは「通り抜ける」（#147）。
+ *   有利なら攻める・互角以上なら攻めるは「通り抜ける」（「進む」だと、シミュレーションが反応する距離の中の敵を選ぶので、段階に合わない敵へも向かうため）
+ * - 止まる：その場で待ち、一番近い敵の方へ向きを変えておく（反応「その場で戦う」）
+ * 段階「引く」は、見えたら引くだけでは釣り出しにならないので外した（PR #159。釣り出しは別の Issue で決める）
+ */
+function onSightAim(view: BattlefieldView): AimCandidate | undefined {
+  const level = view.traits.onSight;
+  if (level === 'objective' || view.enemies.length === 0) return undefined;
+  const { self } = view;
+  if (level === 'stop') {
+    const nearest = nearestUnit(self.pos, view.enemies)!;
+    return { aim: 'halt', score: AIM_SCORE.base, order: { intent: { kind: 'hold', face: nearest.id }, path: [], reaction: 'hold' } };
+  }
+  const rule = ON_SIGHT_ATTACK[level]!;
+  const current = view.currentIntent;
+  const kept = view.currentAim === rule.aim && current?.kind === 'attack' ? view.enemies.find((enemy) => enemy.id === current.target) : undefined;
+  const target = kept ?? nearestUnit(self.pos, view.enemies.filter((enemy) => matchup(self.type, enemy.type) >= rule.minMatchup));
+  if (!target) return undefined;
+  const lead = leadPoint(view, target);
+  // 敵が反応する距離の中にいて、こちらへ近づいてくるなら、間に合わない見込みでも反応して迎え撃つ（すれ違わないため。#147）
+  const toSelf = { x: self.pos.x - target.pos.x, y: self.pos.y - target.pos.y };
+  const approaching = target.moving !== false && Math.cos(target.heading) * toSelf.x + Math.sin(target.heading) * toSelf.y > 0;
+  const engage = lead.reachable || (dist(self.pos, target.pos) <= view.reactionRadius + EPS && approaching);
+  return {
+    aim: rule.aim,
+    score: AIM_SCORE.base,
+    order: { intent: { kind: 'attack', target: target.id }, path: [lead.point], reaction: level === 'attack' && engage ? 'advance' : 'pass' },
+  };
+}
+
+/**
+ * 攻勢の部隊の基本の狙い。
+ * - 目標の地点に着くまで（目標が本陣なら、ずっと）は、個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）
+ * - そうでなければ、指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
+ *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal）
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
+  // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
+  const onSight = view.objectiveReached ? undefined : onSightAim(view);
+  if (onSight) return onSight;
   const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
   if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
   return { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
@@ -312,9 +414,11 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
+ * - 索敵時は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
  */
 export function traitInEffect(_traits: Traits, operation: Operation, id: TraitId): boolean {
   if (id === 'protect') return operation === 'defense';
+  if (id === 'onSight') return operation === 'offense';
   return true;
 }
 
