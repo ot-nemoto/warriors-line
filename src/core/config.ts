@@ -21,6 +21,8 @@ export interface GameConfig {
   combatTurnSpeed: number;
   /** 移動の向きを変えるときの旋回速度（ラジアン毎秒）。既定は接敵時と同じ */
   moveTurnSpeed: number;
+  /** 後退（向きを変えずに下がる指示。#163）の速さの、移動速度に対する割合。全部隊で同じ */
+  backstepSpeedRatio: number;
   /**
    * 反応する距離（中心間距離）。この距離に入った敵に、部隊が反応する（戦う・通り抜ける・引く）。全部隊で同じ。
    * 武将が見渡せる範囲（索敵範囲）とは別（索敵範囲は sightRange。#125）
@@ -74,6 +76,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   speed: DEFAULT_MOVE_SPEED,
   combatTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
   moveTurnSpeed: DEFAULT_MOVE_SPEED * TURN_PER_TILE,
+  backstepSpeedRatio: 0.5,
   reactionRadius: 1.5,
   retreatReleaseMargin: 1,
   sightRange: Object.freeze({ r1: 3, r2: 3.5, r3: 4, r4: 4.5, r5: 5 }),

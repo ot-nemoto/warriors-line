@@ -642,6 +642,7 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
       case 'goal': return '敵の本陣へ向かう';
       case 'attack': return `${unitNames.get(intent.target) ?? '敵部隊'}へ向かう`;
       case 'move': return `地点（${intent.point.x.toFixed(1)}, ${intent.point.y.toFixed(1)}）へ向かう`;
+      case 'backstep': return `${unitNames.get(intent.face) ?? '敵部隊'}の方を向いたまま、地点（${intent.point.x.toFixed(1)}, ${intent.point.y.toFixed(1)}）へ下がる`;
     }
   }
 

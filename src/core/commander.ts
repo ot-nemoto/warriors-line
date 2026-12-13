@@ -107,7 +107,12 @@ export type OrderIntent =
   | { kind: 'hold'; point?: Vec; face?: string }
   | { kind: 'goal' }
   | { kind: 'attack'; target: string }
-  | { kind: 'move'; point: Vec };
+  | { kind: 'move'; point: Vec }
+  /**
+   * 後退：向く敵（face）の方へ向いたまま、向きを変えずに point へ下がる。速さは前進の GameConfig.backstepSpeedRatio 倍（#163）。
+   * 経路（path）には point を入れる。下がる途中は、反応による追いかけをせず、接敵したら止まって戦う
+   */
+  | { kind: 'backstep'; point: Vec; face: string };
 
 /** 武将が部隊に出す指示 */
 export interface UnitOrder {
@@ -179,8 +184,8 @@ export function nearestUnit(from: Vec, units: readonly UnitView[]): UnitView | u
 export function sameIntent(a: OrderIntent | undefined, b: OrderIntent): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === 'attack') return a.target === (b as typeof a).target;
-  if (a.kind === 'hold' && a.face !== (b as typeof a).face) return false;
-  if (a.kind === 'move' || a.kind === 'hold') {
+  if ((a.kind === 'hold' || a.kind === 'backstep') && a.face !== (b as typeof a).face) return false;
+  if (a.kind === 'move' || a.kind === 'hold' || a.kind === 'backstep') {
     const p = a.point;
     const q = (b as typeof a).point;
     return p === undefined || q === undefined ? p === q : p.x === q.x && p.y === q.y;
