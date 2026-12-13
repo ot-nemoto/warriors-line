@@ -152,8 +152,7 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   let saved: object = Object.hasOwn(raw, 'insight') && !Object.hasOwn(raw, 'sight')
     ? { ...raw, sight: (raw as Record<string, unknown>).insight }
     : raw;
-  // 前の版の個性「目標」（target）は、名前を「交戦」（engage）に変えた（#148）。段階はそのまま引き継ぐ
-  if (Object.hasOwn(saved, 'target') && !Object.hasOwn(saved, 'engage')) saved = { ...saved, engage: (saved as Record<string, unknown>).target };
+  // 前の版の個性「交戦」（engage）・その前の名前の「目標」（target）は、#151 で削除したので、下で今はない個性として捨てる
   // 前の版の援護の段階（1〜3：届く範囲）は、救援にする（#138）
   const support = (saved as Record<string, unknown>).support;
   if (Object.hasOwn(saved, 'support') && (support === 's1' || support === 's2' || support === 's3')) saved = { ...saved, support: 'rescue' };
