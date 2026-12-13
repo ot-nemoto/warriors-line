@@ -1304,6 +1304,22 @@ describe('後退（#163）：向きを変えずに、敵の方を向いたまま
     expect(makeConfig().backstepSpeedRatio).toBe(0.7);
   });
 
+  it('下がっている最中でも、追ってくる敵は追いつける（後退の速さを 0.5 倍に固定。#163 の追いつく処理を確かめる。PR #168 のレビュー）', () => {
+    const cfg = makeConfig({ timeLimit: 12, deployDepth: 6, backstepSpeedRatio: 0.5 });
+    const r = chased(backstep({ x: 5, y: 0.5 }), cfg);
+    const contact = r.events.find((e) => e.kind === 'contact')!;
+    // 接敵までの余裕は 3.5 − 1 = 2.5 マス。間が毎秒 0.8 − 0.4 = 0.4 マス詰まるので、6.25 秒で接敵し、その間に 2.5 マス下がる（下がる先の y = 0.5 には着かない）
+    expect(contact.time).toBeCloseTo(6.25, 1);
+    const at = Math.round(contact.time / cfg.dt);
+    expect(self(r, at).y).toBeCloseTo(1.5, 1);
+    for (let i = 1; i <= at; i++) {
+      expect(self(r, i).heading).toBeCloseTo(Math.PI / 2, 6);
+      expect(self(r, i - 1).y - self(r, i).y).toBeCloseTo(cfg.speed * cfg.backstepSpeedRatio * cfg.dt, 6);
+    }
+    const enemyAt = (i: number) => r.frames[i].units.find((u) => u.id === 'E:b')!.strength;
+    expect(enemyAt(at + 2)).toBeLessThan(enemyAt(at));
+  });
+
   it('向きを変えずに、毎秒 0.56 マスで下がり、正面を向いたまま接敵して、すぐ攻撃する', () => {
     const cfg = makeConfig({ timeLimit: 12, deployDepth: 6 });
     const r = chased(backstep({ x: 5, y: 0.5 }), cfg);
