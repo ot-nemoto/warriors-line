@@ -73,10 +73,14 @@ function arrivalTime(view: BattlefieldView, target: UnitView): number {
 
 /** 自分が、地点 point から距離 reach の手前まで着く時間（秒）。今の向きからの旋回の時間＋移動の時間 */
 function arrivalAt(view: BattlefieldView, point: Vec, reach: number): number {
-  const { self, combat } = view;
-  const dx = point.x - self.pos.x;
-  const dy = point.y - self.pos.y;
-  const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - self.heading), Math.cos(Math.atan2(dy, dx) - self.heading)));
+  return arrivalFrom(view.self, point, reach, view.combat);
+}
+
+/** 部隊 unit が、地点 point から距離 reach の手前まで着く時間（秒）。今の向きからの旋回の時間＋移動の時間 */
+function arrivalFrom(unit: UnitView, point: Vec, reach: number, combat: CombatRules): number {
+  const dx = point.x - unit.pos.x;
+  const dy = point.y - unit.pos.y;
+  const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - unit.heading), Math.cos(Math.atan2(dy, dx) - unit.heading)));
   return Math.max(0, Math.hypot(dx, dy) - reach) / combat.speed + turn / combat.turnSpeed;
 }
 
@@ -196,20 +200,23 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
   // 自軍の本陣へ向かう敵（#176）：本陣に着く前に追いつけるなら、助けに行ける戦いと同じ並べ方で比べる。
   // 倒れる味方はいないので、一番危険の値は本陣に着くまで。自分が行かなければ誰も倒さないので、一番効率で縮む時間は無限とみなす。
   // すでに援護で向かっている味方が、自分より早く着く敵は、その味方に任せる（何部隊も同じ敵を追わないように。
-  // 向かっている味方をすべて避けると、同じ時刻に判断した部隊どうしが、追う敵を毎回入れ替え合うので、早く着くほうが追う）
+  // 向かっている味方をすべて避けると、同じ時刻に判断した部隊どうしが、追う敵を毎回入れ替え合うので、早く着くほうが追う）。
+  // 自分と味方の着く時間は、同じ見積もり（旋回＋移動）で比べる。違う見積もりだと、同じくらいの距離の 2 部隊が、
+  // どちらも相手が早いとみなして任せ合い、誰も追わなくなる（PR #177 のレビュー）。同じ時間なら、どちらも追う
   // 守勢の部隊は、本陣へ向かう敵を個性「迎撃」の距離で迎え撃つ（迎え撃ちに出るタイミングを個性で選ぶ）ので、ここでは数えない
   for (const enemy of view.operation === 'offense' ? view.enemies : []) {
     const toGoal = timeToOwnGoal(view, enemy);
     if (toGoal === undefined) continue;
-    const mine = arrivalTime(view, enemy);
-    if (view.allies.some((other) => other.aim === 'support' && other.target === enemy.id &&
-      Math.max(0, dist(other.pos, enemy.pos) - rules.contactDistance) / rules.speed < mine - EPS)) continue;
-    // 反応する距離に入った敵は、先読みの地点に先に着けなくても、シミュレーションの側で追って戦うので、敵の今の位置へ向かう
-    const near = dist(view.self.pos, enemy.pos) <= view.reactionRadius + EPS;
-    const lead = leadSearch(view, enemy, toGoal) ?? (near ? { point: enemy.pos, t: arrivalTime(view, enemy) } : undefined);
+    // unit が敵に追いつく地点と時刻（先読み）。反応する距離に入った敵は、先読みの地点に先に着けなくても、
+    // シミュレーションの側で追って戦うので、敵の今の位置へ向かう
+    const catchBy = (unit: UnitView) => leadSearch(view, enemy, toGoal, unit) ??
+      (dist(unit.pos, enemy.pos) <= view.reactionRadius + EPS ? { point: enemy.pos, t: arrivalFrom(unit, enemy.pos, rules.contactDistance, rules) } : undefined);
+    const lead = catchBy(view.self);
     if (!lead) continue;
+    if (view.allies.some((other) => other.aim === 'support' && other.target === enemy.id && (catchBy(other)?.t ?? Infinity) < lead.t - EPS)) continue;
     const meet = enemyAt(enemy, rules.speed, lead.t);
-    const finish = lead.t + enemy.strength / (damageRate(view.self, enemy, rules) * approachMultiplier({ ...enemy, pos: meet }, lead.point, rules));
+    // 当たる向きは、出会う地点にいる敵へ、自分の今の位置の方から当たるとみなす
+    const finish = lead.t + enemy.strength / (damageRate(view.self, enemy, rules) * approachMultiplier({ ...enemy, pos: meet }, view.self.pos, rules));
     const choice: Choice = { target: enemy, point: lead.point, arrival: lead.t, threat: toGoal, gain: Infinity, finish };
     if (!best || better(choice, best)) best = choice;
   }
@@ -400,10 +407,10 @@ function enemyAt(target: UnitView, speed: number, t: number): Vec {
 }
 
 /** 先読み（leadPoint）で、敵が end 秒後までに来る地点のうち、自分が間に合う一番早い地点と、敵がそこに来る時刻。なければ undefined */
-function leadSearch(view: BattlefieldView, target: UnitView, end: number): { point: Vec; t: number } | undefined {
+function leadSearch(view: BattlefieldView, target: UnitView, end: number, unit: UnitView = view.self): { point: Vec; t: number } | undefined {
   for (let t = 0; t < end; t += LEAD_STEP) {
     const point = enemyAt(target, view.combat.speed, t);
-    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, t };
+    if (arrivalFrom(unit, point, LEAD_REACH, view.combat) + LEAD_MARGIN <= t + EPS) return { point, t };
   }
   return undefined;
 }
