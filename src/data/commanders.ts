@@ -131,7 +131,7 @@ function winWith(fight: Fight, joiners: readonly Joiner[]): number {
 }
 
 /**
- * 狙い「交戦中の味方を援護する」（個性「援護」。#138・#174）：交戦中の味方それぞれの戦いを、倒れるまでの時間で見積もり、助けに行く戦いを選ぶ。
+ * 狙い「味方・本陣を援護する」（個性「援護」。#138・#174・#176。#176 の前の名前は「交戦中の味方を援護する」）：交戦中の味方それぞれの戦いを、倒れるまでの時間で見積もり、助けに行く戦いを選ぶ。
  * 助けに行けるのは、味方が倒れる前と戦いが終わる前に着ける戦いで、味方が負けそうなら、自分が加われば味方より先に敵を倒しきれる戦いだけ
  * （#138 で、見込みのない戦いへ助けに行くほど負ける場面があったため）。
  * すでに援護に向かっている味方（狙いが援護で、向かう敵がその戦いの相手の敵）は、着く時刻から加わるとみなして見積もりに入れる。
@@ -142,16 +142,18 @@ function winWith(fight: Fight, joiners: readonly Joiner[]): number {
  *   味方が負けそうな戦いを先に選び、なければ近い戦い
  * - 一番効率：自分が加わると、相手の敵を倒しきるまでが一番縮む戦い（相性・当たる向き・着くまでの時間で変わる）
  * 向かう敵は、味方の相手の敵のうち、味方に一番ダメージを与えている敵（同じなら自分に近い敵）。
+ * 攻勢の部隊は、自軍の本陣へ向かう敵（timeToOwnGoal）も、本陣に着く前に追いつけるなら、同じ並べ方で比べる（#176）。
  * 敵は見えている敵だけを数える。自分が交戦中のとき（自分の戦いを離れられないため）と、助けに行ける戦いがないときは選べない
  */
 function supportAlly(view: BattlefieldView): AimCandidate | undefined {
   const level = view.traits.support;
   if (view.self.engaged) return undefined;
   const rules = view.combat;
-  type Choice = { target: UnitView; arrival: number; threat: number; gain: number };
+  // point は向かう先（本陣へ向かう敵なら先読みの地点）。finish は、一番効率で縮む時間が同じとき（本陣へ向かう敵どうし）に比べる、倒しきる時刻
+  type Choice = { target: UnitView; point: Vec; arrival: number; threat: number; gain: number; finish: number };
   const score = (c: Choice): readonly number[] => {
     if (level === 'danger') return [c.threat, c.arrival];
-    if (level === 'efficient') return [-c.gain, c.arrival];
+    if (level === 'efficient') return [-c.gain, c.finish, c.arrival];
     return [c.arrival];
   };
   const better = (a: Choice, b: Choice): boolean => {
@@ -185,14 +187,35 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
     const losing = fight.fall < helped;
     const withSelf = winWith(fight, [...helpers, joinerOf(view.self, fight, target, arrival, rules)]);
     if (losing && withSelf >= fight.fall) continue;
-    // 味方が倒れたあと、相手の敵が自軍の本陣まで進む時間（一番早く着く敵）。負けそうでなければ危なくない
-    const toBase = Math.min(...fight.foes.map((foe) => dist(foe.pos, view.ownGoal) / rules.speed));
-    const choice: Choice = { target, arrival, threat: losing ? fight.fall + toBase : Infinity, gain: helped - withSelf };
+    // 味方が倒れたあと、相手の敵が自軍の本陣（の円）まで進む時間（一番早く着く敵）。負けそうでなければ危なくない
+    // 本陣の円までにするのは、本陣へ向かう敵（timeToOwnGoal）と同じものさしで比べるため（#176）
+    const toBase = Math.min(...fight.foes.map((foe) => Math.max(0, dist(foe.pos, view.ownGoal) - (rules.goalRadius ?? 0)) / rules.speed));
+    const choice: Choice = { target, point: target.pos, arrival, threat: losing ? fight.fall + toBase : Infinity, gain: helped - withSelf, finish: arrival };
+    if (!best || better(choice, best)) best = choice;
+  }
+  // 自軍の本陣へ向かう敵（#176）：本陣に着く前に追いつけるなら、助けに行ける戦いと同じ並べ方で比べる。
+  // 倒れる味方はいないので、一番危険の値は本陣に着くまで。自分が行かなければ誰も倒さないので、一番効率で縮む時間は無限とみなす。
+  // すでに援護で向かっている味方が、自分より早く着く敵は、その味方に任せる（何部隊も同じ敵を追わないように。
+  // 向かっている味方をすべて避けると、同じ時刻に判断した部隊どうしが、追う敵を毎回入れ替え合うので、早く着くほうが追う）
+  // 守勢の部隊は、本陣へ向かう敵を個性「迎撃」の距離で迎え撃つ（迎え撃ちに出るタイミングを個性で選ぶ）ので、ここでは数えない
+  for (const enemy of view.operation === 'offense' ? view.enemies : []) {
+    const toGoal = timeToOwnGoal(view, enemy);
+    if (toGoal === undefined) continue;
+    const mine = arrivalTime(view, enemy);
+    if (view.allies.some((other) => other.aim === 'support' && other.target === enemy.id &&
+      Math.max(0, dist(other.pos, enemy.pos) - rules.contactDistance) / rules.speed < mine - EPS)) continue;
+    // 反応する距離に入った敵は、先読みの地点に先に着けなくても、シミュレーションの側で追って戦うので、敵の今の位置へ向かう
+    const near = dist(view.self.pos, enemy.pos) <= view.reactionRadius + EPS;
+    const lead = leadSearch(view, enemy, toGoal) ?? (near ? { point: enemy.pos, t: arrivalTime(view, enemy) } : undefined);
+    if (!lead) continue;
+    const meet = enemyAt(enemy, rules.speed, lead.t);
+    const finish = lead.t + enemy.strength / (damageRate(view.self, enemy, rules) * approachMultiplier({ ...enemy, pos: meet }, lead.point, rules));
+    const choice: Choice = { target: enemy, point: lead.point, arrival: lead.t, threat: toGoal, gain: Infinity, finish };
     if (!best || better(choice, best)) best = choice;
   }
   if (!best) return undefined;
-  const { target } = best;
-  return { aim: 'support', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' } };
+  const { target, point } = best;
+  return { aim: 'support', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [point], reaction: 'advance' } };
 }
 
 /** 押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心） */
@@ -366,12 +389,40 @@ function leadPoint(view: BattlefieldView, target: UnitView): { point: Vec; reach
   const exit = (p: number, v: number) => (v > EPS ? (view.fieldSize - p) / v : v < -EPS ? -p / v : Infinity);
   const end = Math.max(0, Math.min(exit(target.pos.x, vx), exit(target.pos.y, vy)));
   if (!Number.isFinite(end)) return { point: target.pos, reachable: true };
-  const at = (t: number): Vec => ({ x: target.pos.x + vx * t, y: target.pos.y + vy * t });
+  const lead = leadSearch(view, target, end);
+  if (lead) return { point: lead.point, reachable: true };
+  return { point: enemyObjective(view, target.pos, enemyAt(target, view.combat.speed, end)) ?? target.pos, reachable: false };
+}
+
+/** 進んでいる敵が、今の向きのまま t 秒進んだ地点 */
+function enemyAt(target: UnitView, speed: number, t: number): Vec {
+  return { x: target.pos.x + Math.cos(target.heading) * speed * t, y: target.pos.y + Math.sin(target.heading) * speed * t };
+}
+
+/** 先読み（leadPoint）で、敵が end 秒後までに来る地点のうち、自分が間に合う一番早い地点と、敵がそこに来る時刻。なければ undefined */
+function leadSearch(view: BattlefieldView, target: UnitView, end: number): { point: Vec; t: number } | undefined {
   for (let t = 0; t < end; t += LEAD_STEP) {
-    const point = at(t);
-    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, reachable: true };
+    const point = enemyAt(target, view.combat.speed, t);
+    if (arrivalAt(view, point, LEAD_REACH) + LEAD_MARGIN <= t + EPS) return { point, t };
   }
-  return { point: enemyObjective(view, target.pos, at(end)) ?? target.pos, reachable: false };
+  return undefined;
+}
+
+/**
+ * 自軍の本陣へ向かう敵（#176）が、本陣に着くまで（秒）。本陣へ向かっていなければ undefined。
+ * 本陣へ向かう敵は、交戦しておらず、進んでいて（moving が false でない）、今の向きのまま進むと自軍の本陣の円に入り、
+ * その道に、敵を止める味方（道から接敵する距離以内にいる、自分以外の味方）がいない敵。
+ * 敵の行き先は見えないので、向きから推す。道に味方がいる敵は、その味方とぶつかるので数えない
+ * （開戦直後は、敵のどの部隊も自軍の本陣の方へ進むので、味方の前線へ向かう敵まで数えると、攻勢の部隊がみな引き返すため）
+ */
+function timeToOwnGoal(view: BattlefieldView, enemy: UnitView): number | undefined {
+  if (enemy.engaged || enemy.moving === false) return undefined;
+  const radius = view.combat.goalRadius ?? 0;
+  const ahead = enemyAt(enemy, 1, view.fieldSize * 2);
+  const { distance, t } = segmentDistance(view.ownGoal, enemy.pos, ahead);
+  if (t <= 0 || distance > radius + EPS) return undefined;
+  if (enemyObjective(view, enemy.pos, view.ownGoal)) return undefined;
+  return Math.max(0, dist(enemy.pos, view.ownGoal) - radius) / view.combat.speed;
 }
 
 /**
@@ -582,7 +633,7 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
- * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
+ * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊が本陣へ向かう敵を止めに戻るかは援護で決まる。#176）
  * - 指示は、攻勢で、索敵時が「構わず進む」以外の部隊だけで効く（構わず進むなら、敵に反応しないので忠実と同じ）
  * - 索敵時は、攻勢で、指示が「軽視」か、目標が本陣以外（地点に着いたあとから効く）の部隊だけで効く（#172）
  */
