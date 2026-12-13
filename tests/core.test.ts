@@ -794,6 +794,22 @@ describe('補助的な確認', () => {
       expect(p).toBe(1.3);
     });
 
+    it('倍率は、そのステップで回る前の向きで決まり、両軍を入れ替えて上下反転しても同じ減りになる（境目の近くでも。PR #169 のレビュー）', () => {
+      for (const sign of [1, -1]) for (const deg of [44, 46, 47, 48, 90, 133, 134, 136, 137, 138]) {
+        const th = deg * Math.PI / 180;
+        // b は (5, 5) で、a のいる真下から左右（sign）に deg 度回った向きを向く（経路の向き）。a は (5, 4)
+        const a: UnitSetup = { id: 'a', type: 'spear', pos: { x: 5, y: 4 }, path: [], reaction: 'hold' };
+        const b: UnitSetup = { id: 'b', type: 'spear', pos: { x: 5, y: 5 }, path: [{ x: 5 + sign * 4 * Math.sin(th), y: 5 - 4 * Math.cos(th) }], reaction: 'hold' };
+        const r1 = runBattle({ player: { units: [a] }, enemy: { units: [b] } }, cfg);
+        const r2 = runBattle({ player: mirrorArmy({ units: [b] }), enemy: mirrorArmy({ units: [a] }) }, cfg);
+        const s1 = r1.frames[1].units.find((u) => u.id === 'E:b')!.strength;
+        const s2 = r2.frames[1].units.find((u) => u.id === 'P:b')!.strength;
+        expect(s2).toBe(s1);
+        const rate = deg <= 45 ? 1 : deg >= 135 ? 1.3 : 1.15;
+        expect(s1).toBeCloseTo(1000 - 100 * rate * cfg.dt, 6);
+      }
+    });
+
     it.each([
       ['正面', [] as { x: number; y: number }[], 1],
       ['側面', [{ x: 9, y: 5 }], 1.15],

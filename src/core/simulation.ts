@@ -305,13 +305,16 @@ export class Simulation {
 
     // 2. 旋回と戦闘（正面を向いている部隊だけが攻撃し、ダメージは同時に反映する。受ける側の向きで角度別の倍率がかかる。#167）
     const damage = new Map<UnitState, number>();
+    // 角度別ダメージは、このステップで回る前の向きで決める（処理順で、回ったあとの向きを読む部隊が出ないように。PR #169 のレビュー）
+    const headingBeforeTurn = new Map<UnitState, number>();
+    for (const [u] of engaged) headingBeforeTurn.set(u, u.heading);
     for (const [u, es] of engaged) {
       if (es.length === 0) continue;
       const target = this.pickCombatTarget(u, es);
       if (this.turnTowardEnemy(u, target)) continue;
       const targets = cfg.damageMode === 'all' ? es : [target];
       for (const e of targets) {
-        const d = cfg.baseDamagePerSec * matchupMultiplier(u.type, e.type, cfg) * angleMultiplier(e, u.pos, cfg) * dt;
+        const d = cfg.baseDamagePerSec * matchupMultiplier(u.type, e.type, cfg) * angleMultiplier({ pos: e.pos, side: e.side, heading: headingBeforeTurn.get(e)! }, u.pos, cfg) * dt;
         damage.set(e, (damage.get(e) ?? 0) + d);
       }
     }
