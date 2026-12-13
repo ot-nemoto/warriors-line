@@ -640,6 +640,25 @@ describe('個性「援護」（#138・#174）：味方の戦いを倒れるま�
       // 自分より遠い (1, 8) の味方が追っていても、自分が向かう
       expect(choice('danger', [intruder, chaser(1, 8)], me)).toBe('E:i');
     });
+
+    it('自分と、援護で向かう味方を、同じ見積もりで比べる：同じくらい早く追いつける 2 部隊は、任せ合わずにどちらも追う（PR #177 のレビュー）', () => {
+      // 敵の騎馬が真上 (5, 7.6) から自軍の本陣へ下りてくる。自分 (3, 4) と味方 (7, 4) は左右対称の位置で、
+      // どちらも敵の今の位置ではなく、追いつく地点のあたり (5, 5) を向いている（敵の今の位置へは、どちらも少し回る）
+      const runnerDown = runner('E:d', 5, 7.6);
+      const a = { ...me, pos: { x: 3, y: 4 }, heading: toward({ x: 3, y: 4 }, { x: 5, y: 5 }) };
+      const b = ally('P:b', 7, 4, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:d', heading: toward({ x: 7, y: 4 }, { x: 5, y: 5 }) });
+      expect(choice('danger', [runnerDown, b], a)).toBe('E:d');
+    });
+
+    it('一番効率で、本陣へ向かう敵どうしを比べるときは、左右で対称な場面なら残兵の少ない敵を選ぶ（当たる向きが左右で偏らない。PR #177 のレビュー）', () => {
+      const ahead = { ...self, pos: { x: 5, y: 2.5 } };
+      for (const [weakX, strongX] of [[0.5, 9.5], [9.5, 0.5]]) {
+        const weak = { ...runner('E:w', weakX, 3), strength: 900 };
+        const strong = runner('E:s', strongX, 3);
+        expect(choice('efficient', [weak, strong], ahead), `${weakX}`).toBe('E:w');
+        expect(choice('efficient', [strong, weak], ahead), `${weakX}`).toBe('E:w');
+      }
+    });
   });
 
   it('援護は基本の狙いより先に考える。守勢の部隊にも効く（型で縛らない）', () => {
