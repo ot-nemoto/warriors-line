@@ -291,29 +291,43 @@ describe('個性の見本（#120）', () => {
     const run = (traits: TraitSetup, objective: Objective = 'frontLeft', operation: Operation = 'offense') => runTraitDemo(demo, { operation, objective, traits });
     const aimSteps = (events: readonly BattleEvent[]) => aims(events).filter((aim, i, all) => i === 0 || all[i - 1] !== aim);
 
-    it('最初は左右とも攻勢・目標「本陣手前左」で、左が忠実、右が軽視', () => {
+    it('最初は左右とも攻勢・目標「本陣手前左」・索敵時「攻める」で、左が忠実、右が軽視', () => {
       expect(demo.initial).toEqual([
-        { operation: 'offense', objective: 'frontLeft', traits: { orders: 'faithful' } },
-        { operation: 'offense', objective: 'frontLeft', traits: { orders: 'disregard' } },
+        { operation: 'offense', objective: 'frontLeft', traits: { orders: 'faithful', onSight: 'attack' } },
+        { operation: 'offense', objective: 'frontLeft', traits: { orders: 'disregard', onSight: 'attack' } },
       ]);
     });
 
-    it('忠実では、見えた弓隊に構わず地点へ向かい、敵の本陣に着く。索敵時の段階によらない', () => {
-      for (const level of traitLevels('onSight')) {
-        const result = run({ orders: 'faithful', onSight: level });
-        expect(aimSteps(result.events), level).toEqual(['objective', 'raid']);
-        expect(destroyed(result.events, ARCHER), level).toBe(false);
-        expect(result, level).toMatchObject({ winner: 'player', reason: 'goal' });
-      }
+    it('忠実では、見えた弓隊に構わず地点へ向かい、着いたあとは索敵時に従って、本陣へ向かう途中で見えた弓隊を倒す', () => {
+      const result = run({ orders: 'faithful', onSight: 'attack' });
+      expect(aimSteps(result.events)).toEqual(['objective', 'raid', 'attack', 'raid']);
+      // 弓隊へ向かうのは、地点に着いて（目標の地点へ向かう狙いが終わって）から
+      const firstAttack = result.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'attack')!;
+      const arrived = result.events.find((e) => e.kind === 'order' && e.unit === ME && e.aim === 'raid')!;
+      expect(firstAttack.time).toBeGreaterThan(arrived.time);
+      expect(destroyed(result.events, ARCHER)).toBe(true);
+      expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
     });
 
-    it('軽視では、弓隊が見えたところで向かって倒し、地点へ戻ってから敵の本陣に着く（忠実より遅い）', () => {
-      const result = run({ orders: 'disregard' });
+    it('軽視では、地点へ向かう途中で弓隊が見えたところで向かって倒し、地点へ戻ってから敵の本陣に着く', () => {
+      const result = run({ orders: 'disregard', onSight: 'attack' });
       expect(aimSteps(result.events)).toEqual(['objective', 'attack', 'objective', 'raid']);
       expect(destroyed(result.events, ARCHER)).toBe(true);
       expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
-      const faithful = run({ orders: 'faithful' });
-      expect(result.frames.at(-1)!.time).toBeGreaterThan(faithful.frames.at(-1)!.time + 5);
+    });
+
+    it('索敵時が構わず進むなら、指示によらず、弓隊に構わず敵の本陣に着く（既定）', () => {
+      for (const orders of ['faithful', 'disregard'] as const) {
+        const result = run({ orders, onSight: 'proceed' });
+        expect(aimSteps(result.events), orders).toEqual(['objective', 'raid']);
+        expect(destroyed(result.events, ARCHER), orders).toBe(false);
+        expect(result, orders).toMatchObject({ winner: 'player', reason: 'goal' });
+      }
+    });
+
+    it('目標が本陣なら経由する地点がないので、忠実では本陣に着くまで索敵時は効かない', () => {
+      const frames = (onSight: TraitSetup['onSight']) => JSON.stringify(run({ orders: 'faithful', onSight }, 'base').frames);
+      for (const level of ['attack', 'lure', 'stop'] as const) expect(frames(level), level).toBe(frames('proceed'));
     });
 
     it('軽視でどう対処するかは索敵時で決まる（止まるなら、弓隊の前で止まったまま時間切れ）', () => {
@@ -405,8 +419,8 @@ describe('個性の見本（#120）', () => {
       ]);
     });
 
-    it('忠実では、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に負ける。軽視・有利なら攻めるも、有利な敵がいないので同じ', () => {
-      for (const traits of [{ orders: 'faithful', onSight: 'lure' }, { onSight: 'favorable' }] as const) {
+    it('忠実・構わず進むでは、地点に着いたあと敵の本陣へ向かい、迎え撃ちに出た敵に負ける。軽視・有利なら攻めるも、有利な敵がいないので同じ', () => {
+      for (const traits of [{ orders: 'faithful', onSight: 'proceed' }, { onSight: 'favorable' }] as const) {
         const level = JSON.stringify(traits);
         const result = run(traits);
         expect(aimSteps(result.events), level).toEqual(['objective', 'raid']);
@@ -421,6 +435,13 @@ describe('個性の見本（#120）', () => {
       const intents = result.events.flatMap((e) => (e.kind === 'order' && e.unit === ME ? [e.intent.kind] : []));
       // 敵から 2.9 マスの地点へ向かう途中、3 マスに入ったところで敵が出てくるので、止まらずに後退へ移る（接敵したあとは、相手へ向かう指示になる）
       expect(intents.filter((kind, i, all) => i === 0 || all[i - 1] !== kind)).toEqual(['move', 'backstep', 'attack']);
+      expect(pulled(result)).toBeGreaterThan(4);
+      expect(result).toMatchObject({ winner: 'draw', reason: 'annihilation' });
+    });
+
+    it('忠実で誘い出しにすると、地点に着くまでは敵に構わず進み、着いたところで誘い出す（#172）', () => {
+      const result = run({ orders: 'faithful', onSight: 'lure' });
+      expect(aimSteps(result.events)).toEqual(['objective', 'lure']);
       expect(pulled(result)).toBeGreaterThan(4);
       expect(result).toMatchObject({ winner: 'draw', reason: 'annihilation' });
     });

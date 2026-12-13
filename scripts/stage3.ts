@@ -38,6 +38,8 @@ const PLANS: Plan[] = [
   // 索敵時の誘い出し（#170。#158 では個性「到達後」の段階だった）
   { name: '全員 本陣左 誘い出し', assign: () => ({ objective: 'left', traits: { orders: 'disregard', onSight: 'lure' } }) },
   { name: '左右に分けて 誘い出し', assign: (u) => ({ objective: u.pos.x < 5 ? 'left' : u.pos.x > 5 ? 'right' : 'base', traits: { orders: 'disregard', onSight: 'lure' } }) },
+  // 指示「忠実」は目標の地点に着くまで。着いたあとは索敵時に従う（#172）
+  { name: '全員 本陣左 着いたら互角以上なら攻める', assign: () => ({ objective: 'left', traits: { onSight: 'even' } }) },
 ];
 
 /** 標準型の配置に個性を割り当てる（敵側の座標で作り、プレイヤー側では上下反転する）。武将はプリセットのまま */

@@ -130,8 +130,9 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits({ afterArrival: 'rush', sight: 'r3' })).toEqual({ sight: 'r3' });
   });
 
-  it('前の版の索敵時「目標優先」は指示の「忠実」にし、索敵時のほかの段階は、指示を「軽視」にして今までどおり動かす（#172）', () => {
-    expect(normalizeTraits({ onSight: 'objective', sight: 'r3' })).toEqual({ sight: 'r3', orders: 'faithful' });
+  it('前の版の索敵時「目標優先」は捨てて既定（忠実・構わず進む）にし、索敵時のほかの段階は、指示を「軽視」にして今までどおり動かす（#172）', () => {
+    expect(normalizeTraits({ onSight: 'objective', sight: 'r3' })).toEqual({ sight: 'r3' });
+    expect(normalizeTraits({ onSight: 'objective' })).toBeUndefined();
     for (const level of ['attack', 'favorable', 'even', 'stop', 'lure'] as const) {
       expect(normalizeTraits({ onSight: level }), level).toEqual({ orders: 'disregard', onSight: level });
     }

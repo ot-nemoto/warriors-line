@@ -331,13 +331,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const traitLevelOf = <T extends TraitId>(unit: UnitSetup, id: T): TraitLevel<T> => resolveTraits(unit.traits)[id];
 
   /** 部隊の作戦と個性の組み合わせで、個性 id が効くか（traitInEffect） */
-  const traitApplies = (unit: UnitSetup, id: TraitId) => traitInEffect(resolveTraits(unit.traits), resolveOperation(unit.operation), id);
+  const traitApplies = (unit: UnitSetup, id: TraitId) => traitInEffect(resolveTraits(unit.traits), resolveOperation(unit.operation), id, resolveObjective(unit.objective));
 
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     protect: '作戦が「守勢」の部隊',
-    orders: '作戦が「攻勢」の部隊',
-    onSight: '作戦が「攻勢」で、指示が「軽視」の部隊',
+    orders: '作戦が「攻勢」で、索敵時が「構わず進む」以外の部隊',
+    onSight: '作戦が「攻勢」で、指示が「軽視」か、目標が本陣以外（地点に着いたあとから効く）の部隊',
   };
 
   /** 選んだ部隊の作戦の選択欄（個性とは別の欄）。prefix は、軍ごとの欄で id を分けるため */

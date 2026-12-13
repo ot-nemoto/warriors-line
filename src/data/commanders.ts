@@ -2,7 +2,7 @@ import { nearestUnit, type BattlefieldView, type CombatRules, type Commander, ty
 import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
-import { objectivePoint, type Operation } from '../core/operations';
+import { DEFAULT_OBJECTIVE, objectivePoint, type Objective, type Operation } from '../core/operations';
 import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from './aims';
@@ -337,7 +337,7 @@ const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: Aim
 
 /**
  * 個性「索敵時」（#157）：攻勢の部隊が、索敵範囲で敵が見えたときの狙い（目標の地点に着く前も、着いたあとも。#170）。
- * 段階に合う敵が見えていないときは undefined（目標へ向かう）。効くのは個性「指示」が「軽視」の部隊（offenseAim。#172。前の段階「目標優先」は指示「忠実」にした）。
+ * 段階に合う敵が見えていないときと、構わず進むでは undefined（目標へ向かう）。いつ効くかは個性「指示」で決まる（offenseAim。#172。前の段階「目標優先」は構わず進むにした）。
  * - 攻める・有利なら攻める・互角以上なら攻める：段階に合う敵（相性が ON_SIGHT_ATTACK 以上）のうち一番近い敵（同じなら先に並んでいる敵）へ向かう。
  *   一度決めた敵は、見えなくなるか倒れるまで追い続ける（もっと近い敵が現れても乗り換えない。旋回の途中で乗り換えると、回り直して時間を失うため。#144）。
  *   動いている敵へは、進む先を先読みした地点へ向かう（leadPoint。#146）。
@@ -350,7 +350,7 @@ const ON_SIGHT_ATTACK: Readonly<Partial<Record<TraitLevel<'onSight'>, { aim: Aim
  */
 function onSightAim(view: BattlefieldView): AimCandidate | undefined {
   const level = view.traits.onSight;
-  if (view.enemies.length === 0) return undefined;
+  if (level === 'proceed' || view.enemies.length === 0) return undefined;
   if (level === 'lure') return lureAim(view);
   const { self } = view;
   if (level === 'stop') {
@@ -481,14 +481,14 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
 
 /**
  * 攻勢の部隊の基本の狙い。
- * - 個性「指示」が「軽視」なら、個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）。
- *   目標の地点に着く前も、着いたあとも同じ。「忠実」なら索敵時は効かない（#172）
+ * - 個性「索敵時」で、見えた敵への狙いがあればそれを選ぶ（onSightAim。#157）。個性「指示」が「軽視」なら、いつでも。
+ *   「忠実」なら、目標の地点に着いたあとから（目標が本陣なら地点がないので、本陣に着くまで効かない。#172）
  *   （#158 では、着いたあとを個性「到達後」で決めていたが、段階が索敵時と重なるのでなくした。#170）
  * - そうでなければ、指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
  *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal）
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
-  const onSight = view.traits.orders === 'disregard' ? onSightAim(view) : undefined;
+  const onSight = view.traits.orders === 'disregard' || view.objectiveReached ? onSightAim(view) : undefined;
   if (onSight) return onSight;
   // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
   const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
@@ -524,13 +524,13 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊は止めに戻らない）
- * - 指示は、攻勢の部隊だけで効く（守勢の部隊は持ち場を守る）
- * - 索敵時は、攻勢で、指示が「軽視」の部隊だけで効く（#172）
+ * - 指示は、攻勢で、索敵時が「構わず進む」以外の部隊だけで効く（構わず進むなら、敵に反応しないので忠実と同じ）
+ * - 索敵時は、攻勢で、指示が「軽視」か、目標が本陣以外（地点に着いたあとから効く）の部隊だけで効く（#172）
  */
-export function traitInEffect(traits: Traits, operation: Operation, id: TraitId): boolean {
+export function traitInEffect(traits: Traits, operation: Operation, id: TraitId, objective: Objective = DEFAULT_OBJECTIVE): boolean {
   if (id === 'protect') return operation === 'defense';
-  if (id === 'orders') return operation === 'offense';
-  if (id === 'onSight') return operation === 'offense' && traits.orders === 'disregard';
+  if (id === 'orders') return operation === 'offense' && traits.onSight !== 'proceed';
+  if (id === 'onSight') return operation === 'offense' && (traits.orders === 'disregard' || objective !== DEFAULT_OBJECTIVE);
   return true;
 }
 
