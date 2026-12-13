@@ -22,13 +22,15 @@ const traitRows = (cfg: GameConfig) => `<dl class="rules-traits">${TRAIT_IDS.map
     `<li><strong>${traitLevelInfo(id, level).name}</strong>${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}：${traitLevelInfo(id, level).description}</li>`).join('')}</ul></dd>`;
 }).join('')}</dl>`;
 
-const ANGLE_RULES = [
+/** 角度別ダメージの表（倍率は設定から。角度の境目は simulation の FRONT_ARC_MAX・REAR_ARC_MIN。#167） */
+const angleRules = (cfg: GameConfig) => [
   { min: 0, max: 45, label: '正面', range: '0°〜45°', percent: 100 },
-  { min: 46, max: 134, label: '側面', range: '46°〜134°', percent: 115 },
-  { min: 135, max: 180, label: '背面', range: '135°〜180°', percent: 130 },
-] as const;
+  { min: 46, max: 134, label: '側面', range: '46°〜134°', percent: Math.round(cfg.angleDamage.side * 100) },
+  { min: 135, max: 180, label: '背面', range: '135°〜180°', percent: Math.round(cfg.angleDamage.rear * 100) },
+];
 
 export function showRules(root: HTMLElement, cfg: GameConfig, playbackRate: number): () => void {
+  const ANGLE_RULES = angleRules(cfg);
   root.innerHTML = `
     <header class="rules-header">
       <a href="#">← ゲームに戻る</a>
@@ -64,8 +66,8 @@ export function showRules(root: HTMLElement, cfg: GameConfig, playbackRate: numb
       </section>
 
       <section class="rules-card" aria-labelledby="angle-title">
-        <h2 id="angle-title">角度別ダメージ <small>試案</small></h2>
-        <p>守る部隊の正面を0°、真後ろを180°とします。実戦への適用を検討するための試算です。</p>
+        <h2 id="angle-title">角度別ダメージ</h2>
+        <p>攻撃を受ける部隊の正面を0°、真後ろを180°とし、攻撃する部隊がいる向きの角度で、受けるダメージが変わります。</p>
         <div class="rules-angle-layout">
           <div class="rules-angle-diagram" aria-hidden="true">
             <span>正面 0°</span>
@@ -106,7 +108,7 @@ ${traitDemoSection()}
           <tr><th scope="row">個性</th><td>部隊ごとに動き方の癖を段階で選ぶ。作戦によっては効かない個性がある（攻勢の部隊には迎撃が効かない）。指定しない個性は既定の段階になる。${traitRows(cfg)}</td></tr>
           <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は設定画面の「戦闘のルール」で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。感知した敵へどう動くか（追って援護する・その場を守る・離れる）は、武将が決める。</td></tr>
           <tr><th scope="row">味方の間隔</th><td>戦闘中は中心間${cfg.allyCollisionDistance}マス。味方2部隊の間を直進するには、その中心間が${fmt(cfg.allyCollisionDistance * 2)}マス以上必要。</td></tr>
-          <tr><th scope="row">ダメージ</th><td>接敵した相手1部隊につき毎秒${cfg.baseDamagePerSec}が基準。兵種で有利なら${cfg.advantageMultiplier}倍、不利ならその逆数。旋回完了後、「接敵中の全員へ」では接敵中の各相手にダメージを与える。「1部隊だけへ」では旋回先の相手に与える。角度の倍率は現在100%。</td></tr>
+          <tr><th scope="row">ダメージ</th><td>接敵した相手1部隊につき毎秒${cfg.baseDamagePerSec}が基準。兵種で有利なら${cfg.advantageMultiplier}倍、不利ならその逆数。旋回完了後、「接敵中の全員へ」では接敵中の各相手にダメージを与える。「1部隊だけへ」では旋回先の相手に与える。受ける部隊の向きから見て、攻撃する部隊が45°以内なら正面（100%）、135°以上なら背面（${fmt(cfg.angleDamage.rear * 100)}%）、そのあいだは側面（${fmt(cfg.angleDamage.side * 100)}%）の倍率を、兵種の倍率に掛ける。</td></tr>
           <tr><th scope="row">等倍再生</th><td>実時間1秒あたり、戦闘時間${fmt(playbackRate)}秒。</td></tr>
         </tbody>
       </table>
