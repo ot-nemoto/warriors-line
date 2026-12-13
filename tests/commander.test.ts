@@ -942,7 +942,7 @@ describe('個性「到達後」（#158）：攻勢の部隊が、目標の地点
       .toEqual({ aim: 'lure', intent: { kind: 'attack', target: 'E:guard' }, path: [guard().pos], reaction: 'advance' });
   });
 
-  it('相手がこちらへ動き出したら、相手の方を向いたまま、相手から離れる向きに後退する（下がる先は、今より 2 マス遠い地点）', () => {
+  it('相手がこちらへ動き出したら、相手の方を向いたまま、相手から離れる向きに後退する（下がる先は、相手から 5.9 マスの地点）', () => {
     // 戦場の端から離れたところで確かめる（下がる先は戦場の中に収める）
     const me = { ...self, pos: { x: 3, y: 6 } };
     const coming = guard({ x: 5, y: 7.5 }, { moving: true, heading: Math.atan2(6 - 7.5, 3 - 5) });
@@ -951,8 +951,34 @@ describe('個性「到達後」（#158）：攻勢の部隊が、目標の地点
     expect(order?.intent.kind).toBe('backstep');
     const point = order?.intent.kind === 'backstep' ? order.intent.point : undefined;
     expect(order?.intent).toMatchObject({ face: 'E:guard' });
-    expect(point!.x).toBeCloseTo(1.4, 6);
-    expect(point!.y).toBeCloseTo(4.8, 6);
+    // (5, 7.5) から、こちらの向き (-0.8, -0.6) に 5.9 マス
+    expect(point!.x).toBeCloseTo(0.28, 6);
+    expect(point!.y).toBeCloseTo(3.96, 6);
+  });
+
+  it('前の判断から相手が動いていなければ（経路が残っていて動いているように見えても）、向かってきていないとみなし、後退をやめる（PR #165 のレビュー）', () => {
+    const me = { ...self, pos: { x: 3, y: 6 } };
+    const stuck = guard({ x: 5, y: 7.5 }, { moving: true, heading: Math.atan2(6 - 7.5, 3 - 5) });
+    const first = decide('lure', { me, units: [stuck] });
+    expect(first?.intent.kind).toBe('backstep');
+    // 相手が同じ位置のまま、次の判断：下がる先が変わらないので、止まっているとみなす
+    const next = decide('lure', { me, units: [stuck], currentAim: 'lure', currentIntent: first!.intent });
+    expect(next?.aim).toBe('lure');
+    expect(next?.intent.kind).not.toBe('backstep');
+    // 止まる地点で待っていて、相手との距離が縮んでいなければ、止まっているとみなして次の地点へ進む
+    const at29 = toward(stuck.pos, me.pos, 2.9);
+    const me29 = { ...self, pos: at29 };
+    const waited = decide('lure', { me: me29, units: [stuck], currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard' } });
+    expect(waited?.intent).toEqual({ kind: 'move', point: toward(stuck.pos, at29, 1.9) });
+  });
+
+  it('こちらの本陣へ向かう通りすがりの敵（向きがこちらから 30° より外れている）は、誘い出す相手にしない（PR #165 のレビュー）', () => {
+    // 地点 (1, 7) の右下を、こちらの本陣へ向かって進む敵
+    const passer = guard({ x: 3.5, y: 7.5 }, { moving: true, heading: Math.atan2(0 - 7.5, 3.5 - 3.5) });
+    expect(decide('lure', { units: [passer] })?.aim).toBe('raid');
+    // 4 マス（迎撃の一番広い距離）より遠い敵も、こちらを向いていても相手にしない
+    const far = guard({ x: 5.5, y: 7.5 }, { moving: true, heading: Math.atan2(7 - 7.5, 1 - 5.5) });
+    expect(decide('lure', { units: [far] })?.aim).toBe('raid');
   });
 
   it('誘い出す相手は、止まっている敵か、こちらへ近づく敵だけ。離れていく敵しかいなければ、敵の本陣へ入る', () => {

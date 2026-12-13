@@ -375,8 +375,8 @@ describe('個性の見本（#120）', () => {
       const result = run('lure');
       expect(aimSteps(result.events)).toEqual(['objective', 'lure']);
       const intents = result.events.flatMap((e) => (e.kind === 'order' && e.unit === ME ? [e.intent.kind] : []));
-      // 敵から 2.9 マスの地点へ向かう途中、3 マスに入ったところで敵が出てくるので、止まらずに後退へ移る
-      expect(intents.filter((kind, i, all) => i === 0 || all[i - 1] !== kind)).toEqual(['move', 'backstep']);
+      // 敵から 2.9 マスの地点へ向かう途中、3 マスに入ったところで敵が出てくるので、止まらずに後退へ移る（接敵したあとは、相手へ向かう指示になる）
+      expect(intents.filter((kind, i, all) => i === 0 || all[i - 1] !== kind)).toEqual(['move', 'backstep', 'attack']);
       expect(pulled(result)).toBeGreaterThan(3);
       expect(result).toMatchObject({ winner: 'draw', reason: 'annihilation' });
     });
