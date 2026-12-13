@@ -907,6 +907,8 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits(traits), sightRange: 3.5, operation, objective, objectiveReached,
     goals: { player: { x: 5, y: 0 }, enemy: ENEMY_GOAL }, currentAim, currentIntent,
   }));
+  /** 誘い出しの指示に添える覚え書き（見ている敵と、そのときの位置） */
+  const seen = (pos = guard().pos) => ({ id: 'E:guard', at: pos });
   /** 索敵時「誘い出し」の部隊が、地点 (1, 7) に着く前（目標の地点の上にいるが、まだ着いたとみなされていない） */
   const lure = (opts: Parameters<typeof decide>[1] = {}) => decide({ onSight: 'lure' }, { objectiveReached: false, ...opts });
   /** 相手 at から、me の方へ d マスの地点（0.01 マスに丸める） */
@@ -925,18 +927,18 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
 
   it('誘い出しは、待つ敵から 2.9 マスの地点（迎撃 標準の距離の少し内側）へ近づく（3.29 マスのところから）', () => {
     const point = toward(guard().pos, self.pos, 2.9);
-    expect(lure()).toEqual({ aim: 'lure', intent: { kind: 'move', point }, path: [point], reaction: 'pass' });
+    expect(lure()).toEqual({ aim: 'lure', intent: { kind: 'move', point, watch: seen() }, path: [point], reaction: 'pass' });
   });
 
   it('止まる地点に着いたら、相手の方を向いて 1 回の判断のあいだ止まり、出てこなければ次の地点へ。一番近い地点でも出てこなければ戦う', () => {
     const at29 = toward(guard().pos, self.pos, 2.9);
     const me29 = { ...self, pos: at29 };
-    expect(lure({ me: me29 })).toEqual({ aim: 'lure', intent: { kind: 'hold', point: at29, face: 'E:guard' }, path: [], reaction: 'pass' });
+    expect(lure({ me: me29 })).toEqual({ aim: 'lure', intent: { kind: 'hold', point: at29, face: 'E:guard', watch: seen() }, path: [], reaction: 'pass' });
     const at19 = toward(guard().pos, at29, 1.9);
-    expect(lure({ me: me29, currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard' } })?.intent)
-      .toEqual({ kind: 'move', point: at19 });
+    expect(lure({ me: me29, currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard', watch: seen() } })?.intent)
+      .toEqual({ kind: 'move', point: at19, watch: seen() });
     const me19 = { ...self, pos: at19 };
-    expect(lure({ me: me19, currentAim: 'lure', currentIntent: { kind: 'hold', point: at19, face: 'E:guard' } }))
+    expect(lure({ me: me19, currentAim: 'lure', currentIntent: { kind: 'hold', point: at19, face: 'E:guard', watch: seen() } }))
       .toEqual({ aim: 'lure', intent: { kind: 'attack', target: 'E:guard' }, path: [guard().pos], reaction: 'advance' });
   });
 
@@ -966,8 +968,28 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     // 止まる地点で待っていて、相手との距離が縮んでいなければ、止まっているとみなして次の地点へ進む
     const at29 = toward(stuck.pos, me.pos, 2.9);
     const me29 = { ...self, pos: at29 };
-    const waited = lure({ me: me29, units: [stuck], currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard' } });
-    expect(waited?.intent).toEqual({ kind: 'move', point: toward(stuck.pos, at29, 1.9) });
+    const waited = lure({ me: me29, units: [stuck], currentAim: 'lure', currentIntent: { kind: 'hold', point: at29, face: 'E:guard', watch: seen(stuck.pos) } });
+    expect(waited?.intent).toEqual({ kind: 'move', point: toward(stuck.pos, at29, 1.9), watch: seen(stuck.pos) });
+  });
+
+  it('選んだ相手は、前の判断の位置から実際にこちらへ近づいたかで見る。こちらを向いたまま下がる敵は向かってこない。戦場の端の近くでも、近づけば後退し続ける（PR #171 のレビュー）', () => {
+    const me = { ...self, pos: { x: 3, y: 2 } };
+    const facing = { moving: true, heading: Math.atan2(2 - 6, 3 - 3) };
+    // こちらを向いているが、前の判断より離れた（下がっている）：向かってこないので、止まる地点へ近づく
+    const backing = guard({ x: 3, y: 6 }, facing);
+    expect(lure({ me, units: [backing], currentAim: 'lure', currentIntent: { kind: 'move', point: { x: 3, y: 5 }, watch: seen({ x: 3, y: 5.6 }) } })?.intent.kind).toBe('move');
+    // 前の判断より 0.4 マス近づいた：下がる先が戦場の端（y = 0）で止められていても、後退する
+    const chasing = guard({ x: 3, y: 5.2 }, facing);
+    const order = lure({ me, units: [chasing], currentAim: 'lure', currentIntent: { kind: 'backstep', point: { x: 3, y: 0 }, face: 'E:guard', watch: seen({ x: 3, y: 5.6 }) } });
+    expect(order?.intent).toMatchObject({ kind: 'backstep', point: { x: 3, y: 0 }, watch: seen({ x: 3, y: 5.2 }) });
+  });
+
+  it('次の止まる地点へ向かうあいだも相手を覚えていて、別の敵に乗り換えない（PR #171 のレビュー）', () => {
+    const other = guard({ x: 2, y: 9 }, { id: 'E:other' });
+    const me = { ...self, pos: { x: 3.3, y: 6 } };
+    // 誘い出している相手は E:guard（覚え書き）。E:other のほうが近くても乗り換えない
+    const order = lure({ me, units: [guard(), { ...other, pos: { x: 3, y: 8.5 } }], currentAim: 'lure', currentIntent: { kind: 'move', point: toward(guard().pos, me.pos, 1.9), watch: seen() } });
+    expect(order?.intent).toMatchObject({ watch: { id: 'E:guard' } });
   });
 
   it('こちらの本陣へ向かう通りすがりの敵（向きがこちらから 30° より外れている）は、誘い出す相手にしない（PR #165 のレビュー）', () => {

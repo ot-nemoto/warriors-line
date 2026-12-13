@@ -99,20 +99,29 @@ export interface BattlefieldView {
 }
 
 /** 武将の狙い。指示を変えたかどうかの判定と、履歴の表示に使う（戦闘イベントの move の地点は盤面の座標に直して残す） */
+/**
+ * 指示に添える、武将が次の判断で使う覚え書き：見ている敵の id と、指示を決めたときのその敵の位置（敵が動いたかを確かめる）。
+ * シミュレーションは使わない（同じ指示かの比べ方 sameIntent にも入れない。誘い出し。PR #171 のレビュー）
+ */
+export interface IntentWatch {
+  id: string;
+  at: Vec;
+}
+
 export type OrderIntent =
   /**
    * その場で待つ。point は、待っている間も覚えておく向かう先（待ち終えたら向かう地点。武将が次の判断で使う）。
    * face は、待っている間に向きだけを変えて向く敵の id（守勢の部隊が、見えた敵へ先に向く。#135）
    */
-  | { kind: 'hold'; point?: Vec; face?: string }
+  | { kind: 'hold'; point?: Vec; face?: string; watch?: IntentWatch }
   | { kind: 'goal' }
   | { kind: 'attack'; target: string }
-  | { kind: 'move'; point: Vec }
+  | { kind: 'move'; point: Vec; watch?: IntentWatch }
   /**
    * 後退：向く敵（face）の方へ向いたまま、向きを変えずに point へ下がる。速さは前進の GameConfig.backstepSpeedRatio 倍（#163）。
    * 経路（path）には point を入れる。下がる途中は、反応による追いかけをせず、接敵したら止まって戦う
    */
-  | { kind: 'backstep'; point: Vec; face: string };
+  | { kind: 'backstep'; point: Vec; face: string; watch?: IntentWatch };
 
 /** 武将が部隊に出す指示 */
 export interface UnitOrder {

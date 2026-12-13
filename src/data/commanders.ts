@@ -397,10 +397,7 @@ const LURE_STOPS: readonly number[] = Object.freeze([...Object.values(PROTECT_RA
 const LURE_ROUNDING = 0.01;
 /** 誘い出しで、止まる地点に着いたとみなす誤差（マス） */
 const LURE_STOP_REACH = 0.05;
-/**
- * 誘い出しで、後退するときの下がる先の、相手からの距離（マス）。判断のたびに、相手の今の位置から出し直す。
- * 相手からの決まった距離にするので、相手が動いていなければ、下がる先も変わらない（相手が追ってきているかを確かめるのに使う）
- */
+/** 誘い出しで、後退するときの下がる先の、相手からの距離（マス）。判断のたびに、相手の今の位置から出し直す */
 const LURE_RETREAT = LURE_STOPS[0] + 2;
 /** 誘い出しで、前の判断から相手が動いていないとみなす量（マス）。追ってくる敵は、1 回の判断のあいだ（0.5 秒）に 0.4 マス進む */
 const LURE_STALL = 0.1;
@@ -414,7 +411,8 @@ const LURE_COMING_RANGE = Math.max(...Object.values(PROTECT_RANGE));
  * - 相手：誘い出している敵が見えていれば、その敵。いなければ、見えている敵のうち、交戦していなくて、止まっている（持ち場で待つ）か、
  *   迎え撃ちに出てこちらへ向かってくるように見える（looksComing）敵の一番近い敵。相手がいなければ undefined（目標へ向かう）
  * - 相手がこちらへ向かってくれば、相手の方を向いたまま、相手から離れる向きに後退する（#163）。下がる先は相手から LURE_RETREAT の地点。接敵したら戦う。
- *   前の判断から相手が動いていなければ（stalled）、向かってきていないとみなす
+ *   向かってくるかは、前の判断の相手の位置（指示の覚え書き watch）から実際に近づいたかで見る（初めて選んだ相手だけ向きで見る）
+ * - 相手が離れていけば、追って攻める（誘い出しどうしで、近づく・下がるを繰り返さないため。PR #171 のレビュー）
  * - 近づいてこなければ、相手から LURE_STOPS の距離の地点で、それぞれ 1 回の判断のあいだ止まりながら近づく
  *   （止まっているあいだに相手が出てきたかを確かめる。判断の間隔のあいだ近づき続けると、気づく前に接敵するため）。
  *   一番近い地点でも出てこなければ、相手へ向かって戦う
@@ -422,12 +420,13 @@ const LURE_COMING_RANGE = Math.max(...Object.values(PROTECT_RANGE));
 function lureAim(view: BattlefieldView): AimCandidate | undefined {
   const { self } = view;
   const current = view.currentIntent;
-  const currentTarget = view.currentAim !== 'lure' || !current ? undefined
-    : current.kind === 'attack' ? current.target
-      : current.kind === 'backstep' || current.kind === 'hold' ? current.face : undefined;
+  // 前の判断も誘い出しなら、そのときの相手（攻めていればその敵、ほかは覚え書き watch の敵）
+  const watch = view.currentAim === 'lure' && current && current.kind !== 'attack' && current.kind !== 'goal' ? current.watch : undefined;
+  const currentTarget = view.currentAim === 'lure' && current?.kind === 'attack' ? current.target : watch?.id;
   /**
    * enemy が、迎え撃ちに出て、こちらへ向かってきているように見えるか：動いていて、交戦していなくて、向きがこちらから LURE_COMING_ANGLE 以内で、
-   * LURE_COMING_RANGE 以内にいる（こちらの本陣へ向かう通りすがりの敵を、相手に選ばないため。PR #165 のレビュー）
+   * LURE_COMING_RANGE 以内にいる（こちらの本陣へ向かう通りすがりの敵を、相手に選ばないため。PR #165 のレビュー）。
+   * 向きだけで見るので、こちらを向いたまま下がる敵（後退）も向かってくるように見える。相手を選ぶときだけに使い、選んだあとは実際に近づいたかで見る（approached）
    */
   const looksComing = (enemy: UnitView) => {
     if (enemy.moving === false || enemy.engaged || dist(self.pos, enemy.pos) > LURE_COMING_RANGE + EPS) return false;
@@ -438,6 +437,7 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
     ?? nearestUnit(self.pos, view.enemies.filter((enemy) => !enemy.engaged && (enemy.moving === false || looksComing(enemy))));
   if (!target) return undefined;
   const order = (o: AimCandidate['order']): AimCandidate => ({ aim: 'lure', score: AIM_SCORE.base, order: o });
+  const seen = { id: target.id, at: { ...target.pos } };
   const away = { x: self.pos.x - target.pos.x, y: self.pos.y - target.pos.y };
   const distance = Math.hypot(away.x, away.y);
   // 重なっていて向きが決まらなければ、自軍の本陣の方を「離れる向き」とする
@@ -446,17 +446,19 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
   const at = (d: number): Vec => ({ x: clamp(target.pos.x + dir.x * d), y: clamp(target.pos.y + dir.y * d) });
   const retreatPoint = at(Math.max(LURE_RETREAT, distance + LURE_STOP_REACH));
   /**
-   * 前の判断から、相手が動いていないか（経路が残っていて「動いている」ように見えても、ふさがれて止まっている敵がいる。PR #165 のレビュー）。
-   * 後退していたなら、相手から決まった距離の下がる先が変わっていない。止まって待っていたなら、相手との距離が縮んでいない
+   * 相手がこちらへ向かってくるか。前の判断から同じ相手を見ていれば、そのときの相手の位置（watch.at）から、こちらへの向きに LURE_STALL より近づいたか。
+   * 経路が残っていて「動いている」ように見えても、ふさがれて止まっている敵（PR #165 のレビュー）や、こちらを向いたまま下がる敵（PR #171 のレビュー）は近づかない。
+   * 初めて見る相手なら、向きで見る（looksComing）
    */
-  const stalled = currentTarget === target.id && (
-    current?.kind === 'backstep' ? dist(current.point, retreatPoint) <= LURE_STALL
-      : current?.kind === 'hold' && current.point !== undefined && dist(self.pos, current.point) <= LURE_STOP_REACH
-        ? LURE_STOPS.some((d) => Math.abs(distance - d) <= LURE_STALL) : false);
-  if (looksComing(target) && !stalled) {
-    return order({ intent: { kind: 'backstep', point: retreatPoint, face: target.id }, path: [retreatPoint], reaction: 'pass' });
+  const approached = watch?.id === target.id ? (target.pos.x - watch.at.x) * dir.x + (target.pos.y - watch.at.y) * dir.y : undefined;
+  const coming = approached !== undefined ? approached > LURE_STALL : looksComing(target);
+  if (coming && !target.engaged) {
+    return order({ intent: { kind: 'backstep', point: retreatPoint, face: target.id, watch: seen }, path: [retreatPoint], reaction: 'pass' });
   }
   const attack = () => order({ intent: { kind: 'attack', target: target.id }, path: [target.pos], reaction: 'advance' });
+  // 相手が離れていく（持ち場へ戻る、こちらを誘い出そうと下がる）なら、追って攻める
+  // （誘い出しどうしだと、近づいたら下がる・下がったら近づくを繰り返して、どちらも動かなくなるため。PR #171 のレビュー）
+  if (approached !== undefined && approached < -LURE_STALL) return attack();
   // 交戦中か、一番近い地点より近ければ、相手へ向かって戦う
   const last = LURE_STOPS[LURE_STOPS.length - 1];
   if (target.engaged || distance < last - LURE_STOP_REACH) return attack();
@@ -465,16 +467,16 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
     const point = at(stop);
     // この地点で、前の判断から止まっていれば、次の地点へ進む（一番近い地点なら、相手へ向かって戦う）
     const waited = current?.kind === 'hold' && currentTarget === target.id && current.point !== undefined && dist(current.point, point) <= LURE_STOP_REACH;
-    if (!waited) return order({ intent: { kind: 'hold', point, face: target.id }, path: [], reaction: 'pass' });
+    if (!waited) return order({ intent: { kind: 'hold', point, face: target.id, watch: seen }, path: [], reaction: 'pass' });
     const next = LURE_STOPS.find((d) => d < stop - LURE_STOP_REACH);
     if (next === undefined) return attack();
     const nextPoint = at(next);
-    return order({ intent: { kind: 'move', point: nextPoint }, path: [nextPoint], reaction: 'pass' });
+    return order({ intent: { kind: 'move', point: nextPoint, watch: seen }, path: [nextPoint], reaction: 'pass' });
   }
   // 止まる地点のあいだにいれば、次に近い地点へ向かう
   const next = LURE_STOPS.find((d) => d < distance)!;
   const point = at(next);
-  return order({ intent: { kind: 'move', point }, path: [point], reaction: 'pass' });
+  return order({ intent: { kind: 'move', point, watch: seen }, path: [point], reaction: 'pass' });
 }
 
 /**
