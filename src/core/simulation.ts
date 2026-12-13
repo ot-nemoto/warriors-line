@@ -234,7 +234,12 @@ export class Simulation {
    * 通り抜ける部隊は、道をふさぐ敵を見つけても経路を進み続けるので、離れていない
    */
   private chasing(u: UnitState): boolean {
-    return Boolean(u.target) && u.reaction !== 'pass';
+    return Boolean(u.target) && u.reaction !== 'pass' && !this.backstepping(u);
+  }
+
+  /** 後退の指示で、まだ下がる先へ動いている部隊か（#163）。向きを変えずに、遅い速さで動く */
+  private backstepping(u: UnitState): boolean {
+    return u.orderIntent?.kind === 'backstep' && u.pathIdx < u.path.length;
   }
 
   private inContact(a: UnitState, b: UnitState): boolean {
@@ -303,7 +308,7 @@ export class Simulation {
       }
     }
 
-    // 待っている部隊が、武将の決めた敵の方へ、向きだけを変える（交戦中の部隊は、上で相手の方へ回る。#135）
+    // 待っている部隊と後退する部隊が、武将の決めた敵の方へ、向きだけを変える（交戦中の部隊は、上で相手の方へ回る。#135・#163）
     for (const [u, es] of engaged) if (es.length === 0) this.turnWhileHolding(u);
 
     // 3. 全滅の判定
@@ -422,7 +427,7 @@ export class Simulation {
         u.resumeAt = 0;
       }
       if (changed) {
-        const intent = (order.intent.kind === 'move' || order.intent.kind === 'hold') && order.intent.point
+        const intent = (order.intent.kind === 'move' || order.intent.kind === 'hold' || order.intent.kind === 'backstep') && order.intent.point
           ? { ...order.intent, point: this.toOuter(this.fromCommander(order.intent.point, u.side)) }
           : order.intent;
         this.events.push({ time: t, kind: 'order', unit: u.id, ...(order.aim !== undefined && { aim: order.aim }), intent, reaction: order.reaction });
@@ -462,11 +467,14 @@ export class Simulation {
 
   /**
    * 待つ指示（hold）に向く敵（face）があれば、その場にとどまったまま、その敵の方へ移動と同じ速さで回る。
-   * 経路が残っている部隊（まだ動いている部隊）は回さない
+   * 経路が残っている部隊（まだ動いている部隊）は回さない。後退の指示（backstep）なら、下がりながら向く敵の方へ回る（#163）
    */
   private turnWhileHolding(unit: UnitState): void {
     const intent = unit.orderIntent;
-    if (!unit.alive || intent?.kind !== 'hold' || intent.face === undefined || unit.pathIdx < unit.path.length) return;
+    if (!unit.alive || intent === undefined) return;
+    // 後退する部隊は、下がる途中も、下がり終えたあとも、向く敵の方へ回る（#163）
+    const holding = intent.kind === 'hold' && intent.face !== undefined && unit.pathIdx >= unit.path.length;
+    if (!holding && intent.kind !== 'backstep') return;
     const target = this.units.find((other) => other.id === intent.face && other.alive);
     if (!target) return;
     const direction = sub(target.pos, unit.pos);
@@ -490,6 +498,7 @@ export class Simulation {
 
   /** delta の向きへ進むには、このステップで回り切れないほど向きを変える必要があるか */
   private needsTurn(unit: UnitState, delta: Vec): boolean {
+    if (this.backstepping(unit)) return false;
     return Math.abs(this.turnAngle(unit, headingOf(delta, unit.side))) > this.maxMoveTurn() + EPS;
   }
 
@@ -498,6 +507,7 @@ export class Simulation {
    * 1 ステップの中で経由点を何度か越えても、向きの変化が積み重ならないよう、計画時の向きと比べる。
    */
   private turnsTooFarThisStep(unit: UnitState, delta: Vec): boolean {
+    if (this.backstepping(unit)) return false;
     const start = this.stepHeading.get(unit) ?? unit.heading;
     const difference = headingOf(delta, unit.side) - start;
     return Math.abs(Math.atan2(Math.sin(difference), Math.cos(difference))) > this.maxMoveTurn() + EPS;
@@ -619,7 +629,10 @@ export class Simulation {
       const distance = len(delta);
       if (distance <= EPS) return null;
       if (u.reaction === 'retreat') return scale(delta, -step / distance);
-      const gap = distance - this.cfg.unitDiameter;
+      // 後退する敵は、このステップのうちに先に下がる（moveUnits）ので、下がれる分だけ先まで追える。
+      // 開始時の間だけにすると、遅く下がる敵に、いつまでも追いつけない（#163）
+      const retreat = this.backstepping(u.target) ? this.cfg.speed * this.cfg.dt * this.cfg.backstepSpeedRatio : 0;
+      const gap = distance - this.cfg.unitDiameter + retreat;
       return gap > EPS ? scale(delta, Math.min(step, gap) / distance) : null;
     }
 
@@ -692,23 +705,27 @@ export class Simulation {
     const p = this.alive('player');
     const e = this.alive('enemy');
     const [first, second] = this.steps % 2 === 0 ? [p, e] : [e, p];
-    const order: UnitState[] = [];
+    const interleaved: UnitState[] = [];
     for (let i = 0; i < Math.max(first.length, second.length); i++) {
-      if (i < first.length) order.push(first[i]);
-      if (i < second.length) order.push(second[i]);
+      if (i < first.length) interleaved.push(first[i]);
+      if (i < second.length) interleaved.push(second[i]);
     }
+    // 後退する部隊は、ほかの部隊より先に動かす（追う敵が、下がったあとの位置に対して重ならないように進めるため。#163）
+    const order = [...interleaved.filter((u) => this.backstepping(u)), ...interleaved.filter((u) => !this.backstepping(u))];
 
     const arrived = new Set<UnitState>();
     let moves: Move[] = [];
     for (const unit of order) {
       if (this.engagedEnemies(unit).length > 0) continue;
-      const delta = this.movement(unit, step, this.time);
+      // 後退する部隊は、前進の backstepSpeedRatio 倍しか動かない（#163）
+      const unitStep = this.backstepping(unit) ? step * cfg.backstepSpeedRatio : step;
+      const delta = this.movement(unit, unitStep, this.time);
       if (!delta) continue;
       // 直進が接している味方にふさがれている部隊は、行き先へ向き直らずに、回り込みの処理（detourAroundAlly）に任せる。
       // 行き先へ回り終えてから回り込む向きへ回り直すと、その場の旋回を繰り返して進めなくなる（#75）。
       const blockedAhead = this.blockedByAnyAlly(unit, delta);
       // 向きを大きく変える部隊は、その場で回り終えてから進む（回っている間は、動く予定のない部隊として扱う）
-      if (blockedAhead || !this.turnBeforeMove(unit, delta)) moves.push({ unit, delta, remaining: step });
+      if (blockedAhead || !this.turnBeforeMove(unit, delta)) moves.push({ unit, delta, remaining: unitStep });
     }
     this.stepPlan.clear();
     this.stepHeading.clear();
@@ -916,8 +933,10 @@ export class Simulation {
     return Math.max(0, f);
   }
 
-  /** 両方がこのステップに動こうとした敵どうし */
+  /** 両方がこのステップに動こうとした敵どうし（後退する部隊を除く） */
   private contested(u: UnitState, o: UnitState): boolean {
+    // 後退する部隊は先に動くので、間を分け合わず、動いたあとの位置で重ならないようにする（#163）
+    if (this.backstepping(u) || this.backstepping(o)) return false;
     return this.stepPlan.has(u) && this.stepPlan.has(o);
   }
 
@@ -964,7 +983,8 @@ export class Simulation {
         if (path) path.push(segment);
         else this.stepMovement.set(unit, [segment]);
       }
-      unit.heading = headingOf(delta, unit.side);
+      // 後退する部隊は、進んだ向きに向き直さない（向く敵の方へは turnWhileHolding で回る。#163）
+      if (!this.backstepping(unit)) unit.heading = headingOf(delta, unit.side);
     }
     unit.pos = add(unit.pos, delta);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
+import { BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -1284,5 +1284,66 @@ describe('兵種の相性', () => {
     expect(matchupMultiplier('spear', 'cavalry', cfg)).toBe(cfg.advantageMultiplier);
     expect(matchupMultiplier('cavalry', 'spear', cfg)).toBe(1 / cfg.advantageMultiplier);
     expect(matchupMultiplier('archer', 'archer', cfg)).toBe(1);
+  });
+});
+
+describe('後退（#163）：向きを変えずに、敵の方を向いたまま下がる', () => {
+  /** いつも同じ指示を出す武将 */
+  const fixed = (intent: OrderIntent, path: { x: number; y: number }[]): Commander => ({
+    id: 'fixed', name: '固定', description: '決まった指示だけを出す', decide: () => ({ intent, path, reaction: 'pass' }),
+  });
+  const backstep = (point: { x: number; y: number }, face = 'E:b') => fixed({ kind: 'backstep', point, face }, [point]);
+  const self = (r: ReturnType<typeof runBattle>, i: number) => r.frames[i].units.find((u) => u.id === 'P:a')!;
+  /** 見る部隊 (5, 4) と、正面 (5, 7.5) から自軍の本陣へまっすぐ向かってくる敵（武将なし。反応する距離に入ったら追う） */
+  const chased = (commander: Commander, cfg = makeConfig({ timeLimit: 12, deployDepth: 6 })) => runBattle({
+    player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 4 }, commanderId: commander.id }]),
+    enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5, y: 7.5 }, path: [{ x: 5, y: 0 }] }]),
+  }, cfg, { [commander.id]: commander });
+
+  it('後退の速さは、全部隊で同じ、移動速度の 0.5 倍', () => {
+    expect(makeConfig().backstepSpeedRatio).toBe(0.5);
+  });
+
+  it('向きを変えずに、毎秒 0.4 マスで下がり、正面を向いたまま接敵して、すぐ攻撃する', () => {
+    const cfg = makeConfig({ timeLimit: 12, deployDepth: 6 });
+    const r = chased(backstep({ x: 5, y: 0.5 }), cfg);
+    const contact = r.events.find((e) => e.kind === 'contact')!;
+    // 接敵までの余裕は 3.5 − 1 = 2.5 マス。間が毎秒 0.8 − 0.4 = 0.4 マス詰まるので、6.25 秒で接敵し、その間に 2.5 マス下がる
+    expect(contact.time).toBeCloseTo(6.25, 1);
+    const at = Math.round(contact.time / cfg.dt);
+    expect(self(r, at).y).toBeCloseTo(1.5, 1);
+    for (let i = 1; i <= at; i++) {
+      expect(self(r, i).heading).toBeCloseTo(Math.PI / 2, 6);
+      expect(self(r, i - 1).y - self(r, i).y).toBeCloseTo(cfg.speed * cfg.backstepSpeedRatio * cfg.dt, 6);
+    }
+    // 正面を向いているので、接敵した次のステップから敵の兵が減る
+    const enemyAt = (i: number) => r.frames[i].units.find((u) => u.id === 'E:b')!.strength;
+    expect(enemyAt(at + 2)).toBeLessThan(enemyAt(at));
+  });
+
+  it('比べると、地点へ動く指示（move）では、真後ろを向いてから下がるので、背を向けたまま接敵する', () => {
+    const cfg = makeConfig({ timeLimit: 12, deployDepth: 6 });
+    const r = chased(fixed({ kind: 'move', point: { x: 5, y: 0.5 } }, [{ x: 5, y: 0.5 }]), cfg);
+    const contact = r.events.find((e) => e.kind === 'contact')!;
+    const heading = self(r, Math.round(contact.time / cfg.dt)).heading;
+    expect(Math.abs(Math.atan2(Math.sin(heading - Math.PI / 2), Math.cos(heading - Math.PI / 2)))).toBeGreaterThan(Math.PI / 2);
+  });
+
+  it('向く敵が横にいれば、下がりながら、移動の旋回の速さでその敵の方へ回る。下がり終えたら止まって、向いたまま', () => {
+    const cfg = makeConfig({ timeLimit: 6, deployDepth: 6 });
+    const commander = backstep({ x: 5, y: 3 });
+    const r = runBattle({
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 4 }, commanderId: commander.id }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 8, y: 4 }, reaction: 'hold' }]),
+    }, cfg, { [commander.id]: commander });
+    // 1 ステップに回れる角度は、移動の旋回の速さ × dt。回っているあいだも、毎秒 0.4 マスで下がり続ける
+    const turnStep = cfg.moveTurnSpeed * cfg.dt;
+    expect(self(r, 2).heading).toBeCloseTo(Math.PI / 2 - turnStep, 6);
+    expect(self(r, 2).y).toBeCloseTo(4 - 0.4 * 2 * cfg.dt, 6);
+    // 下がり終えたら (5, 3) で止まり、敵 (8, 4) の方を向いている
+    const last = self(r, r.frames.length - 1);
+    expect(last.y).toBeCloseTo(3, 6);
+    expect(last.x).toBeCloseTo(5, 6);
+    expect(last.heading).toBeCloseTo(Math.atan2(1, 3), 3);
   });
 });

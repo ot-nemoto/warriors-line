@@ -97,7 +97,7 @@ ${traitDemoSection()}
       <h2 id="current-title">現在のルール</h2>
       <table class="rules-table">
         <tbody>
-          <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。移動の向きを変えるときは90度に${fmt((Math.PI / 2) / cfg.moveTurnSpeed)}秒で、その場で回り終えてから進む（1ステップで回り切れるゆるい曲がりは止まらない）。</td></tr>
+          <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。移動の向きを変えるときは90度に${fmt((Math.PI / 2) / cfg.moveTurnSpeed)}秒で、その場で回り終えてから進む（1ステップで回り切れるゆるい曲がりは止まらない）。後退（武将が、向く敵を決めて下がらせる指示）では、向きを変えずに、敵の方を向いたまま毎秒${fmt(cfg.speed * cfg.backstepSpeedRatio)}マス（移動速度の${fmt(cfg.backstepSpeedRatio)}倍）で下がる。</td></tr>
           <tr><th scope="row">索敵と反応</th><td>武将は、部隊の索敵範囲（個性「索敵」：${traitLevels('sight').map((level) => `${traitLevelInfo('sight', level).name}：${fmt(cfg.sightRange[level])}マス`).join('、')}）で見えている敵に対してだけ考えて動く。見えていない敵には向かわず、道を選ぶときにも数えない。援護・迎撃の距離が索敵範囲より広くても、見えていない敵は数えない（援護では、味方の相手の敵のうち、見えている敵だけで見積もる）。味方の様子は、索敵範囲の外でも分かる。</td></tr>
           <tr><th scope="row">反応と接敵</th><td>部隊は、中心間${cfg.reactionRadius}マス（反応する距離。全部隊で同じ）に入った敵に反応する（戦う・通り抜ける・引く）。敵から引いている部隊は、狙っている敵が反応する距離の外へ出ても、距離の中にほかの敵がおらず、まだ下がれるなら、中心間${fmt(cfg.reactionRadius + cfg.retreatReleaseMargin)}マスより遠くなるまで引き続ける。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
           <tr><th scope="row">武将</th><td>部隊は、付けた武将の判断で自動で動く（経路や反応は指示しない）。武将は${fmt(cfg.commanderDecisionInterval)}秒ごとと、接敵・撃破が起きたときに、進む先と敵への反応を決める。全部隊が同じ武将の判断を使い、作戦で何を目指すかが決まる。部隊ごとの動き方の違いは、個性で決まる。</td></tr>
