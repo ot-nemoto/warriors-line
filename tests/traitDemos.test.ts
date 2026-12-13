@@ -336,9 +336,11 @@ describe('個性の見本（#120）', () => {
       expect(result.reason).toBe('timeout');
     });
 
-    it('守勢では指示は効かず、忠実と軽視で同じ動きになる', () => {
-      const frames = (orders: TraitSetup['orders']) => JSON.stringify(run({ orders }, 'frontLeft', 'defense').frames);
-      expect(frames('disregard')).toBe(frames('faithful'));
+    it('守勢では指示は効かず、忠実と軽視で同じ動きになる（攻勢なら、同じ索敵時で動きが変わる）', () => {
+      const frames = (orders: TraitSetup['orders'], operation: Operation) =>
+        JSON.stringify(run({ orders, onSight: 'attack' }, 'frontLeft', operation).frames);
+      expect(frames('disregard', 'offense')).not.toBe(frames('faithful', 'offense'));
+      expect(frames('disregard', 'defense')).toBe(frames('faithful', 'defense'));
     });
   });
 
