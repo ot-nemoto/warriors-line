@@ -387,20 +387,25 @@ describe('盤面の線の表示設定', () => {
   afterEach(() => vi.unstubAllGlobals());
   const KEY = 'battle-formation:field-lines';
 
-  it('保存がなければ、すべて表示する', () => {
+  it('保存がなければ、援護で向かう敵（#180）のほかは、すべて表示する', () => {
     stubStorage({});
-    expect(loadFieldLines()).toEqual({ reaction: true, movement: true, combat: true, sight: true, ripple: true });
+    expect(loadFieldLines()).toEqual({ reaction: true, movement: true, combat: true, sight: true, ripple: true, support: false });
   });
 
   it('前の版の設定（sight が反応する距離、insight が読みの範囲）は、反応する距離と索敵範囲に読み替える', () => {
     stubStorage({ [KEY]: JSON.stringify({ sight: false, movement: true, combat: true, insight: true, ripple: false }) });
-    expect(loadFieldLines()).toEqual({ reaction: false, movement: true, combat: true, sight: true, ripple: false });
+    expect(loadFieldLines()).toEqual({ reaction: false, movement: true, combat: true, sight: true, ripple: false, support: false });
     stubStorage({ [KEY]: JSON.stringify({ sight: true, insight: false }) });
     expect(loadFieldLines()).toMatchObject({ reaction: true, sight: false });
   });
 
   it('今の版の設定は、そのまま読む', () => {
+    stubStorage({ [KEY]: JSON.stringify({ reaction: true, movement: false, combat: true, sight: false, ripple: true, support: true }) });
+    expect(loadFieldLines()).toEqual({ reaction: true, movement: false, combat: true, sight: false, ripple: true, support: true });
+  });
+
+  it('援護で向かう敵がない前の版の設定は、ほかの線をそのまま読み、援護で向かう敵は出さない（#180）', () => {
     stubStorage({ [KEY]: JSON.stringify({ reaction: true, movement: false, combat: true, sight: false, ripple: true }) });
-    expect(loadFieldLines()).toEqual({ reaction: true, movement: false, combat: true, sight: false, ripple: true });
+    expect(loadFieldLines()).toEqual({ reaction: true, movement: false, combat: true, sight: false, ripple: true, support: false });
   });
 });

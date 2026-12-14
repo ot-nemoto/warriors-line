@@ -13,7 +13,8 @@ import {
 import { aimLabel } from '../data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
-import { drawBattleAlert, drawBattleRipple, drawSightRange, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
+import { drawBattleAlert, drawBattleRipple, drawSightRange, drawSupportLine, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
+import { supportLinesAt, supportOrders } from './supportLines';
 import { showRules, traitLevelNote } from './rules';
 import {
   armiesFor, configFor, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, presetArmy,
@@ -34,14 +35,32 @@ const FIELD_LINE_LABELS: Record<keyof FieldLineVisibility, string> = {
   combat: '戦闘範囲・交戦中',
   sight: '索敵範囲（選んだ部隊）',
   ripple: '狼煙の波紋',
+  support: '援護で向かう敵',
 };
+
+/**
+ * 戦闘中にだけ描く線（戦闘の記録から描く）。設定画面でも選べるようにし（戦闘を始める前に決めておけるように。#180）、
+ * 設定画面では「戦闘中に表示」と添えて、選んでも設定画面の盤面は変わらないことを示す
+ */
+const BATTLE_ONLY_LINES: ReadonlySet<keyof FieldLineVisibility> = new Set(['ripple', 'support']);
+
+/** 戦闘の記録ごとの、援護で向かう敵の指示の並び（描くたびに作り直さないように、記録ごとに一度だけ作る） */
+const supportOrderCache = new WeakMap<object, ReturnType<typeof supportOrders>>();
+function supportOrdersOf(result: { events: readonly BattleEvent[] }): ReturnType<typeof supportOrders> {
+  let orders = supportOrderCache.get(result);
+  if (!orders) {
+    orders = supportOrders(result.events);
+    supportOrderCache.set(result, orders);
+  }
+  return orders;
+}
 
 function fieldLineControls(inBattle = false): string {
   return `<fieldset class="field-line-controls">
     <legend>表示する線</legend>
-    ${FIELD_LINE_KEYS.filter((key) => inBattle || key !== 'ripple').map((key) => `<label>
+    ${FIELD_LINE_KEYS.map((key) => `<label>
       <input type="checkbox" name="field-line-${key}" ${fieldLines[key] ? 'checked' : ''}>
-      ${FIELD_LINE_LABELS[key]}
+      ${FIELD_LINE_LABELS[key]}${!inBattle && BATTLE_ONLY_LINES.has(key) ? '（戦闘中に表示）' : ''}
     </label>`).join('')}
   </fieldset>`;
 }
@@ -757,7 +776,7 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
       <div class="game-board" style="width:${view.size}px">
         ${fieldLineControls(true)}
         <canvas id="field"></canvas>
-        <p class="hint">${fieldLegend(cfg)}　橙の波紋＝狼煙、！＝危機を感知</p>
+        <p class="hint">${fieldLegend(cfg)}　橙の波紋＝狼煙、！＝危機を感知　自軍の色の破線＝援護で向かう敵（太いオレンジ＝0.5 秒以内に向かう敵を変えた。「表示する線」で選ぶ）</p>
       </div>
       <div class="panel">
         <section>
@@ -820,6 +839,14 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
     }
     for (const u of f.units) {
       if (u.alerted && !u.engaged) drawBattleAlert(ctx, view, u);
+    }
+    if (fieldLines.support) {
+      const orders = supportOrdersOf(result);
+      for (const line of supportLinesAt(orders, f.time)) {
+        const from = f.units.find((u) => u.id === line.unit);
+        const to = f.units.find((u) => u.id === line.target);
+        if (from && to) drawSupportLine(ctx, view, from, to, from.side, line.switched);
+      }
     }
     for (const u of f.units) {
       drawUnit(ctx, view, u, u.heading, u.side, u.type, u.strength, {

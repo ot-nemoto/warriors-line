@@ -17,6 +17,7 @@ const COMMANDER_MARK_COLOR = '#3b3f4a';
 const REACTION_RANGE_COLOR = '#7177a8';
 const MOVEMENT_RANGE_COLOR = '#286c69';
 const SIGHT_RANGE_COLOR = '#c26a12';
+const SUPPORT_SWITCH_COLOR = '#ff7a00';
 export const SIDE_COLOR: Record<Side, string> = { player: '#2f6fd6', enemy: '#d0413b' };
 
 /** 戦場座標 ⇔ 画面座標。プレイヤー（y 小）が画面下になるよう上下を反転する */
@@ -254,6 +255,23 @@ export function drawSightRange(ctx: CanvasRenderingContext2D, view: View, pos: V
   ctx.strokeStyle = SIGHT_RANGE_COLOR;
   ctx.lineWidth = 1.5;
   ctx.setLineDash([8, 5]);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * 援護で向かう敵への線（#180）。自軍の色の破線。向かう敵を変えたばかりなら、太いオレンジの実線にして目立たせる
+ */
+export function drawSupportLine(ctx: CanvasRenderingContext2D, view: View, from: Vec, to: Vec, side: Side, switched: boolean): void {
+  const a = view.toScreen(from);
+  const b = view.toScreen(to);
+  ctx.save();
+  ctx.strokeStyle = switched ? SUPPORT_SWITCH_COLOR : SIDE_COLOR[side];
+  ctx.lineWidth = switched ? 5 : 2.5;
+  ctx.setLineDash(switched ? [] : [6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
   ctx.stroke();
   ctx.restore();
 }

@@ -78,11 +78,12 @@ const STORAGE_KEY = 'battle-formation:plan:v2';
 const LEGACY_STORAGE_KEY = 'battle-formation:plan:v1';
 
 const FIELD_LINE_STORAGE_KEY = 'battle-formation:field-lines';
-export const FIELD_LINE_KEYS = ['reaction', 'movement', 'combat', 'sight', 'ripple'] as const;
+export const FIELD_LINE_KEYS = ['reaction', 'movement', 'combat', 'sight', 'ripple', 'support'] as const;
 export type FieldLineVisibility = Record<(typeof FIELD_LINE_KEYS)[number], boolean>;
 
 export function loadFieldLines(): FieldLineVisibility {
-  const visibility: FieldLineVisibility = { reaction: true, movement: true, combat: true, sight: true, ripple: true };
+  // 援護で向かう敵（#180）は、動きを確かめるときに使う線なので、既定では出さない（保存値がない前の版でも出さない）
+  const visibility: FieldLineVisibility = { reaction: true, movement: true, combat: true, sight: true, ripple: true, support: false };
   try {
     // 前の版の矢印の表示設定（route・enemyRoute）は読まない
     const raw = JSON.parse(localStorage.getItem(FIELD_LINE_STORAGE_KEY) ?? 'null') as Record<string, unknown> | null;
