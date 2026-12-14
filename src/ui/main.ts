@@ -355,7 +355,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     protect: '作戦が「守勢」の部隊',
-    orders: '作戦が「攻勢」で、索敵時が「構わず進む」以外の部隊',
+    orders: '作戦が「攻勢」で、索敵時が「直進」以外の部隊',
     onSight: '作戦が「攻勢」で、指示が「軽視」か、目標が本陣以外（地点に着いたあとから効く）の部隊',
   };
 

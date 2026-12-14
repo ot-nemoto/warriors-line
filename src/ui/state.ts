@@ -163,10 +163,10 @@ export function normalizeTraits(raw: unknown): TraitSetup | undefined {
   } else if (support === 'reinforce') {
     saved = { ...saved, support: 'efficient' };
   }
-  // 前の版の個性「到達後」は #170 でなくしたので、下で今はない個性として捨てる。段階「誘い出し」は索敵時の誘い出しにした（#170）ので、
-  // 索敵時を指定していなければ、索敵時の誘い出しにする
+  // 前の版の個性「到達後」は #170 でなくしたので、下で今はない個性として捨てる。段階「誘い出し」は索敵時の誘引にした（#170）ので、
+  // 索敵時を指定していなければ、索敵時の誘引にする
   if ((saved as Record<string, unknown>).afterArrival === 'lure' && !Object.hasOwn(saved, 'onSight')) saved = { ...saved, onSight: 'lure' };
-  // 前の版の索敵時の段階「目標優先」は、今の既定（指示「忠実」・索敵時「構わず進む」）と同じ動きなので、索敵時を捨てる（#172）。
+  // 前の版の索敵時の段階「目標優先」は、今の既定（指示「忠実」・索敵時「直進」）と同じ動きなので、索敵時を捨てる（#172）。
   // 索敵時のほかの段階を選んでいて、指示を指定していなければ、今までどおり地点に着く前から反応するように、指示を「軽視」にする
   const onSight = (saved as Record<string, unknown>).onSight;
   if (onSight === 'objective') {

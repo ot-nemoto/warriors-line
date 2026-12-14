@@ -959,7 +959,7 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
   }));
   const target = (order: ReturnType<typeof decide>) => (order?.intent.kind === 'attack' ? order.intent.target : undefined);
 
-  it('既定は忠実・構わず進むで、地点に着く前も着いたあとも、見えた敵には向かわない（#172）', () => {
+  it('既定は忠実・直進で、地点に着く前も着いたあとも、見えた敵には向かわない（#172）', () => {
     expect(resolveTraits({}).orders).toBe('faithful');
     expect(resolveTraits({}).onSight).toBe('proceed');
     for (const orders of ['faithful', 'disregard'] as const) {
@@ -981,14 +981,14 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
     expect(decide(level, { orders: 'faithful' })?.aim).toBe('raid');
   });
 
-  it('攻めるは一番近い敵、有利なら攻めるは相性の良い敵、互角以上なら攻めるは相性が互角以上の一番近い敵へ向かう', () => {
+  it('突撃は一番近い敵、有利攻は相性の良い敵、互角攻は相性が互角以上の一番近い敵へ向かう', () => {
     expect([decide('attack')?.aim, target(decide('attack'))]).toEqual(['attack', 'E:spear']);
     expect([decide('favorable')?.aim, target(decide('favorable'))]).toEqual(['favorable', 'E:archer']);
     // 互角以上なら、一番近い槍隊（相性が悪い）を飛ばして、騎馬隊（互角）へ向かう
     expect(target(decide('even', { units: [spear, cavalry] }))).toBe('E:cavalry');
   });
 
-  it('向かう相手がいなければ（有利なら攻めるで、相性の悪い敵しか見えない）、目標へ進む', () => {
+  it('向かう相手がいなければ（有利攻で、相性の悪い敵しか見えない）、目標へ進む', () => {
     expect(decide('favorable', { units: [spear] })?.aim).toBe('raid');
     expect(decide('even', { units: [spear] })?.aim).toBe('raid');
   });
@@ -998,7 +998,7 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
     expect(target(order)).toBe('E:cavalry');
   });
 
-  it('止まるは、一番近い敵の方を向いてその場で止まる', () => {
+  it('静観は、一番近い敵の方を向いてその場で止まる', () => {
     expect(decide('stop')).toEqual({ aim: 'halt', intent: { kind: 'hold', face: 'E:spear' }, path: [], reaction: 'hold' });
   });
 
@@ -1013,7 +1013,7 @@ describe('個性「索敵時」（#157）：攻勢の部隊が、目標の地点
     expect(decide(level, { operation: 'defense' })?.aim).not.toMatch(/^(attack|favorable|even|halt)$/);
   });
 
-  it('指示は攻勢で索敵時が「構わず進む」以外の部隊に、索敵時は攻勢で指示が「軽視」か目標が本陣以外の部隊に効く（画面の注記。#172）', () => {
+  it('指示は攻勢で索敵時が「直進」以外の部隊に、索敵時は攻勢で指示が「軽視」か目標が本陣以外の部隊に効く（画面の注記。#172）', () => {
     expect(traitInEffect(resolveTraits({}), 'offense', 'orders')).toBe(false);
     expect(traitInEffect(resolveTraits({ onSight: 'attack' }), 'offense', 'orders')).toBe(true);
     expect(traitInEffect(resolveTraits({ onSight: 'attack' }), 'defense', 'orders')).toBe(false);
@@ -1046,7 +1046,7 @@ describe('個性「索敵時」の先読み（PR #159 のレビュー）', () =>
   });
 });
 
-describe('索敵時の誘い出し（#158 で到達後の段階として作り、#170 で索敵時に移した）と、目標の地点に着いたあとの索敵時（#170）', () => {
+describe('索敵時の誘引（#158 で到達後の段階として作り、#170 で索敵時に移した）と、目標の地点に着いたあとの索敵時（#170）', () => {
   const ENEMY_GOAL = { x: 5, y: 10 };
   // 目標「本陣手前左」(1, 7) に着いたところ
   const self: UnitView = {
@@ -1064,9 +1064,9 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     time: 0, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ orders: 'disregard', ...traits }), sightRange: 3.5, operation, objective, objectiveReached,
     goals: { player: { x: 5, y: 0 }, enemy: ENEMY_GOAL }, currentAim, currentIntent,
   }));
-  /** 誘い出しの指示に添える覚え書き（見ている敵と、そのときの位置） */
+  /** 誘引の指示に添える覚え書き（見ている敵と、そのときの位置） */
   const seen = (pos = guard().pos) => ({ id: 'E:guard', at: pos });
-  /** 索敵時「誘い出し」の部隊が、地点 (1, 7) に着く前（目標の地点の上にいるが、まだ着いたとみなされていない） */
+  /** 索敵時「誘引」の部隊が、地点 (1, 7) に着く前（目標の地点の上にいるが、まだ着いたとみなされていない） */
   const lure = (opts: Parameters<typeof decide>[1] = {}) => decide({ onSight: 'lure' }, { objectiveReached: false, ...opts });
   /** 相手 at から、me の方へ d マスの地点（0.01 マスに丸める） */
   const toward = (at: { x: number; y: number }, me: { x: number; y: number }, d: number) => {
@@ -1075,7 +1075,7 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     return { x: round(at.x + (me.x - at.x) / length * d), y: round(at.y + (me.y - at.y) / length * d) };
   };
 
-  it('目標の地点に着いたあとは、指示によらず索敵時に従う（構わず進むなら敵の本陣へ、互角以上なら攻めるなら見えている敵へ。#170・#172）', () => {
+  it('目標の地点に着いたあとは、指示によらず索敵時に従う（直進なら敵の本陣へ、互角攻なら見えている敵へ。#170・#172）', () => {
     expect(decide({ orders: 'faithful' })?.aim).toBe('raid');
     expect(decide({ orders: 'faithful', onSight: 'even' })).toMatchObject({ aim: 'even', intent: { kind: 'attack', target: 'E:guard' } });
     expect(decide({ onSight: 'even' })).toMatchObject({ aim: 'even', intent: { kind: 'attack', target: 'E:guard' } });
@@ -1083,7 +1083,7 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     expect(decide({ onSight: 'lure' })?.aim).toBe('lure');
   });
 
-  it('誘い出しは、待つ敵から 2.9 マスの地点（迎撃 標準の距離の少し内側）へ近づく（3.29 マスのところから）', () => {
+  it('誘引は、待つ敵から 2.9 マスの地点（迎撃 標準の距離の少し内側）へ近づく（3.29 マスのところから）', () => {
     const point = toward(guard().pos, self.pos, 2.9);
     expect(lure()).toEqual({ aim: 'lure', intent: { kind: 'move', point, watch: seen() }, path: [point], reaction: 'pass' });
   });
@@ -1165,7 +1165,7 @@ describe('索敵時の誘い出し（#158 で到達後の段階として作り�
     expect(lure({ units: [] })?.aim).toBe('objective');
   });
 
-  it('索敵時の誘い出しは、地点に着く前も、着いたあとも、目標が本陣の部隊にも効く。守勢の部隊には効かない', () => {
+  it('索敵時の誘引は、地点に着く前も、着いたあとも、目標が本陣の部隊にも効く。守勢の部隊には効かない', () => {
     expect(lure()?.aim).toBe('lure');
     expect(lure({ objectiveReached: true })?.aim).toBe('lure');
     expect(lure({ objective: 'base' })?.aim).toBe('lure');
