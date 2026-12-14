@@ -121,8 +121,8 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits({ stance: 'avoid', waiting: 'cue' })).toBeUndefined();
   });
 
-  it('前の版の個性「到達後」は捨て、段階が「誘い出し」なら索敵時の誘い出しに読み替える（#170）', () => {
-    // 索敵時の誘い出しは、指示が「軽視」の部隊にだけ効くので（#172）、指示を「軽視」にする
+  it('前の版の個性「到達後」は捨て、段階が「誘い出し」なら索敵時の誘引に読み替える（#170）', () => {
+    // 索敵時の誘引は、指示が「軽視」の部隊にだけ効くので（#172）、指示を「軽視」にする
     expect(normalizeTraits({ afterArrival: 'lure', sight: 'r3' })).toEqual({ sight: 'r3', orders: 'disregard', onSight: 'lure' });
     // 索敵時を指定していれば、そのまま
     expect(normalizeTraits({ afterArrival: 'lure', onSight: 'attack' })).toEqual({ orders: 'disregard', onSight: 'attack' });
@@ -130,7 +130,7 @@ describe('保存した作戦の読み込み', () => {
     expect(normalizeTraits({ afterArrival: 'rush', sight: 'r3' })).toEqual({ sight: 'r3' });
   });
 
-  it('前の版の索敵時「目標優先」は捨てて既定（忠実・構わず進む）にし、索敵時のほかの段階は、指示を「軽視」にして今までどおり動かす（#172）', () => {
+  it('前の版の索敵時「目標優先」は捨てて既定（忠実・直進）にし、索敵時のほかの段階は、指示を「軽視」にして今までどおり動かす（#172）', () => {
     expect(normalizeTraits({ onSight: 'objective', sight: 'r3' })).toEqual({ sight: 'r3' });
     expect(normalizeTraits({ onSight: 'objective' })).toBeUndefined();
     for (const level of ['attack', 'favorable', 'even', 'stop', 'lure'] as const) {
