@@ -38,7 +38,10 @@ const FIELD_LINE_LABELS: Record<keyof FieldLineVisibility, string> = {
   support: '援護で向かう敵',
 };
 
-/** 戦闘画面にだけ出す線（戦闘の記録から描く） */
+/**
+ * 戦闘中にだけ描く線（戦闘の記録から描く）。設定画面でも選べるようにし（戦闘を始める前に決めておけるように。#180）、
+ * 設定画面では「戦闘中に表示」と添えて、選んでも設定画面の盤面は変わらないことを示す
+ */
 const BATTLE_ONLY_LINES: ReadonlySet<keyof FieldLineVisibility> = new Set(['ripple', 'support']);
 
 /** 戦闘の記録ごとの、援護で向かう敵の指示の並び（描くたびに作り直さないように、記録ごとに一度だけ作る） */
@@ -55,9 +58,9 @@ function supportOrdersOf(result: { events: readonly BattleEvent[] }): ReturnType
 function fieldLineControls(inBattle = false): string {
   return `<fieldset class="field-line-controls">
     <legend>表示する線</legend>
-    ${FIELD_LINE_KEYS.filter((key) => inBattle || !BATTLE_ONLY_LINES.has(key)).map((key) => `<label>
+    ${FIELD_LINE_KEYS.map((key) => `<label>
       <input type="checkbox" name="field-line-${key}" ${fieldLines[key] ? 'checked' : ''}>
-      ${FIELD_LINE_LABELS[key]}
+      ${FIELD_LINE_LABELS[key]}${!inBattle && BATTLE_ONLY_LINES.has(key) ? '（戦闘中に表示）' : ''}
     </label>`).join('')}
   </fieldset>`;
 }
