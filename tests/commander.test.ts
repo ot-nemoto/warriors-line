@@ -556,6 +556,16 @@ describe('個性「援護」（#138・#174）：味方の戦いを倒れるま�
       expect(choice('danger', [...all, { ...toLeft, aim: 'raid' }], me)).toBe('E:l');
     });
 
+    it('援護に向かっている味方のうち、自分より遅く着く味方は数えない：同じ戦いへ向かった部隊のうち、早く着く部隊は向かい続ける（#178）', () => {
+      // 左下の弓へ、自分（着くまで約 4.4 秒）より遠くの騎馬が向かっていても、自分は左下へ向かう
+      const slow = ally('P:h', 0.5, 6, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:l' });
+      expect(choice('danger', [...all, slow], me)).toBe('E:l');
+      // 逆に、その騎馬の側から見ると、自分（左下へ向かう、早く着く部隊）を数えるので、左下は足りているとみなして右へ移る
+      const meToLeft = ally('P:me', me.pos.x, me.pos.y, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:l', heading: Math.atan2(1.7 - 3, 2 - 5) });
+      const slowSelf = { ...slow, aim: undefined, target: undefined };
+      expect(choice('danger', [...all, meToLeft], slowSelf)).not.toBe('E:l');
+    });
+
     it('一番効率は、敵の横や後ろから当たれる戦いほど縮む時間が大きいとみなす（角度別ダメージ）', () => {
       // 左下と右を、どちらも自分から同じくらいの距離に置き、右の弓だけ、自分に背を向ける（上を向く）
       const a = [ally('P:a', 3, 4.5), enemy('E:a', 3, 3.5, 600)];

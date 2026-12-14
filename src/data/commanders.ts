@@ -138,7 +138,7 @@ function winWith(fight: Fight, joiners: readonly Joiner[]): number {
  * 狙い「味方・本陣を援護する」（個性「援護」。#138・#174・#176。#176 の前の名前は「交戦中の味方を援護する」）：交戦中の味方それぞれの戦いを、倒れるまでの時間で見積もり、助けに行く戦いを選ぶ。
  * 助けに行けるのは、味方が倒れる前と戦いが終わる前に着ける戦いで、味方が負けそうなら、自分が加われば味方より先に敵を倒しきれる戦いだけ
  * （#138 で、見込みのない戦いへ助けに行くほど負ける場面があったため）。
- * すでに援護に向かっている味方（狙いが援護で、向かう敵がその戦いの相手の敵）は、着く時刻から加わるとみなして見積もりに入れる。
+ * すでに援護に向かっている味方（狙いが援護で、向かう敵がその戦いの相手の敵）のうち、自分より早く着く味方は、着く時刻から加わるとみなして見積もりに入れる（#178）。
  * 同じ時刻に判断した味方の新しい指示は見えない（全部隊が同じ時点の様子で判断する）ので、次の判断で選び直す。
  * 助ける戦いは、段階で選ぶ：
  * - 近く：自分が一番早く着ける戦い
@@ -177,16 +177,21 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
       const diff = damageRate(foe, ally, rules) - damageRate(target, ally, rules);
       if (diff > 0 || (diff === 0 && dist(view.self.pos, foe.pos) < dist(view.self.pos, target.pos))) target = foe;
     }
-    // すでに援護に向かっている味方（まだ接敵していない味方。接敵している味方は、敵が受けるダメージにもう入っている）
+    const arrival = arrivalTime(view, target);
+    // すでに援護に向かっている味方（まだ接敵していない味方。接敵している味方は、敵が受けるダメージにもう入っている）のうち、自分より早く着く味方。
+    // 遅く着く味方まで数えると、同じ時刻に同じ戦いを選んだ部隊どうしが、次の判断で互いを数えて「足りている」とみなし、
+    // そろって別の戦いへ移ってはまた戻る、を繰り返した（#178）。早く着く部隊は遅い部隊を数えないので、向かい続ける。
+    // 着く時間は、自分と同じ見積もり（旋回＋移動）。同じ時間なら数えない（どちらも向かう）
     const helpers = view.allies
       .filter((other) => other !== ally && other.aim === 'support' && fight.foes.some((foe) => foe.id === other.target))
       .filter((other) => !fight.foes.some((foe) => dist(other.pos, foe.pos) <= rules.contactDistance + EPS))
       .map((other) => {
         const foe = fight.foes.find((f) => f.id === other.target)!;
-        return joinerOf(other, fight, foe, Math.max(0, dist(other.pos, foe.pos) - rules.contactDistance) / rules.speed, rules);
-      });
+        return { other, foe, at: arrivalFrom(other, foe.pos, rules.contactDistance, rules) };
+      })
+      .filter(({ at }) => at < arrival - EPS)
+      .map(({ other, foe, at }) => joinerOf(other, fight, foe, at, rules));
     const helped = winWith(fight, helpers);
-    const arrival = arrivalTime(view, target);
     if (arrival >= fight.fall || arrival >= helped) continue;
     const losing = fight.fall < helped;
     const withSelf = winWith(fight, [...helpers, joinerOf(view.self, fight, target, arrival, rules)]);
