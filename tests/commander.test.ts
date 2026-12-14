@@ -556,6 +556,30 @@ describe('個性「援護」（#138・#174）：味方の戦いを倒れるま�
       expect(choice('danger', [...all, { ...toLeft, aim: 'raid' }], me)).toBe('E:l');
     });
 
+    it('援護に向かっている味方のうち、自分より遅く着く味方は数えない：同じ戦いへ向かった部隊のうち、早く着く部隊は向かい続ける（#178）', () => {
+      // 左下の弓へ、自分（着くまで約 4.4 秒）より遠くの騎馬が向かっていても、自分は左下へ向かう
+      const slow = ally('P:h', 0.5, 6, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:l' });
+      expect(choice('danger', [...all, slow], me)).toBe('E:l');
+      // 逆に、遅く着く側から見ると、早く着く部隊を数える。(2, 6.5) で下を向く騎馬は、ひとりなら左下へ向かう（着くまで約 4.75 秒）。
+      // 左下の弓へ、それより早く着く自分（約 4.4 秒）が向かっていると、左下は足りているとみなして別の戦いを選ぶ
+      const slowSelf = { ...self, id: 'P:h', pos: { x: 2, y: 6.5 }, heading: -Math.PI / 2 };
+      expect(choice('danger', all, slowSelf)).toBe('E:l');
+      const meToLeft = ally('P:me', me.pos.x, me.pos.y, 1000, 'cavalry', { engaged: false, aim: 'support', target: 'E:l', heading: Math.atan2(1.7 - 3, 2 - 5) });
+      expect(choice('danger', [...all, meToLeft], slowSelf)).not.toBe('E:l');
+    });
+
+    it('遅く着く味方も、自分が加われば救えるかの判定には入れる：2 部隊で行けば救える戦いを、早く着く部隊が捨てない（PR #179 のレビュー）', () => {
+      // 味方の槍が弓と戦い、負けそう。槍 2 部隊（A は B より少し近い）は、ひとりずつでは救えないが、2 部隊なら救える
+      const fight = [ally('P:x', 5, 3), enemy('F1', 5, 4)];
+      const a = { ...self, id: 'P:A', type: 'spear' as const, pos: { x: 5, y: 5.5 }, heading: -Math.PI / 2 };
+      const b = { ...self, id: 'P:B', type: 'spear' as const, pos: { x: 5.5, y: 6.5 }, heading: -Math.PI / 2 };
+      const toF1 = (u: UnitView): UnitView => ({ ...u, aim: 'support', target: 'F1' });
+      expect(choice('danger', fight, a)).toBe('raid');
+      expect(choice('danger', fight, b)).toBe('raid');
+      expect(choice('danger', [...fight, toF1(b)], a)).toBe('F1');
+      expect(choice('danger', [...fight, toF1(a)], b)).toBe('F1');
+    });
+
     it('一番効率は、敵の横や後ろから当たれる戦いほど縮む時間が大きいとみなす（角度別ダメージ）', () => {
       // 左下と右を、どちらも自分から同じくらいの距離に置き、右の弓だけ、自分に背を向ける（上を向く）
       const a = [ally('P:a', 3, 4.5), enemy('E:a', 3, 3.5, 600)];
