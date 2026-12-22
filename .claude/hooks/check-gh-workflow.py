@@ -313,11 +313,12 @@ def shell_script(tokens):
     if name == "eval":
         return " ".join(tokens[1:])
     if name in ("bash", "sh", "zsh", "dash"):
-        for j, t in enumerate(tokens[1:], 1):
-            if re.match(r"^-[a-z]*c$", t):
+        j = 1
+        while j < len(tokens) and tokens[j].startswith(("-", "+")):
+            if re.match(r"^-[a-z]*c$", tokens[j]):
                 return tokens[j + 1] if j + 1 < len(tokens) else None
-            if not t.startswith("-"):
-                break
+            # -o pipefail や -euo pipefail は、次の語が値になる
+            j += 2 if re.match(r"^[-+][a-z]*[oO]$", tokens[j]) else 1
     return None
 
 
@@ -364,22 +365,29 @@ PUSH_VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec
 NEW_BRANCH_OPTIONS = {"-b", "-B", "-c", "-C", "--create", "--force-create", "--orphan"}
 # -bfix/1 や --create=fix/1 のように、値を続けて書いた形
 NEW_BRANCH_JOINED_RE = re.compile(r"^(?:-[bBcC]|--(?:create|force-create|orphan)=)(.+)$")
+TOPLEVEL_RE = re.compile(r"\$\(\s*git rev-parse --show-toplevel\s*(?:2>\s*/dev/null\s*)?\)")
 CURRENT_BRANCH_RE = re.compile(r"git branch --show-current|git rev-parse --abbrev-ref HEAD")
 
 
 class GitState:
     """コマンドを順にたどるあいだの、作業フォルダと、切り替えたブランチ。"""
 
-    def __init__(self, cwd, branches=None, stack=()):
+    def __init__(self, cwd, branches=None, stack=(), previous=None):
         self.cwd = cwd  # 分からなくなったら None
+        self.previous = previous  # cd - で戻るフォルダ
         self.stack = list(stack)  # pushd で積んだフォルダ
         self.branches = dict(branches or {})  # {フォルダ: 切り替えたブランチ（分からなければ None）}
 
     def copy(self):
-        return GitState(self.cwd, self.branches, self.stack)
+        return GitState(self.cwd, self.branches, self.stack, self.previous)
 
     @staticmethod
     def resolve(base, path):
+        if base is not None and TOPLEVEL_RE.search(path):
+            top = GitState.git(base, "rev-parse", "--show-toplevel")
+            if top is None:
+                return None
+            path = TOPLEVEL_RE.sub(lambda m: top, path)
         path = os.path.expanduser(os.path.expandvars(path))
         if "$" in path or "`" in path or (base is None and not os.path.isabs(path)):
             return None
@@ -388,7 +396,8 @@ class GitState:
     def change_dir(self, args):
         args = [a for a in args if a not in ("-L", "-P", "--")]
         target = args[0] if args else "~"
-        self.cwd = None if target == "-" else self.resolve(self.cwd, target)
+        folder = self.previous if target == "-" else self.resolve(self.cwd, target)
+        self.previous, self.cwd = self.cwd, folder
 
     @staticmethod
     def git(folder, *args):
@@ -434,7 +443,10 @@ class GitState:
             return  # ファイルを戻す操作
         names = [a for a in args if a == "-" or not a.startswith("-")]
         if len(names) == 1 and (sub == "switch" or not self.is_file_restore(folder, names[0])):
-            self.branches[folder] = None if names[0] == "-" or "$" in names[0] else names[0]
+            name = names[0]
+            if any(a == "-t" or a.startswith("--track") for a in args):
+                name = name.partition("/")[2]  # origin/fix/1 から、fix/1 というブランチを作る
+            self.branches[folder] = None if name == "-" or "$" in name else name
 
     def rename(self, folder, args):
         """git branch -m のあとのブランチを覚える。"""
@@ -773,7 +785,7 @@ def main():
             state.stack.append(state.cwd)
             state.change_dir(event[1:])
         elif event[0] == "popd":
-            state.cwd = state.stack.pop() if state.stack else None
+            state.previous, state.cwd = state.cwd, (state.stack.pop() if state.stack else None)
         elif Path(event[0]).name == "git":
             folder, sub, args = parse_git(event, state.cwd)
             if sub in ("checkout", "switch"):
