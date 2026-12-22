@@ -27,7 +27,7 @@ const DEFENSE: Operation = 'defense';
 const standard: Preset = {
   id: 'standard',
   name: '標準型',
-  description: '前衛に槍4、その後ろに騎馬2・弓1の主力7部隊が敵の本陣へ攻め込む。騎馬1・弓2（作戦：守勢）が本陣前に残って守る。',
+  description: '前衛に槍4、その後ろに騎馬2・弓1の主力7部隊が敵の本陣へ攻め込む。騎馬1・弓2（役割：守備）が本陣前に残って守る。',
   army: {
     units: [
       u('s1', 'spear', 3.5, 7),

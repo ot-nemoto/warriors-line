@@ -97,6 +97,74 @@ export function objectivePoint(objective: Objective, enemyGoal: Vec): Vec | unde
   return offset && { x: enemyGoal.x + offset.side, y: enemyGoal.y - offset.back };
 }
 
+/**
+ * 役割（#199。docs/decisions/0029-unit-roles.md）。部隊ごとに人が選ぶ、その部隊が何をするか。
+ * 軍全体で選ぶ作戦（#200）と名前がぶつからないよう、部隊ごとに選ぶものは役割と呼ぶ。
+ * 保存するデータは作戦（operation）と目標（objective）のままで、役割はそこから出す（roleOf）。
+ * - 正面：攻勢で、目標が本陣か本陣手前
+ * - 迂回：攻勢で、目標が本陣左・右か本陣手前左・右
+ * - 守備：守勢
+ */
+export type Role = 'frontal' | 'flank' | 'guard';
+
+export interface RoleDefinition {
+  name: string;
+  description: string;
+  operation: Operation;
+  /** この役割で選べる目標（定義の順。先頭がこの役割の既定）。守備は目標がない */
+  objectives: readonly Objective[];
+}
+
+export const ROLES: Readonly<Record<Role, RoleDefinition>> = Object.freeze({
+  frontal: {
+    name: '正面',
+    description: '敵の本陣を正面から目指す（目標で、まっすぐ向かうか、本陣の手前を経由するかを選ぶ）。自軍の本陣へ向かう敵は、本陣に着く前に追いつけて、ほかに止める味方がいなければ、援護で止めに戻る（個性「援護」）。',
+    operation: 'offense',
+    objectives: Object.freeze(['base', 'front'] as const),
+  },
+  flank: {
+    name: '迂回',
+    description: '敵の本陣の横の地点を経由して、敵の本陣を目指す（目標で、どの地点を経由するかを選ぶ）。自軍の本陣へ向かう敵は、正面と同じく、援護で止めに戻る（個性「援護」）。',
+    operation: 'offense',
+    objectives: Object.freeze(['left', 'right', 'frontLeft', 'frontRight'] as const),
+  },
+  guard: {
+    name: '守備',
+    description: '自軍の本陣から 2 マスの地点で待ち、見えている敵の方へ向きを変えておき、敵が近づいたら迎え撃ちに出る（いつ出るかは個性「迎撃」で決まる）。',
+    operation: 'defense',
+    objectives: Object.freeze([] as const),
+  },
+});
+
+/** 指定しないときの役割（作戦・目標が既定のときの役割） */
+export const DEFAULT_ROLE: Role = 'frontal';
+
+/** 役割の一覧（定義の順） */
+export const ROLE_IDS = Object.freeze(Object.keys(ROLES) as Role[]);
+
+/** 役割の指定 value が今ある役割か */
+export function isRole(value: unknown): value is Role {
+  return typeof value === 'string' && Object.hasOwn(ROLES, value);
+}
+
+/** 作戦 operation と目標 objective（指定がなければ既定）から、部隊の役割を出す */
+export function roleOf(operation: Operation | undefined, objective: Objective | undefined): Role {
+  if (resolveOperation(operation) === 'defense') return 'guard';
+  return (ROLES.flank.objectives as readonly Objective[]).includes(resolveObjective(objective)) ? 'flank' : 'frontal';
+}
+
+/**
+ * 役割 role にするときの作戦と目標。今の目標 current がその役割で選べるなら残し、選べなければ役割の既定の目標にする。
+ * 迂回の既定は、部隊が盤面の右半分にいれば本陣右、ほかは本陣左（left が真）
+ */
+export function roleSetup(role: Role, current: Objective | undefined, left = true): { operation: Operation; objective?: Objective } {
+  const definition = ROLES[role];
+  if (definition.objectives.length === 0) return { operation: definition.operation };
+  const objective = resolveObjective(current);
+  if (definition.objectives.includes(objective)) return { operation: definition.operation, objective };
+  return { operation: definition.operation, objective: role === 'flank' && !left ? 'right' : definition.objectives[0] };
+}
+
 /** 部隊 unitId の目標の指定の問題点（存在しない目標）。空なら OK */
 export function objectiveErrors(value: unknown, unitId: string): string[] {
   return value === undefined || isObjective(value) ? [] : [`存在しない目標: ${unitId} (${String(value)})`];
