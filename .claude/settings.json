@@ -34,7 +34,20 @@
       "Bash(git push origin develop)",
       "Bash(git push origin develop *)",
       "Bash(git push *:develop)",
-      "Bash(git push *:develop *)"
+      "Bash(git push *:develop *)",
+      "Bash(git push * +*)",
+      "Bash(git push * origin master)",
+      "Bash(git push * origin master *)",
+      "Bash(git push *refs/heads/master)",
+      "Bash(git push *refs/heads/master *)",
+      "Bash(git push * origin main)",
+      "Bash(git push * origin main *)",
+      "Bash(git push *refs/heads/main)",
+      "Bash(git push *refs/heads/main *)",
+      "Bash(git push * origin develop)",
+      "Bash(git push * origin develop *)",
+      "Bash(git push *refs/heads/develop)",
+      "Bash(git push *refs/heads/develop *)"
     ]
   }
 }

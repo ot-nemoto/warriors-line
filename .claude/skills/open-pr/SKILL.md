@@ -119,9 +119,10 @@ gh api "repos/{owner}/{repo}/commits/$sha/status" -q '{state, total: .total_coun
 - **両方とも `total` が 0**: CI はない。「CI なし」として先へ進む。commit status は、1 件もないときも `state` が `pending` になるので、`state` だけで判断しない。push の直後は CI がまだ始まっていないことがあるので、リポジトリに CI があるはず（`.github/workflows/` があるなど）なら、1〜2 分おいてから読み直す。
 - **実行中**（check-runs の `status` が `completed` でない、または commit status の `state` が `pending` で `total` が 1 以上）: 数分おいて読み直す。30 分ほど待っても終わらないときは、その状態のまま人に伝える。待つあいだにターンを終えると、誰も再開させないことがある（`dispatch` で起動された実装のセッションなど）。次のように、自分で読み直せる待ち方をする。
   - PR を購読しているなら（手順 3）、ターンを終えて CI の結果が届くのを待ってよい。届いたら、上のコマンドで読み直して判断する。届かないまま眠り続けないよう、ターンを終える前に `send_later` で 30 分後ほどに読み直しを予約しておく（結果が先に届いたら、予約は `delete_trigger` で消す）。
-  - 条件が満たされるまで待つループ（`until <条件>; do sleep <秒>; done`）で、結果が出るまで待ってから読み直す。たとえば、check-runs がすべて `completed` になるまで待つ。
+  - 条件が満たされるまで待つループ（`until <条件>; do sleep <秒>; done`）で、結果が出るまで待ってから読み直す。たとえば、check-runs がすべて `completed` になるまで待つ。次の 2 行も、1 回のコマンドでまとめて実行する（`$sha` が空だと、いつまでも抜けない）。
 
     ```bash
+    sha="$(gh api 'repos/{owner}/{repo}/pulls/<PR番号>' -q .head.sha)"
     until [ "$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs?per_page=100" -q '[.check_runs[] | select(.status != "completed")] | length')" = 0 ]; do sleep 30; done
     ```
 
