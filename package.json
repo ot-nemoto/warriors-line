@@ -13,14 +13,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ot-nemoto/battle-formation.git"
+    "url": "git+https://github.com/ot-nemoto/warriors-line.git"
   },
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/ot-nemoto/battle-formation/issues"
+    "url": "https://github.com/ot-nemoto/warriors-line/issues"
   },
-  "homepage": "https://github.com/ot-nemoto/battle-formation#readme",
+  "homepage": "https://github.com/ot-nemoto/warriors-line#readme",
   "devDependencies": {
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
