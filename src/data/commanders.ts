@@ -338,10 +338,11 @@ function routeBlocked(view: BattlefieldView, route: readonly Vec[]): boolean {
   return view.enemies.some((enemy) => nearRoute(enemy.pos, self.pos, route, reactionRadius));
 }
 
-/** 守勢の部隊が待つ、自軍の本陣の中心からの距離 */
-const POST_DISTANCE = 2;
-/** 持ち場の戻り先を丸める単位（同じ指示が小さな誤差で揺れないようにする） */
-const POST_ROUNDING = 0.01;
+/**
+ * 守勢の部隊が、持ち場（置いた位置。#206）に着いたとみなす距離（マス）。味方に押されるなどで少しずれても、持ち場へ戻り続けないようにする
+ * （前は、持ち場を自軍の本陣から 2 マスの円にしていた。0014・docs/decisions/0032-guard-post.md）
+ */
+const POST_REACH = 0.1;
 
 /**
  * 狙い「自軍の本陣を守る」（作戦が「守勢」の部隊が迎え撃ちに出る）：索敵範囲で見えている敵のうち、自分から
@@ -358,23 +359,19 @@ function interceptIntruder(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'defend', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: intruder.id }, path: [intruder.pos], reaction: 'advance' } };
 }
 
-/** 狙い「持ち場を守る」（作戦が「守勢」）での向かい方：自軍の本陣から POST_DISTANCE の地点まで戻り、その場で待つ */
+/**
+ * 狙い「持ち場を守る」（作戦が「守勢」）での向かい方：持ち場（置いた位置。#206）で待つ。離れていれば持ち場へ戻る。
+ * - 持ち場では、見えている敵がいれば、自分に一番近い敵の方へ、向きだけを先に変えておく（迎え撃ちに出たとき・接敵したときに振り向かずに済む。#135）。
+ *   見えている敵がいなければ、前（敵の本陣のある側）を向いておく（#206）
+ * - 持ち場が後ろ（自軍の本陣の側）にあれば、見えている一番近い敵か前を向いたまま、向きを変えずに下がる（後退。#163）。
+ *   敵に背を向けて戻らないため（#206）。持ち場が前か横にあれば、ふつうに進む
+ */
 function holdPost(view: BattlefieldView): AimCandidate['order'] {
-  const { self, ownGoal } = view;
-  const distance = dist(self.pos, ownGoal);
-  // 戻り先は丸めてあるので、丸めの誤差の分だけ遠くても着いたとみなす
-  if (distance <= POST_DISTANCE + POST_ROUNDING) {
-    // 見えている敵がいれば、自分に一番近い敵の方へ、向きだけを先に変えておく（迎え撃ちに出たとき・接敵したときに振り向かずに済む。#135）
-    const nearest = nearestUnit(self.pos, view.enemies);
-    return { intent: { kind: 'hold', ...(nearest && { face: nearest.id }) }, path: [], reaction: 'hold' };
-  }
-  // 本陣へ向かう線の上で、本陣から POST_DISTANCE の地点まで戻る
-  const round = (value: number) => Math.round(value / POST_ROUNDING) * POST_ROUNDING;
-  const ratio = POST_DISTANCE / distance;
-  const post = {
-    x: round(ownGoal.x + (self.pos.x - ownGoal.x) * ratio),
-    y: round(ownGoal.y + (self.pos.y - ownGoal.y) * ratio),
-  };
+  const { self, post } = view;
+  const nearest = nearestUnit(self.pos, view.enemies);
+  const facing = nearest ? { face: nearest.id } : { front: true as const };
+  if (dist(self.pos, post) <= POST_REACH) return { intent: { kind: 'hold', ...facing }, path: [], reaction: 'hold' };
+  if (post.y < self.pos.y - EPS) return { intent: { kind: 'backstep', point: post, ...facing }, path: [post], reaction: 'hold' };
   return { intent: { kind: 'move', point: post }, path: [post], reaction: 'hold' };
 }
 

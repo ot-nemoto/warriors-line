@@ -15,7 +15,7 @@ export interface OperationDefinition {
 
 export const OPERATIONS: Readonly<Record<Operation, OperationDefinition>> = Object.freeze({
   offense: { name: '攻勢', description: '敵の本陣を目指す（どこから攻め込むかは指示「目標」で決まる）。自軍の本陣へ向かう敵は、本陣に着く前に追いつけて、ほかに止める味方がいなければ、援護で止めに戻る（個性「援護」）。' },
-  defense: { name: '守勢', description: '自軍の本陣から 2 マスの地点で待ち、見えている敵の方へ向きを変えておき、敵が近づいたら迎え撃ちに出る（いつ出るかは個性「迎撃」で決まる）。' },
+  defense: { name: '守勢', description: '置いた位置（持ち場）で待ち、敵が見えていなければ前（敵の本陣の側）を、見えていればその敵の方を向いておき、敵が近づいたら迎え撃ちに出る。迎え撃ったあとは、前を向いたまま持ち場へ戻る（いつ出るかは個性「迎撃」で決まる）。' },
 });
 
 /** 指定しないときの作戦 */
@@ -144,7 +144,7 @@ export const ROLES: Readonly<Record<Role, RoleDefinition>> = Object.freeze({
   },
   guard: {
     name: '守備',
-    description: '自軍の本陣から 2 マスの地点で待ち、見えている敵の方へ向きを変えておき、敵が近づいたら迎え撃ちに出る（いつ出るかは個性「迎撃」で決まる）。',
+    description: '置いた位置（持ち場）で待ち、敵が見えていなければ前（敵の本陣の側）を、見えていればその敵の方を向いておき、敵が近づいたら迎え撃ちに出る。迎え撃ったあとは、前を向いたまま持ち場へ戻る（いつ出るかは個性「迎撃」で決まる）。',
     operation: 'defense',
     objectives: Object.freeze([] as const),
   },

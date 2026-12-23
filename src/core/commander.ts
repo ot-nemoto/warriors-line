@@ -84,6 +84,8 @@ export interface BattlefieldView {
   enemies: UnitView[];
   /** 守る本陣 */
   ownGoal: Vec;
+  /** 自分の部隊の持ち場：置いた位置（守備の部隊が待つ・戻る地点。#206） */
+  post: Vec;
   /** 狙う本陣 */
   enemyGoal: Vec;
   /** 自分の部隊にいま出ている指示の狙い（開戦時の判断ではまだない） */
@@ -117,17 +119,19 @@ export interface IntentWatch {
 export type OrderIntent =
   /**
    * その場で待つ。point は、待っている間も覚えておく向かう先（待ち終えたら向かう地点。武将が次の判断で使う）。
-   * face は、待っている間に向きだけを変えて向く敵の id（守勢の部隊が、見えた敵へ先に向く。#135）
+   * face は、待っている間に向きだけを変えて向く敵の id（守勢の部隊が、見えた敵へ先に向く。#135）。
+   * front は、向く敵がいないときに、前（敵の本陣のある側。盤面の縦の向き）へ向きだけを変える（守備の部隊が前を向いて待つ。#206）
    */
-  | { kind: 'hold'; point?: Vec; face?: string; watch?: IntentWatch }
+  | { kind: 'hold'; point?: Vec; face?: string; front?: true; watch?: IntentWatch }
   | { kind: 'goal' }
   | { kind: 'attack'; target: string }
   | { kind: 'move'; point: Vec; watch?: IntentWatch }
   /**
    * 後退：向く敵（face）の方へ向いたまま、向きを変えずに point へ下がる。速さは前進の GameConfig.backstepSpeedRatio 倍（#163）。
-   * 経路（path）には point を入れる。下がる途中は、反応による追いかけをせず、接敵したら止まって戦う
+   * 経路（path）には point を入れる。下がる途中は、反応による追いかけをせず、接敵したら止まって戦う。
+   * face の代わりに front なら、前（敵の本陣のある側）を向いたまま下がる（守備の部隊が持ち場へ戻る。#206）
    */
-  | { kind: 'backstep'; point: Vec; face: string; watch?: IntentWatch };
+  | { kind: 'backstep'; point: Vec; face?: string; front?: true; watch?: IntentWatch };
 
 /** 武将が部隊に出す指示 */
 export interface UnitOrder {
@@ -157,7 +161,7 @@ export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
   context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'reactionRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'sightRange'>
-    & Partial<Pick<BattlefieldView, 'operation' | 'objective' | 'objectiveReached' | 'combat'>> & { goals: Record<Side, Vec> },
+    & Partial<Pick<BattlefieldView, 'operation' | 'objective' | 'objectiveReached' | 'combat' | 'post'>> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -168,6 +172,8 @@ export function battlefieldViewFor(
     allies: units.filter((unit) => unit.side === self.side && unit.id !== self.id),
     enemies: units.filter((unit) => unit.side === enemySide && dist(self.pos, unit.pos) <= context.sightRange + EPS),
     ownGoal: context.goals[self.side],
+    // 指定がなければ、今いる位置を持ち場にする（その場で待つ）
+    post: context.post ?? self.pos,
     enemyGoal: context.goals[enemySide],
     traits: context.traits,
     // 作戦を指定しなければ攻勢（UnitSetup と同じ）
@@ -199,7 +205,7 @@ export function nearestUnit(from: Vec, units: readonly UnitView[]): UnitView | u
 export function sameIntent(a: OrderIntent | undefined, b: OrderIntent): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === 'attack') return a.target === (b as typeof a).target;
-  if ((a.kind === 'hold' || a.kind === 'backstep') && a.face !== (b as typeof a).face) return false;
+  if ((a.kind === 'hold' || a.kind === 'backstep') && (a.face !== (b as typeof a).face || a.front !== (b as typeof a).front)) return false;
   if (a.kind === 'move' || a.kind === 'hold' || a.kind === 'backstep') {
     const p = a.point;
     const q = (b as typeof a).point;
