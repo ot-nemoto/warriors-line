@@ -211,6 +211,22 @@ canvas {
 .setup-actions {
   padding-top: 4px;
 }
+/* 編成のコピー・貼り付け（#208） */
+.plan-box {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.plan-box[hidden] {
+  display: none;
+}
+.plan-box textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
 .panel p {
   margin: 4px 0;
 }

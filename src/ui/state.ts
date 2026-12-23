@@ -241,6 +241,8 @@ export function normalizePlan(plan: PlayerPlan): PlayerPlan {
   normalizeUnits(plan.army.units);
   delete (plan as PlayerPlan & { enemyCommanders?: unknown }).enemyCommanders;
   if (!PRESETS.some((preset) => preset.id === plan.presetId)) plan.presetId = PRESETS[0].id;
+  // ダメージ方式がないか読めなければ、既定（接敵中の全員へ）にする。そのままだと、画面の欄は空になり、戦闘は「1 部隊だけへ」で動く（#208）
+  if (!DAMAGE_MODES.includes(plan.damageMode)) plan.damageMode = DEFAULT_CONFIG.damageMode;
   // 赤の編制がない（前の版）か、形が崩れていれば、選んでいたプリセットの写しにする
   const strategies = normalizeStrategies(plan.strategies) ?? {};
   if (validArmy(plan.enemy)) {
@@ -319,13 +321,44 @@ function migratePreviousPlan(plan: PlayerPlan): PlayerPlan {
   return normalizePlan({ ...plan, army: fit(plan.army), ...(validArmy(plan.enemy) && { enemy: fit(plan.enemy) }) });
 }
 
+/** 選べるダメージ方式 */
+const DAMAGE_MODES: readonly DamageMode[] = ['all', 'single'];
+
+export type PlanParseResult = { ok: true; plan: PlayerPlan } | { ok: false; error: string };
+
+/**
+ * 文字列（今の版の保存データと同じ JSON）から、編成を読む（#208）。「編成を貼り付け」と、保存データの読み込み（loadPlan）で使う。
+ * 貼り付け（strict）では、赤の編制がないか、ダメージ方式が読めなければ、読めないことにする（黙って補うと、渡した編成と違う対戦になるため）。
+ * 保存データの読み込み（strict: false）では、前と同じく、赤の編制がなければプリセットの写しにし、ダメージ方式は既定にそろえる
+ */
+export function parsePlan(text: string, { strict = true } = {}): PlanParseResult {
+  if (!text.trim()) return { ok: false, error: '貼り付けた文字列が空です。' };
+  let plan: unknown;
+  try {
+    plan = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'JSON として読めません。「編成をコピー」でコピーした文字列を、そのまま貼り付けてください。' };
+  }
+  if (typeof plan !== 'object' || plan === null) return { ok: false, error: '編成の形をしていません。' };
+  const raw = plan as Partial<PlayerPlan>;
+  if (!validArmy(raw.army)) return { ok: false, error: '味方の部隊がないか、部隊の形が崩れています。' };
+  if (strict && !validArmy(raw.enemy)) return { ok: false, error: '敵の部隊がないか、部隊の形が崩れています。' };
+  if (strict && !DAMAGE_MODES.includes(raw.damageMode as DamageMode)) return { ok: false, error: 'ダメージ方式が読めません。' };
+  return { ok: true, plan: normalizePlan(raw as PlayerPlan) };
+}
+
+/** 編成を、貼り付けて読める文字列（保存データと同じ JSON）にする（#208） */
+export function serializePlan(plan: PlayerPlan): string {
+  return JSON.stringify(plan);
+}
+
 export function loadPlan(): PlayerPlan {
   // 新しい版から順に読み、読めた版で読み込む。青の編制も、赤と同じ検査をする。形が崩れていれば、旧版の保存データか初期状態にする
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const plan = JSON.parse(raw) as PlayerPlan;
-      if (validArmy(plan?.army)) return normalizePlan(plan);
+      const parsed = parsePlan(raw, { strict: false });
+      if (parsed.ok) return parsed.plan;
     }
   } catch {
     /* 旧版の保存データがあれば読み込む */
@@ -353,7 +386,7 @@ export function loadPlan(): PlayerPlan {
 
 export function savePlan(plan: PlayerPlan): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(plan));
+    localStorage.setItem(STORAGE_KEY, serializePlan(plan));
   } catch {
     /* 保存できなくても続行 */
   }

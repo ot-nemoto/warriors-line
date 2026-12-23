@@ -20,8 +20,8 @@ import { drawBattleAlert, drawBattleRipple, drawSightRange, drawSupportLine, dra
 import { supportLinesAt, supportOrders } from './supportLines';
 import { showRules, traitLevelNote } from './rules';
 import {
-  armiesFor, configFor, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, presetArmy,
-  saveFieldLines, savePlan, withTrait, type FieldLineVisibility, type PlayerPlan,
+  armiesFor, configFor, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, parsePlan, presetArmy,
+  saveFieldLines, savePlan, serializePlan, withTrait, type FieldLineVisibility, type PlayerPlan,
 } from './state';
 
 const app = document.getElementById('app')!;
@@ -130,6 +130,24 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
           <div class="setup-actions">
             <button type="button" id="start" class="primary">戦闘開始</button>
             <button type="button" id="reset">初期状態に戻す</button>
+          </div>
+          <div class="setup-actions plan-transfer">
+            <button type="button" id="plan-copy">編成をコピー</button>
+            <button type="button" id="plan-paste" aria-expanded="false" aria-controls="plan-paste-box">編成を貼り付け</button>
+          </div>
+          <p class="small" id="plan-transfer-status" role="status"></p>
+          <div id="plan-copy-box" class="plan-box" hidden>
+            <label for="plan-copy-text" class="small">クリップボードに入れられませんでした。選択済みの文字列を、手でコピーしてください。</label>
+            <textarea id="plan-copy-text" rows="4" readonly></textarea>
+          </div>
+          <div id="plan-paste-box" class="plan-box" hidden>
+            <label for="plan-paste-text" class="small">「編成をコピー」でコピーした文字列を貼り付けて、「読み込む」を押してください。両軍の部隊・作戦・守りの数・戦闘のルールを置き換えます。</label>
+            <textarea id="plan-paste-text" rows="4" spellcheck="false"></textarea>
+            <div class="setup-actions">
+              <button type="button" id="plan-paste-apply">読み込む</button>
+              <button type="button" id="plan-paste-cancel">閉じる</button>
+            </div>
+            <ul class="errors" id="plan-paste-error" role="alert" hidden></ul>
           </div>
           <div id="setup-errors" role="alert"></div>
           <div class="match-settings">
@@ -703,6 +721,68 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       presetChoice[side] = plan.presetId;
     }
     activeTab = 'player';
+    renderMatchSettings();
+    commit();
+  });
+
+  // 編成のコピー・貼り付け（#208）。書き出す形は、保存データ（localStorage）と同じ JSON
+  const transferStatus = panel.querySelector<HTMLElement>('#plan-transfer-status')!;
+  const copyBox = panel.querySelector<HTMLElement>('#plan-copy-box')!;
+  const copyText = panel.querySelector<HTMLTextAreaElement>('#plan-copy-text')!;
+  const pasteButton = panel.querySelector<HTMLButtonElement>('#plan-paste')!;
+  const pasteBox = panel.querySelector<HTMLElement>('#plan-paste-box')!;
+  const pasteText = panel.querySelector<HTMLTextAreaElement>('#plan-paste-text')!;
+  const pasteError = panel.querySelector<HTMLElement>('#plan-paste-error')!;
+  const showPasteError = (message?: string) => {
+    pasteError.hidden = !message;
+    pasteError.innerHTML = message ? `<li>${esc(message)}</li>` : '';
+  };
+  const openPasteBox = (open: boolean) => {
+    pasteBox.hidden = !open;
+    pasteButton.setAttribute('aria-expanded', String(open));
+    showPasteError();
+    if (open) {
+      copyBox.hidden = true;
+      pasteText.focus();
+    }
+  };
+  panel.querySelector('#plan-copy')!.addEventListener('click', async () => {
+    const text = serializePlan(plan);
+    openPasteBox(false);
+    try {
+      await navigator.clipboard.writeText(text);
+      copyBox.hidden = true;
+      transferStatus.textContent = '編成をコピーしました。';
+    } catch {
+      // クリップボードが使えない（http で開いた、許可がない など）ときは、選択した状態で見せて手でコピーしてもらう
+      copyText.value = text;
+      copyBox.hidden = false;
+      copyText.focus();
+      copyText.select();
+      transferStatus.textContent = '';
+    }
+  });
+  pasteButton.addEventListener('click', () => {
+    transferStatus.textContent = '';
+    openPasteBox(pasteBox.hidden !== false);
+  });
+  panel.querySelector('#plan-paste-cancel')!.addEventListener('click', () => openPasteBox(false));
+  panel.querySelector('#plan-paste-apply')!.addEventListener('click', () => {
+    const parsed = parsePlan(pasteText.value);
+    if (!parsed.ok) {
+      showPasteError(parsed.error);
+      return;
+    }
+    plan = parsed.plan;
+    for (const side of SIDES) {
+      selected[side] = firstUnit(side);
+      presetChoice[side] = plan.presetId;
+    }
+    activeTab = 'player';
+    pasteText.value = '';
+    openPasteBox(false);
+    copyBox.hidden = true;
+    transferStatus.textContent = '貼り付けた編成を読み込みました。';
     renderMatchSettings();
     commit();
   });

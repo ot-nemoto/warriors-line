@@ -4,7 +4,7 @@ import { GENERAL_ID } from '../src/data/commanders';
 import { makeConfig, resolveTraits, runBattle, validateArmy } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import {
-  armiesFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, presetArmy, withTrait,
+  armiesFor, configFor, defaultPlan, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, normalizePlan, normalizeTraits, parsePlan, presetArmy, serializePlan, withTrait,
 } from '../src/ui/state';
 
 describe('敵の部隊', () => {
@@ -488,5 +488,52 @@ describe('盤面の線の表示設定', () => {
   it('援護で向かう敵がない前の版の設定は、ほかの線をそのまま読み、援護で向かう敵は出さない（#180）', () => {
     stubStorage({ [KEY]: JSON.stringify({ reaction: true, movement: false, combat: true, sight: false, ripple: true }) });
     expect(loadFieldLines()).toEqual({ reaction: true, movement: false, combat: true, sight: false, ripple: true, support: false });
+  });
+});
+
+describe('編成のコピー・貼り付け（#208）', () => {
+  it('コピーした文字列を貼り付けると、両軍の部隊・作戦・守備の数・戦闘のルールが同じ編成になり、戦闘の結果も同じになる', () => {
+    const plan = defaultPlan();
+    plan.army.units[0].traits = { support: 'near' };
+    plan.strategies = { player: { id: 'totalDefense', guards: 3 }, enemy: { id: 'flankBreak', guards: 2 } };
+    plan.damageMode = 'single';
+    plan.battleRippleRadius = 4.5;
+    const text = serializePlan(plan);
+    const parsed = parsePlan(text);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.plan).toEqual(JSON.parse(text));
+    const before = runBattle(armiesFor(plan), configFor(plan), COMMANDERS);
+    const after = runBattle(armiesFor(parsed.plan), configFor(parsed.plan), COMMANDERS);
+    expect([after.winner, after.reason, after.time]).toEqual([before.winner, before.reason, before.time]);
+  });
+
+  it('読めない文字列は、理由を返して読まない', () => {
+    const plan = defaultPlan();
+    const cases: [string, RegExp][] = [
+      ['', /空/],
+      ['  ', /空/],
+      ['{ army:', /JSON/],
+      ['42', /形/],
+      ['null', /形/],
+      [JSON.stringify({ ...plan, army: { units: [] } }), /味方の部隊/],
+      [JSON.stringify({ ...plan, enemy: undefined }), /敵の部隊/],
+      [JSON.stringify({ ...plan, enemy: { units: [{ id: 'x', type: 'dragon', pos: { x: 1, y: 14 }, path: [] }] } }), /敵の部隊/],
+      [JSON.stringify({ ...plan, damageMode: undefined }), /ダメージ方式/],
+      [JSON.stringify({ ...plan, damageMode: 'bogus' }), /ダメージ方式/],
+    ];
+    for (const [text, error] of cases) {
+      const parsed = parsePlan(text);
+      expect(parsed.ok, text).toBe(false);
+      if (!parsed.ok) expect(parsed.error, text).toMatch(error);
+    }
+  });
+
+  it('保存データの読み込みでは、前と同じく、赤の編制がなければプリセットの写しにする。ダメージ方式が読めなければ既定（接敵中の全員へ）にする', () => {
+    const plan = defaultPlan();
+    const parsed = parsePlan(JSON.stringify({ ...plan, enemy: undefined, damageMode: 'bogus' }), { strict: false });
+    expect(parsed.ok && parsed.plan.enemy).toEqual(presetArmy(plan.presetId, 'enemy'));
+    expect(parsed.ok && parsed.plan.damageMode).toBe('all');
+    expect(parsed.ok && configFor(parsed.plan).damageMode).toBe('all');
   });
 });
