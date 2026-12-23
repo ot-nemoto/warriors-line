@@ -863,6 +863,25 @@ describe('索敵範囲（#125）：武将は、見えている敵に対してだ
   });
 });
 
+describe('15 マスの盤面で、ふさがれた道を左右どちらでもよける（PR #204 のレビュー）', () => {
+  // 盤面の広さによる違いを見るので、テスト用の 10 マスではなく 15 マスの盤面にする
+  const cfg = makeConfig({ fieldSize: 15, deployDepth: 15 });
+  const run = (mirror: boolean) => {
+    const x = (value: number) => (mirror ? cfg.fieldSize - value : value);
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'a', type: 'cavalry', pos: { x: x(11.5), y: 1 }, commanderId: G }]),
+      enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: x(9.5), y: 5 }, reaction: 'hold' }]),
+    };
+    const r = runBattle(setup, cfg, COMMANDERS);
+    return { winner: r.winner, reason: r.reason, time: r.time };
+  };
+
+  it('盤面の右側（x > 10）でも、左右を反転した配置と同じく、よけて敵の本陣に着く', () => {
+    expect(run(false)).toEqual(run(true));
+    expect(run(false)).toMatchObject({ winner: 'player', reason: 'goal' });
+  });
+});
+
 describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周りの地点を経由して攻め込む', () => {
   const ENEMY_GOAL = { x: 5, y: 10 };
   const self: UnitView = {

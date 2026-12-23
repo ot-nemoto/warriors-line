@@ -22,7 +22,6 @@ const traitRows = (cfg: GameConfig) => `<dl class="rules-traits">${TRAIT_IDS.map
     `<li><strong>${traitLevelInfo(id, level).name}</strong>${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}：${traitLevelInfo(id, level).description}</li>`).join('')}</ul></dd>`;
 }).join('')}</dl>`;
 
-/** 角度別ダメージの表（倍率は設定から。角度の境目は simulation の FRONT_ARC_MAX・REAR_ARC_MIN。#167） */
 /** 盤面の一辺 cfg.fieldSize での、目標の地点の座標の説明（敵の本陣を上の中央に置いた盤面） */
 const objectivePoints = (cfg: GameConfig) => {
   const goal = { x: cfg.fieldSize / 2, y: cfg.fieldSize };
@@ -33,6 +32,7 @@ const objectivePoints = (cfg: GameConfig) => {
   return `敵の本陣を (${fmt(goal.x)}, ${fmt(goal.y)}) とした盤面で、${points.join('・')}`;
 };
 
+/** 角度別ダメージの表（倍率は設定から。角度の境目は simulation の FRONT_ARC_MAX・REAR_ARC_MIN。#167） */
 const angleRules = (cfg: GameConfig) => [
   { min: 0, max: 45, label: '正面', range: '0°〜45°', percent: 100 },
   { min: 46, max: 134, label: '側面', range: '46°〜134°', percent: Math.round(cfg.angleDamage.side * 100) },
