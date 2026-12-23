@@ -355,7 +355,9 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   /**
    * 軍 side の作戦と守りの数の選択欄（#200）。作戦なしかカスタムのときは、選択欄の先頭に今の状態（「なし（部隊ごと）」か
-   * 「カスタム（元：<作戦名>）」）を出す。作戦を選ぶと（同じ作戦を選び直しても）、配置の場所に応じて役割を入れ直す
+   * 「カスタム（元：<作戦名>）」）を出す。作戦か守りの数を選ぶと、配置の場所に応じて役割を入れ直す。
+   * 選択欄は今の作戦を選び直しても変わらない（change が起きない）ので、部隊を動かす・足す・消したあとに、今の作戦と守りの数のまま
+   * 入れ直すときは「役割を入れ直す」ボタンを使う（PR #205 のレビュー）
    */
   function strategyControl(side: Side): string {
     const strategy = strategyOf(side);
@@ -364,7 +366,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const usesGuards = strategy ? STRATEGIES[strategy.id].usesGuards : true;
     const options = [
       ...(current ? [] : [`<option value="" selected>${esc(strategyLabel(strategy))}</option>`]),
-      ...STRATEGY_IDS.map((id) => `<option value="${id}"${id === current ? ' selected' : ''}>${esc(STRATEGIES[id].name)}（${esc(STRATEGIES[id].victory)}）</option>`),
+      ...STRATEGY_IDS.map((id) => `<option value="${id}"${id === current ? ' selected' : ''}>${esc(STRATEGIES[id].name)}</option>`),
     ];
     const definition = strategy && STRATEGIES[strategy.id];
     return `<div class="army-strategy">
@@ -373,6 +375,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         <label for="${side}-guards">守り</label>
         <select id="${side}-guards"${strategy && usesGuards ? '' : ' disabled'}>${Array.from({ length: MAX_GUARDS + 1 }, (_, n) =>
           `<option value="${n}"${n === guards ? ' selected' : ''}>${n} 部隊</option>`).join('')}</select>
+        <button type="button" data-army-action="reapply"${strategy ? '' : ' disabled'} title="今の作戦と守りの数で、配置の場所に応じて全部隊の役割を入れ直します">役割を入れ直す</button>
       </div>
       <p class="small trait-description">${definition
         ? `<strong>${esc(strategyLabel(strategy))}</strong>（勝ち筋：${esc(definition.victory)}）：${esc(definition.description)}${definition.usesGuards ? `守りは、自軍の本陣に近い ${guards} 部隊。` : ''}`
@@ -610,6 +613,14 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     container.addEventListener('click', (ev) => {
       const target = ev.target as HTMLElement;
       const action = target.closest<HTMLButtonElement>('[data-army-action]')?.dataset.armyAction;
+      if (action === 'reapply') {
+        // 今の作戦と守りの数のまま、役割を入れ直す（カスタムの印も外れる。#200）
+        const strategy = strategyOf(side);
+        if (!strategy) return;
+        chooseStrategy(side, strategy.id, strategy.guards);
+        controlsOf(side).querySelector<HTMLButtonElement>('[data-army-action="reapply"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (action) {
         runArmyAction(side, action);
         return;

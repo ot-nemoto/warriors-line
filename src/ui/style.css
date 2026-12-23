@@ -142,6 +142,10 @@ canvas {
 .army-strategy {
   margin-top: 0;
 }
+/* 「カスタム（元：<作戦名>）」が切れない幅を取り、足りなければ「役割を入れ直す」を次の行へ送る */
+.army-strategy select:first-of-type {
+  flex-basis: 13em;
+}
 .unit-grid button {
   display: flex;
   align-items: center;
