@@ -387,8 +387,10 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     }
     const current = sharedValue(units, (unit) => resolveObjective(unit.objective));
     const objectives = ROLES[role].objectives;
+    // 迂回の既定の目標は部隊の位置で変わる（盤面の左半分なら本陣左、右半分なら本陣右。roleSetup）ので、既定の印は正面だけに付ける（PR #202 のレビュー）
+    const defaultObjective = role === 'flank' ? undefined : objectives[0];
     const options: Segment[] = objectives.map((id) => ({
-      value: id, label: OBJECTIVES[id].name, title: `${OBJECTIVES[id].name}${id === objectives[0] ? '（既定）' : ''}`, isDefault: id === objectives[0],
+      value: id, label: OBJECTIVES[id].name, title: `${OBJECTIVES[id].name}${id === defaultObjective ? '（既定）' : ''}`, isDefault: id === defaultObjective,
     }));
     return `<div class="setting-row objective-control"><span class="setting-name" id="${prefix}-objective">目標</span>
       ${segmented(`${prefix}-objective`, 'objective', options, current)}
