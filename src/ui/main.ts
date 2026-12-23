@@ -13,6 +13,9 @@ import {
 import { aimLabel } from '../data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect, traitMark } from '../data/commanders';
 import { getPreset, PRESETS } from '../data/presets';
+import {
+  applyStrategy, DEFAULT_GUARDS, MAX_GUARDS, presetStrategy, STRATEGIES, STRATEGY_IDS, strategyLabel, type ArmyStrategy, type StrategyId,
+} from '../data/strategies';
 import { drawBattleAlert, drawBattleRipple, drawSightRange, drawSupportLine, drawUnitRanges, drawField, drawUnit, fieldLegend, setupCanvas, SIDE_COLOR, TYPE_NAME, VIEW, View } from './render';
 import { supportLinesAt, supportOrders } from './supportLines';
 import { showRules, traitLevelNote } from './rules';
@@ -146,7 +149,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
             </div>
           </div>
           <h3 class="army-heading" id="army-heading">両軍の部隊</h3>
-          <p class="small">決めるのは、両軍の部隊の数・兵種・配置・役割・目標・個性です。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、役割が正面（既定）か迂回なら敵の本陣を（目標を選べば、敵の本陣の周りの地点を経由して）目指し、守備なら自軍の本陣の前を守ります。</p>
+          <p class="small">決めるのは、両軍の作戦と、部隊の数・兵種・配置・役割・目標・個性です。作戦を選ぶと、配置の場所に応じて各部隊の役割と目標が入ります。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、役割が正面（既定）か迂回なら敵の本陣を（目標を選べば、敵の本陣の周りの地点を経由して）目指し、守備なら自軍の本陣の前を守ります。</p>
           <div class="setup-tabs" role="tablist" aria-labelledby="army-heading">
             ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
@@ -324,6 +327,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     const units = selectedUnits(side);
     const target = units.length === 1 ? unitLabel(units[0], army.indexOf(units[0])) : `${units.length} 部隊`;
     controlsOf(side).innerHTML = `
+      ${strategyControl(side)}
       ${unitGrid(army, side, (unit) => selected[side].has(unit.id))}
       <div class="army-actions">
         <button type="button" data-army-action="add">部隊を追加</button>
@@ -344,6 +348,45 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
         ${objectiveControl(units, side)}
         ${traitControls(units, side)}
       </div>` : '<p class="small">部隊を選ぶと、兵種・役割・目標・個性を変えられます。</p>'}`;
+  }
+
+  /** 軍 side の作戦（#200）。なければ undefined（作戦なし） */
+  const strategyOf = (side: Side): ArmyStrategy | undefined => plan.strategies?.[side];
+
+  /**
+   * 軍 side の作戦と守りの数の選択欄（#200）。作戦なしかカスタムのときは、選択欄の先頭に今の状態（「なし（部隊ごと）」か
+   * 「カスタム（元：<作戦名>）」）を出す。作戦か守りの数を選ぶと、配置の場所に応じて役割を入れ直す。
+   * 選択欄は今の作戦を選び直しても変わらない（change が起きない）ので、部隊を動かす・足す・消したあとに、今の作戦と守りの数のまま
+   * 入れ直すときは「役割を入れ直す」ボタンを使う（PR #205 のレビュー）
+   */
+  function strategyControl(side: Side): string {
+    const strategy = strategyOf(side);
+    const current = strategy && !strategy.custom ? strategy.id : '';
+    const guards = strategy?.guards ?? DEFAULT_GUARDS;
+    const usesGuards = strategy ? STRATEGIES[strategy.id].usesGuards : true;
+    const options = [
+      ...(current ? [] : [`<option value="" selected>${esc(strategyLabel(strategy))}</option>`]),
+      ...STRATEGY_IDS.map((id) => `<option value="${id}"${id === current ? ' selected' : ''}>${esc(STRATEGIES[id].name)}</option>`),
+    ];
+    const definition = strategy && STRATEGIES[strategy.id];
+    return `<div class="army-strategy">
+        <label for="${side}-strategy">作戦</label>
+        <select id="${side}-strategy">${options.join('')}</select>
+        <label for="${side}-guards">守り</label>
+        <select id="${side}-guards"${strategy && usesGuards ? '' : ' disabled'}>${Array.from({ length: MAX_GUARDS + 1 }, (_, n) =>
+          `<option value="${n}"${n === guards ? ' selected' : ''}>${n} 部隊</option>`).join('')}</select>
+        <button type="button" data-army-action="reapply"${strategy ? '' : ' disabled'} title="今の作戦と守りの数で、配置の場所に応じて全部隊の役割を入れ直します">役割を入れ直す</button>
+      </div>
+      <p class="small trait-description">${definition
+        ? `<strong>${esc(strategyLabel(strategy))}</strong>（勝ち筋：${esc(definition.victory)}）：${esc(definition.description)}${definition.usesGuards ? `守りは、自軍の本陣に近い ${guards} 部隊。` : ''}`
+        : '作戦を選ぶと、配置の場所に応じて、各部隊の役割と目標が入ります（守りは、自軍の本陣に近い部隊から）。'}</p>`;
+  }
+
+  /** 軍 side に作戦 id・守りの数 guards を選び、配置の場所に応じて全部隊の役割を入れ直す（#200） */
+  function chooseStrategy(side: Side, id: StrategyId, guards: number): void {
+    applyStrategy(armyOf(side), side, { id, guards }, cfg.fieldSize);
+    plan.strategies = { ...plan.strategies, [side]: { id, guards } };
+    commit();
   }
 
   /** 部隊の個性の段階（指定がなければ既定の段階） */
@@ -506,6 +549,8 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
       if (side === 'player') plan.army = loaded;
       else plan.enemy = loaded;
       plan.presetId = presetId;
+      // プリセットの作戦は、総攻撃と、プリセットの守勢の部隊の数（#200）
+      plan.strategies = { ...plan.strategies, [side]: presetStrategy(loaded) };
       selected[side] = firstUnit(side);
     } else return;
     activeTab = side;
@@ -528,6 +573,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   function setField(side: Side, field: string, value: string): void {
     const units = selectedUnits(side);
     if (!units.length) return;
+    const rolesBefore = JSON.stringify(units.map((unit) => [unit.operation, unit.objective]));
     if (field === 'type') {
       if (!Object.hasOwn(TYPE_NAME, value)) return;
       for (const unit of units) unit.type = value as UnitType;
@@ -550,6 +596,13 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     } else if (Object.hasOwn(TRAITS, field) && Object.hasOwn(TRAITS[field as TraitId].levels, value)) {
       for (const unit of units) unit.traits = withTrait(unit.traits, field as TraitId, value);
     } else return;
+    // 作戦を入れたあとに役割か目標を個別に変えたら、作戦をカスタムにする（作戦か守りの数を選び直すと戻る。#200）。
+    // 今と同じ役割・目標を押しただけなら変えない
+    const strategy = strategyOf(side);
+    const rolesChanged = JSON.stringify(units.map((unit) => [unit.operation, unit.objective])) !== rolesBefore;
+    if (rolesChanged && strategy && !strategy.custom) {
+      plan.strategies = { ...plan.strategies, [side]: { ...strategy, custom: true } };
+    }
     commit();
     controlsOf(side).querySelector<HTMLButtonElement>(`[data-field="${CSS.escape(field)}"][data-value="${CSS.escape(value)}"]`)
       ?.focus({ preventScroll: true });
@@ -560,6 +613,14 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     container.addEventListener('click', (ev) => {
       const target = ev.target as HTMLElement;
       const action = target.closest<HTMLButtonElement>('[data-army-action]')?.dataset.armyAction;
+      if (action === 'reapply') {
+        // 今の作戦と守りの数のまま、役割を入れ直す（カスタムの印も外れる。#200）
+        const strategy = strategyOf(side);
+        if (!strategy) return;
+        chooseStrategy(side, strategy.id, strategy.guards);
+        controlsOf(side).querySelector<HTMLButtonElement>('[data-army-action="reapply"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (action) {
         runArmyAction(side, action);
         return;
@@ -586,9 +647,19 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     // セグメントボタンの中は、矢印キーで前後の選択肢へ移り、それを選ぶ（ラジオボタンと同じ）
     enableSegmentKeys(container, (field, value) => setField(side, field, value));
     container.addEventListener('change', (ev) => {
-      // 選択欄は、プリセットの欄だけ（兵種・個性はセグメントボタン）
+      // 選択欄は、プリセット・作戦・守りの数の欄（兵種・役割・目標・個性はセグメントボタン）
       const control = ev.target;
-      if (control instanceof HTMLSelectElement && control.id === `${side}-preset`) presetChoice[side] = control.value;
+      if (!(control instanceof HTMLSelectElement)) return;
+      if (control.id === `${side}-preset`) presetChoice[side] = control.value;
+      else if (control.id === `${side}-strategy` && STRATEGY_IDS.includes(control.value as StrategyId)) {
+        chooseStrategy(side, control.value as StrategyId, strategyOf(side)?.guards ?? DEFAULT_GUARDS);
+        controlsOf(side).querySelector<HTMLSelectElement>(`#${side}-strategy`)?.focus({ preventScroll: true });
+      } else if (control.id === `${side}-guards`) {
+        const strategy = strategyOf(side);
+        if (!strategy) return;
+        chooseStrategy(side, strategy.id, Number(control.value));
+        controlsOf(side).querySelector<HTMLSelectElement>(`#${side}-guards`)?.focus({ preventScroll: true });
+      }
     });
   }
 

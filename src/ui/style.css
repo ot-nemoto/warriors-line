@@ -124,18 +124,27 @@ canvas {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
-/* 軍ごとの、部隊の追加・削除のボタンと、プリセットの読み込み */
+/* 軍ごとの、部隊の追加・削除のボタンと、プリセットの読み込み、作戦と守りの数（#200） */
 .army-actions,
-.army-preset {
+.army-preset,
+.army-strategy {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 8px;
 }
-.army-preset select {
+.army-preset select,
+.army-strategy select:first-of-type {
   flex: 1;
   min-width: 0;
+}
+.army-strategy {
+  margin-top: 0;
+}
+/* 「カスタム（元：<作戦名>）」が切れない幅を取り、足りなければ「役割を入れ直す」を次の行へ送る */
+.army-strategy select:first-of-type {
+  flex-basis: 13em;
 }
 .unit-grid button {
   display: flex;
