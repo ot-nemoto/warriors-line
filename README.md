@@ -96,3 +96,5 @@ Issue や PR に `@claude 〇〇して` とコメントすると、GitHub Action
 - `tests/` … 確認ケース（`npm test`）
 - `scripts/stage1.ts` / `scripts/stage2.ts` … 段階1・2の検証（`npm run stage1` / `npm run stage2`）
 - `docs/stage2-results.md` … 段階2の検証結果
+- `scripts/strategies.ts` … 作戦の総当たり（`npm run strategies`。1 分ほどかかる）
+- `docs/strategies-results.md` … 作戦の総当たりの結果（作戦ごとに、想定した勝ち筋で勝てたか）
