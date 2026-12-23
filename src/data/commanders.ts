@@ -182,9 +182,11 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
     const fight = estimateFight(ally, view);
     if (!fight) continue;
     // 味方に一番ダメージを与えている敵（同じなら自分に近い敵、それも同じなら先に並んでいる敵）
+    // 'split' では、敵の攻撃は接敵中の味方に分かれるので、分けたあとの値で比べる（PR #213 のレビュー）
+    const intoAlly = (foe: UnitView) => damageRate(foe, ally, rules) / damageShare(inContact(foe, view.allies, rules).length, rules);
     let target = fight.foes[0];
     for (const foe of fight.foes.slice(1)) {
-      const diff = damageRate(foe, ally, rules) - damageRate(target, ally, rules);
+      const diff = intoAlly(foe) - intoAlly(target);
       if (diff > 0 || (diff === 0 && dist(view.self.pos, foe.pos) < dist(view.self.pos, target.pos))) target = foe;
     }
     const arrival = arrivalTime(view, target);
