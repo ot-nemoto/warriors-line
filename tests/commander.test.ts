@@ -3,7 +3,6 @@ import {
   battlefieldViewFor,
   combatRulesOf,
   dist,
-  makeConfig,
   OBJECTIVE_IDS,
   objectivePoint,
   resolveTraits,
@@ -25,7 +24,7 @@ import { AIM_PRIORITY, aimLabel, AIMS, chooseAim, PROTECT_RANGE, type AimCandida
 import { COMMANDERS, GENERAL_ID, traitInEffect } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
 import { defaultPlan } from '../src/ui/state';
-import { soloArmy } from './helpers';
+import { makeConfig, soloArmy, TEST_FIELD_SIZE } from './helpers';
 
 const unitOf = (sim: Simulation, id: string) => sim.frames.at(-1)!.units.find((u) => u.id === id);
 /** 全部隊に付ける武将 */
@@ -378,7 +377,7 @@ describe('個性が効くかどうか（traitInEffect）', () => {
   // - 標準型を上下反転した配置 対 分散型（「迎撃」（前の版の「守り」）は、初期配置ではどの敵とも動きが変わらなかったため。#93）
   // 効く個性は、どちらかの盤面で動きが変わり、効かない個性は、どちらの盤面でも変わらないことを確かめる（時間がかかるので盤面は増やさない）
   const boards = [
-    { player: () => defaultPlan().army, enemy: 'dango' },
+    { player: () => defaultPlan(TEST_FIELD_SIZE).army, enemy: 'dango' },
     { player: () => mirrorArmy(getPreset('standard').army), enemy: 'spread' },
   ] as const;
   // 守勢の部隊は、迎撃を「慎重」にする。迎撃を自分から測るので（#135）、既定の「標準」では、見えた敵（索敵 近距離 3.5 マス）の
@@ -429,7 +428,7 @@ describe('武将の狙い', () => {
     for (const aim of general.aims ?? []) expect(Object.keys(AIMS)).toContain(aim);
     const used = new Map<string, Set<string>>();
     for (const [name, traits, operation] of [['個性なし', {}, 'offense'], ['守勢', {}, DEFENSE]] as const) {
-      const units = defaultPlan().army.units.map((unit) => ({ ...unit, traits, operation }));
+      const units = defaultPlan(TEST_FIELD_SIZE).army.units.map((unit) => ({ ...unit, traits, operation }));
       const r = runBattle({ player: { units }, enemy: getPreset('standard').army }, makeConfig(), COMMANDERS);
       const aims = r.events.flatMap((ev) => (ev.kind === 'order' && ev.unit.startsWith('P:') ? [ev.aim] : []));
       expect(aims.length).toBeGreaterThan(0);
@@ -878,13 +877,24 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
   }));
 
   it('地点は、武将に見せる盤面で、ユーザーの指定どおり。本陣は地点なし', () => {
-    expect(Object.fromEntries(OBJECTIVE_IDS.map((id) => [id, objectivePoint(id, ENEMY_GOAL)]))).toEqual({
+    expect(Object.fromEntries(OBJECTIVE_IDS.map((id) => [id, objectivePoint(id, ENEMY_GOAL, 10)]))).toEqual({
       base: undefined,
       left: { x: 1, y: 9 },
       right: { x: 9, y: 9 },
       front: { x: 5, y: 7 },
       frontLeft: { x: 1, y: 7 },
       frontRight: { x: 9, y: 7 },
+    });
+  });
+
+  it('横のずれは、敵の本陣から盤面の端までの 8 割。15 マスの盤面では 6 マスで、端から 1.5 マス内側（#203）', () => {
+    expect(Object.fromEntries(OBJECTIVE_IDS.map((id) => [id, objectivePoint(id, { x: 7.5, y: 15 }, 15)]))).toEqual({
+      base: undefined,
+      left: { x: 1.5, y: 14 },
+      right: { x: 13.5, y: 14 },
+      front: { x: 7.5, y: 12 },
+      frontLeft: { x: 1.5, y: 12 },
+      frontRight: { x: 13.5, y: 12 },
     });
   });
 

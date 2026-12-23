@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BattleEvent } from '../src/core/simulation';
-import { makeConfig, runBattle } from '../src/core';
+import { runBattle } from '../src/core';
+import { makeConfig } from './helpers';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
 import { SUPPORT_SWITCH_WINDOW, supportLinesAt, supportOrders } from '../src/ui/supportLines';

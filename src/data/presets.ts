@@ -4,8 +4,8 @@ import type { ArmySetup, UnitSetup, UnitType, Vec } from '../core/types';
 import { GENERAL_ID } from './commanders';
 
 /**
- * 敵プリセット。座標は敵側（y が大きい側、配置は y ≥ 7、自陣本陣 (5,10)、狙う本陣 (5,0)）で定義する。
- * プレイヤー側に置く場合は mirrorArmy で上下反転する。
+ * 敵プリセット。座標は 10 マスの盤面（PRESET_FIELD_SIZE）の敵側（y が大きい側、配置は y ≥ 7、自陣本陣 (5,10)、狙う本陣 (5,0)）で定義する。
+ * 使う盤面へは fitArmy で移し（#203）、プレイヤー側に置く場合は mirrorArmy で上下反転する。
  * 各部隊は武将（src/data/commanders.ts）の判断で動き、動き方の違いは個性で決める。経路は持たない。
  */
 export interface Preset {
@@ -95,8 +95,30 @@ export function getPreset(id: string): Preset {
   return p;
 }
 
+/** プリセットの座標を書いた盤面の一辺（#203 で盤面を 15 マスにする前の広さ） */
+export const PRESET_FIELD_SIZE = 10;
+
+/**
+ * 一辺 from の盤面の位置 p を、一辺 to の盤面へ移す（#203。docs/decisions/0030-field-size.md）。
+ * 横は盤面の幅に合わせて広げ（中央は中央に、端は端に）、縦は近いほうの端（自陣の端）からの距離を保つ
+ * （配置できる深さは盤面の広さによらないので、配置できる範囲にいた部隊は、移したあとも範囲に入る）。
+ * 盤面のちょうど半分の高さは、下（y = 0）の側として扱う
+ */
+export function fitPos(p: Vec, from: number, to: number): Vec {
+  return { x: (p.x * to) / from, y: p.y > from / 2 ? p.y + (to - from) : p.y };
+}
+
+/** 軍 army の部隊の位置（と経路）を、一辺 from の盤面から一辺 to の盤面へ移す（fitPos） */
+export function fitArmy(army: ArmySetup, from: number, to: number): ArmySetup {
+  if (from === to) return army;
+  const f = (p: Vec): Vec => fitPos(p, from, to);
+  return {
+    units: army.units.map((u) => ({ ...u, pos: f(u.pos), path: u.path.map((point) => ({ ...point, ...f(point) })) })),
+  };
+}
+
 /** 上下反転（x はそのまま、y → fieldSize − y）。敵側の定義をプレイヤー側に置くときに使う */
-export function mirrorArmy(army: ArmySetup, fieldSize = 10): ArmySetup {
+export function mirrorArmy(army: ArmySetup, fieldSize = PRESET_FIELD_SIZE): ArmySetup {
   const m = (p: Vec): Vec => ({ x: p.x, y: fieldSize - p.y });
   return {
     units: army.units.map((u) => ({ ...u, pos: m(u.pos), path: u.path.map((point) => ({ ...point, ...m(point) })) })),

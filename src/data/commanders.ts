@@ -619,7 +619,7 @@ function offenseAim(view: BattlefieldView): AimCandidate {
   const onSight = view.traits.orders === 'disregard' || view.objectiveReached ? onSightAim(view) : undefined;
   if (onSight) return onSight;
   // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
-  const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
+  const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal, view.fieldSize);
   if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
   return { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
 }

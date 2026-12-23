@@ -5,7 +5,11 @@ import type { FieldLineVisibility } from './state';
 
 /** 画面表示用の定数（ゲームの数値ではない） */
 export const VIEW = {
-  scale: 56,
+  /**
+   * 盤面（余白を除く）の一辺のピクセル数の目安。1 マスの大きさは、盤面の一辺のマス数で割って決める（View.scale）。
+   * 盤面を 15 マスにしても（#203）、画面に収まる大きさは変えない（10 マスで 1 マス 56 ピクセル、15 マスで 37 ピクセル）
+   */
+  boardPixels: 560,
   margin: 16,
 };
 
@@ -22,15 +26,19 @@ export const SIDE_COLOR: Record<Side, string> = { player: '#2f6fd6', enemy: '#d0
 
 /** 戦場座標 ⇔ 画面座標。プレイヤー（y 小）が画面下になるよう上下を反転する */
 export class View {
-  constructor(public cfg: GameConfig) {}
+  /** 1 マスのピクセル数 */
+  readonly scale: number;
+  constructor(public cfg: GameConfig) {
+    this.scale = Math.round(VIEW.boardPixels / cfg.fieldSize);
+  }
   get size(): number {
-    return this.cfg.fieldSize * VIEW.scale + VIEW.margin * 2;
+    return this.cfg.fieldSize * this.scale + VIEW.margin * 2;
   }
   toScreen(p: Vec): Vec {
-    return { x: VIEW.margin + p.x * VIEW.scale, y: VIEW.margin + (this.cfg.fieldSize - p.y) * VIEW.scale };
+    return { x: VIEW.margin + p.x * this.scale, y: VIEW.margin + (this.cfg.fieldSize - p.y) * this.scale };
   }
   toField(s: Vec): Vec {
-    return { x: (s.x - VIEW.margin) / VIEW.scale, y: this.cfg.fieldSize - (s.y - VIEW.margin) / VIEW.scale };
+    return { x: (s.x - VIEW.margin) / this.scale, y: this.cfg.fieldSize - (s.y - VIEW.margin) / this.scale };
   }
 }
 
@@ -47,7 +55,7 @@ export function setupCanvas(canvas: HTMLCanvasElement, view: View): CanvasRender
 /** 戦場・配置範囲・本陣 */
 export function drawField(ctx: CanvasRenderingContext2D, view: View, showDeploy: Side[]): void {
   const cfg = view.cfg;
-  const s = VIEW.scale;
+  const s = view.scale;
   ctx.clearRect(0, 0, view.size, view.size);
   ctx.fillStyle = '#eef0e6';
   ctx.fillRect(VIEW.margin, VIEW.margin, cfg.fieldSize * s, cfg.fieldSize * s);
@@ -110,6 +118,24 @@ export interface UnitDrawOpts {
 
 const UNIT_BODY = { halfWidth: 0.78, rear: 0.6, shoulder: 0.42, noseHalfWidth: 0.35, front: 0.94 };
 
+/** 部隊の中の文字と武将の印の大きさを決めた、1 マスのピクセル数（10 マスの盤面） */
+const UNIT_TEXT_BASE_SCALE = 56;
+
+/**
+ * 1 マスが scale ピクセルのときの、部隊の中の文字と武将の印の大きさ（ピクセル）。1 マス 56 ピクセルのときの大きさを、
+ * マスの大きさに合わせて小さくする（盤面を 15 マスにして部隊が小さくなっても、はみ出しすぎないように。#203）。読める大きさより小さくはしない
+ */
+function unitTextSizes(scale: number) {
+  const k = scale / UNIT_TEXT_BASE_SCALE;
+  return {
+    label: Math.max(9, Math.round(10 * k)),
+    count: Math.max(7, Math.round(9 * k)),
+    countOffset: Math.max(7, Math.round(9 * k)),
+    markRadius: Math.max(5.5, 7.5 * k),
+    markFont: Math.max(7, Math.round(9 * k)),
+  };
+}
+
 /** 部隊の向き、兵種、残り兵数と戦闘範囲 */
 export function drawUnit(
   ctx: CanvasRenderingContext2D,
@@ -122,8 +148,9 @@ export function drawUnit(
   opts: UnitDrawOpts = {},
 ): void {
   const c = view.toScreen(pos);
-  const r = (view.cfg.unitDiameter / 2) * VIEW.scale;
-  const body = (view.cfg.allyCollisionDistance / 2) * VIEW.scale;
+  const r = (view.cfg.unitDiameter / 2) * view.scale;
+  const body = (view.cfg.allyCollisionDistance / 2) * view.scale;
+  const text = unitTextSizes(view.scale);
   ctx.save();
   ctx.translate(c.x, c.y);
   ctx.rotate(Math.PI / 2 - heading);
@@ -149,14 +176,14 @@ export function drawUnit(
     const y = c.y - r * 0.75;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+    ctx.arc(x, y, text.markRadius, 0, Math.PI * 2);
     ctx.fillStyle = COMMANDER_MARK_COLOR;
     ctx.fill();
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 9px sans-serif';
+    ctx.font = `bold ${text.markFont}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(opts.commanderMark, x, y + 0.5);
@@ -176,13 +203,13 @@ export function drawUnit(
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
   ctx.textAlign = 'center';
-  ctx.font = 'bold 10px sans-serif';
+  ctx.font = `bold ${text.label}px sans-serif`;
   ctx.strokeText(TYPE_LABEL[type], c.x, c.y);
   ctx.fillText(TYPE_LABEL[type], c.x, c.y);
-  ctx.font = '9px sans-serif';
+  ctx.font = `${text.count}px sans-serif`;
   const count = String(Math.ceil(strength));
-  ctx.strokeText(count, c.x, c.y + 9);
-  ctx.fillText(count, c.x, c.y + 9);
+  ctx.strokeText(count, c.x, c.y + text.countOffset);
+  ctx.fillText(count, c.x, c.y + text.countOffset);
   ctx.restore();
 }
 
@@ -194,7 +221,7 @@ export function drawBattleRipple(ctx: CanvasRenderingContext2D, view: View, ripp
   ctx.strokeStyle = ALERT_COLOR;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(c.x, c.y, ripple.radius * VIEW.scale, 0, Math.PI * 2);
+  ctx.arc(c.x, c.y, ripple.radius * view.scale, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }
@@ -202,7 +229,7 @@ export function drawBattleRipple(ctx: CanvasRenderingContext2D, view: View, ripp
 export function drawBattleAlert(ctx: CanvasRenderingContext2D, view: View, pos: Vec): void {
   const c = view.toScreen(pos);
   const radius = 7;
-  const offset = (view.cfg.allyCollisionDistance / 2) * VIEW.scale + 1;
+  const offset = (view.cfg.allyCollisionDistance / 2) * view.scale + 1;
   const y = c.y - offset >= radius ? c.y - offset : c.y + offset;
   ctx.save();
   ctx.beginPath();
@@ -228,7 +255,7 @@ export function drawUnitRanges(
   const c = view.toScreen(pos);
   function circle(radius: number, color: string, dash: number[] = [], width = 1): void {
     ctx.beginPath();
-    ctx.arc(c.x, c.y, radius * VIEW.scale, 0, Math.PI * 2);
+    ctx.arc(c.x, c.y, radius * view.scale, 0, Math.PI * 2);
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.setLineDash(dash);
@@ -251,7 +278,7 @@ export function drawSightRange(ctx: CanvasRenderingContext2D, view: View, pos: V
   const c = view.toScreen(pos);
   ctx.save();
   ctx.beginPath();
-  ctx.arc(c.x, c.y, radius * VIEW.scale, 0, Math.PI * 2);
+  ctx.arc(c.x, c.y, radius * view.scale, 0, Math.PI * 2);
   ctx.strokeStyle = SIGHT_RANGE_COLOR;
   ctx.lineWidth = 1.5;
   ctx.setLineDash([8, 5]);

@@ -424,7 +424,7 @@ export class Simulation {
     units.forEach((u, i) => {
       if (u.objectiveReached || !u.commander) return;
       // goals の外側は見る軍、内側はどちらの軍の本陣か。部隊にとっての敵の本陣は、相手の軍の本陣（#149 のレビュー）
-      const point = objectivePoint(u.objective, goals[u.side][u.side === 'player' ? 'enemy' : 'player']);
+      const point = objectivePoint(u.objective, goals[u.side][u.side === 'player' ? 'enemy' : 'player'], this.cfg.fieldSize);
       if (point && dist(views[u.side][i].pos, point) <= OBJECTIVE_REACH + EPS) u.objectiveReached = true;
     });
     const orders = units.map((u, i) => u.commander?.decide(

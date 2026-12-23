@@ -1,13 +1,16 @@
 /** 段階2：団子検証。団子型と標準型・分散型を攻守（プレイヤー側／敵側）両方で、両ダメージ方式で戦わせる */
 import { makeConfig, runBattle, type DamageMode } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
-import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
+import { getPreset, mirrorArmy, PRESET_FIELD_SIZE, PRESETS } from '../src/data/presets';
+
+/** 段階2 は 10 マスの盤面で調べた記録（docs/stage2-results.md）なので、プリセットを書いた 10 マスの盤面で動かす（#203） */
+const FIELD = { fieldSize: PRESET_FIELD_SIZE };
 
 const reasonJa = { goal: '本陣到達', annihilation: '全滅', timeout: '時間切れ' } as const;
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 function match(pid: string, eid: string, mode: DamageMode) {
-  const cfg = makeConfig({ damageMode: mode });
+  const cfg = makeConfig({ ...FIELD, damageMode: mode });
   const r = runBattle({ player: mirrorArmy(getPreset(pid).army), enemy: getPreset(eid).army }, cfg, COMMANDERS);
   const pn = getPreset(pid).name, en = getPreset(eid).name;
   const w = r.winner === 'draw' ? '引き分け' : r.winner === 'player' ? pn : en;
@@ -50,7 +53,7 @@ for (const other of ['standard', 'spread']) {
         const d = shift(getPreset('dango').army, dx);
         const o = getPreset(other).army;
         const setup = dangoSide === 'player' ? { player: mirrorArmy(d), enemy: o } : { player: mirrorArmy(o), enemy: d };
-        const r = runBattle(setup, makeConfig({ damageMode: mode }), COMMANDERS);
+        const r = runBattle(setup, makeConfig({ ...FIELD, damageMode: mode }), COMMANDERS);
         const dw = r.winner === 'draw' ? '引き分け' : r.winner === dangoSide ? '団子型' : getPreset(other).name;
         const ds = dangoSide, os = dangoSide === 'player' ? 'enemy' : 'player';
         cells.push(`**${dw}** (${reasonJa[r.reason]}, ${r.time.toFixed(2)}, ${fmt(r.remaining[ds])}/${fmt(r.remaining[os])})`);

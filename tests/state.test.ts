@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getPreset, mirrorArmy } from '../src/data/presets';
+import { fitArmy, fitPos, getPreset, mirrorArmy, PRESET_FIELD_SIZE, PRESETS } from '../src/data/presets';
 import { GENERAL_ID } from '../src/data/commanders';
 import { makeConfig, resolveTraits, runBattle, validateArmy } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
@@ -10,7 +10,7 @@ import {
 describe('敵の部隊', () => {
   it('初期状態の赤は、最初のプリセットの写し。写しを変えても、プリセット自体は変わらない', () => {
     const plan = defaultPlan();
-    expect(plan.enemy).toEqual(getPreset(plan.presetId).army);
+    expect(plan.enemy).toEqual(fitArmy(getPreset(plan.presetId).army, PRESET_FIELD_SIZE, makeConfig().fieldSize));
     plan.enemy.units[0].traits = { support: 'near' };
     expect(getPreset(plan.presetId).army.units[0].traits).toBeUndefined();
   });
@@ -36,7 +36,7 @@ describe('保存した作戦の読み込み', () => {
     delete saved.army.units[0].commanderId;
     saved.army.units[1] = { ...saved.army.units[1], path: [{ x: 5, y: 9 }], marchStart: { kind: 'time', seconds: 5 }, commanderId: 'nobody' };
     saved.army.units[2] = { ...saved.army.units[2], commanderId: 'waiter' };
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units.every((unit) => unit.path.length === 0 && unit.marchStart === undefined)).toBe(true);
     expect(units.every((unit) => unit.commanderId === GENERAL_ID)).toBe(true);
@@ -52,7 +52,7 @@ describe('保存した作戦の読み込み', () => {
     ids.forEach((commanderId, i) => { saved.army.units[i] = { ...saved.army.units[i], commanderId }; });
     saved.army.units[2].traits = { sight: 'r5' };
     saved.army.units[4] = { ...saved.army.units[4], commanderId: 'raider', traits: { stance: 'push', protect: 'early' } as never };
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units.slice(0, 5).map((unit) => unit.traits)).toEqual([
       undefined,
@@ -100,15 +100,37 @@ describe('保存した作戦の読み込み', () => {
     };
     stubStorage({ 'battle-formation:plan:v1': JSON.stringify(legacy) });
     expect(loadPlan().army.units).toEqual([
-      { id: 'u1', type: 'spear', pos: { x: 2, y: 1 }, path: [], reaction: 'advance', commanderId: GENERAL_ID },
+      // 位置は、10 マスの盤面から 15 マスの盤面へ移す（#203）
+      { id: 'u1', type: 'spear', pos: { x: 3, y: 1 }, path: [], reaction: 'advance', commanderId: GENERAL_ID },
     ]);
+  });
+
+  it('前の版（v2）の作戦は、部隊の位置を 10 マスの盤面から 15 マスの盤面へ移して読み込む。新しい版（v3）があれば、そちらを読む（#203）', () => {
+    const cfg = makeConfig();
+    const army = { units: [{ id: 'p', type: 'spear', pos: { x: 2, y: 1 }, path: [], reaction: 'advance', commanderId: GENERAL_ID }] };
+    const enemy = { units: [{ id: 'e', type: 'archer', pos: { x: 8, y: 9.5 }, path: [], reaction: 'advance', commanderId: GENERAL_ID }] };
+    const saved = { army, enemy, presetId: 'standard', damageMode: 'all' };
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    const loaded = loadPlan();
+    expect(loaded.army.units[0].pos).toEqual({ x: 3, y: 1 });
+    expect(loaded.enemy.units[0].pos).toEqual({ x: 12, y: 14.5 });
+    expect(validateArmy(loaded.army, 'player', cfg, COMMANDERS)).toEqual([]);
+    expect(validateArmy(loaded.enemy, 'enemy', cfg, COMMANDERS)).toEqual([]);
+    // 赤の編制がなければ、選んでいたプリセットの写し（15 マスの盤面）にする
+    stubStorage({ 'battle-formation:plan:v2': JSON.stringify({ ...saved, enemy: undefined }) });
+    expect(loadPlan().enemy).toEqual(presetArmy('standard', 'enemy'));
+    stubStorage({
+      'battle-formation:plan:v2': JSON.stringify(saved),
+      'battle-formation:plan:v3': JSON.stringify({ ...saved, army: { units: [{ ...army.units[0], pos: { x: 7, y: 2 } }] } }),
+    });
+    expect(loadPlan().army.units[0].pos).toEqual({ x: 7, y: 2 });
   });
 
   it('部隊の個性を保存して読み込める。個性のない部隊は個性を持たない（すべて既定の段階）', () => {
     const saved = defaultPlan();
     saved.army.units[0].traits = { support: 'efficient', sight: 'r5' };
     saved.army.units[1].traits = { sight: 'r2' };
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units[0].traits).toEqual({ support: 'efficient', sight: 'r5' });
     expect(units[1].traits).toEqual({ sight: 'r2' });
@@ -160,7 +182,7 @@ describe('保存した作戦の読み込み', () => {
     saved.army.units[1].traits = { caution: 3 } as never;
     saved.army.units[2].traits = 'high' as never;
     saved.army.units[3].traits = ['high'] as never;
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units[0].traits).toEqual({ sight: 'r3' });
     expect(units.slice(1, 4).every((unit) => !('traits' in unit))).toBe(true);
@@ -189,7 +211,7 @@ describe('保存した作戦の読み込み', () => {
     saved.army.units[1].traits = { insight: 'none' } as never;
     // 索敵の指定もあれば、そちらを使う
     saved.army.units[2].traits = { insight: 'r5', sight: 'r1' } as never;
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units[0].traits).toEqual({ support: 'near', sight: 'r4' });
     expect('traits' in units[1]).toBe(false);
@@ -204,7 +226,7 @@ describe('保存した作戦の読み込み', () => {
     saved.army.units[2] = { ...saved.army.units[2], operation: 'offense', traits: { post: 'base' } as never };
     saved.army.units[3] = { ...saved.army.units[3], operation: 'defense', traits: { protect: 'early' } };
     saved.army.units[4] = { ...saved.army.units[4], operation: 'bogus' as never };
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units.slice(0, 5).map((unit) => [unit.operation, unit.traits])).toEqual([
       ['defense', undefined],
@@ -219,7 +241,7 @@ describe('保存した作戦の読み込み', () => {
     const saved = defaultPlan();
     saved.army.units[0] = { ...saved.army.units[0], operation: 'defense', traits: { protect: 'sighted', sight: 'r4' } as never };
     saved.army.units[1] = { ...saved.army.units[1], operation: 'defense', traits: { protect: 'sighted' } as never };
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units[0].traits).toEqual({ sight: 'r4' });
     expect('traits' in units[1]).toBe(false);
@@ -230,7 +252,7 @@ describe('保存した作戦の読み込み', () => {
     const saved = defaultPlan();
     saved.army.units[0].traits = { support: 'efficient', insight: 'watch' } as never;
     saved.army.units[1].traits = { insight: 'foresee' } as never;
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units[0].traits).toEqual({ support: 'efficient' });
     expect('traits' in units[1]).toBe(false);
@@ -240,7 +262,7 @@ describe('保存した作戦の読み込み', () => {
     const saved = defaultPlan();
     saved.army.units[0].traits = { target: 'nearest', support: 'near' } as never;
     saved.army.units[1].traits = { engage: 'favorable' } as never;
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const units = loadPlan().army.units;
     expect(units[0].traits).toEqual({ support: 'near' });
     expect('traits' in units[1]).toBe(false);
@@ -253,7 +275,7 @@ describe('保存した作戦の読み込み', () => {
     saved.army.units[2].objective = 'back' as never;
     Object.assign(saved.army.units[3], { operation: 'defense', objective: 'right' });
     saved.enemy.units[0].objective = 'frontRight';
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(saved) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
     const plan = loadPlan();
     const units = plan.army.units;
     expect(units[0].objective).toBe('left');
@@ -272,13 +294,29 @@ describe('青と赤を同じように変える（#106）', () => {
     const cfg = makeConfig();
     const enemy = presetArmy('spread', 'enemy');
     const player = presetArmy('spread', 'player');
-    expect(enemy).toEqual(getPreset('spread').army);
-    expect(player).toEqual(mirrorArmy(getPreset('spread').army, cfg.fieldSize));
+    // プリセットは 10 マスの盤面で書いてあるので、15 マスの盤面へ移して置く（#203）
+    const fitted = fitArmy(getPreset('spread').army, PRESET_FIELD_SIZE, cfg.fieldSize);
+    expect(enemy).toEqual(fitted);
+    expect(player).toEqual(mirrorArmy(fitted, cfg.fieldSize));
+    expect(validateArmy(enemy, 'enemy', cfg, COMMANDERS)).toEqual([]);
     expect(validateArmy(player, 'player', cfg, COMMANDERS)).toEqual([]);
     player.units[0].pos = { x: 0, y: 0 };
     enemy.units.splice(1);
     expect(getPreset('spread').army.units).toHaveLength(10);
     expect(getPreset('spread').army.units[0].pos).not.toEqual({ x: 0, y: 0 });
+  });
+
+  it('盤面を移すときは、横は盤面の幅に合わせて広げ、縦は近いほうの端からの距離を保つ。どのプリセットも 15 マスの盤面の配置範囲に入る（#203）', () => {
+    expect(fitPos({ x: 5, y: 2.5 }, 10, 15)).toEqual({ x: 7.5, y: 2.5 });
+    expect(fitPos({ x: 0.8, y: 7 }, 10, 15)).toEqual({ x: 1.2, y: 12 });
+    expect(fitPos({ x: 10, y: 10 }, 10, 15)).toEqual({ x: 15, y: 15 });
+    expect(fitPos({ x: 4, y: 5 }, 10, 15)).toEqual({ x: 6, y: 5 });
+    const cfg = makeConfig();
+    for (const preset of PRESETS) {
+      expect(validateArmy(presetArmy(preset.id, 'enemy'), 'enemy', cfg, COMMANDERS)).toEqual([]);
+      expect(validateArmy(presetArmy(preset.id, 'player'), 'player', cfg, COMMANDERS)).toEqual([]);
+    }
+    expect(validateArmy(defaultPlan().army, 'player', cfg, COMMANDERS)).toEqual([]);
   });
 
   it('対戦に使う編制は写しなので、対戦しても保存した編制は変わらない', () => {
@@ -314,7 +352,7 @@ describe('青と赤を同じように変える（#106）', () => {
   it('足す部隊の位置は、配置範囲の中で、どの部隊とも重ならない。空きがなければ undefined', () => {
     const cfg = makeConfig();
     expect(freeDeployPoint({ units: [] }, 'player', cfg)).toEqual({ x: 0.5, y: 0.5 });
-    expect(freeDeployPoint({ units: [] }, 'enemy', cfg)).toEqual({ x: 0.5, y: 9.5 });
+    expect(freeDeployPoint({ units: [] }, 'enemy', cfg)).toEqual({ x: 0.5, y: 14.5 });
     const plan = defaultPlan();
     for (const side of ['player', 'enemy'] as const) {
       const units = side === 'player' ? plan.army.units : plan.enemy.units;
@@ -322,8 +360,8 @@ describe('青と赤を同じように変える（#106）', () => {
       const added = { units: [...units, { ...units[0], id: 'new', pos: point }] };
       expect(validateArmy(added, side, cfg, COMMANDERS)).toEqual([]);
     }
-    // 配置範囲（10 × 3 マス）を 30 部隊で埋めると、空きはない
-    const full = { units: Array.from({ length: 30 }, (_, i) => ({ ...plan.army.units[0], id: `f${i}`, pos: { x: (i % 10) + 0.5, y: Math.floor(i / 10) + 0.5 } })) };
+    // 配置範囲（15 × 3 マス）を 45 部隊で埋めると、空きはない
+    const full = { units: Array.from({ length: 45 }, (_, i) => ({ ...plan.army.units[0], id: `f${i}`, pos: { x: (i % 15) + 0.5, y: Math.floor(i / 15) + 0.5 } })) };
     expect(freeDeployPoint(full, 'player', cfg)).toBeUndefined();
   });
 
@@ -331,7 +369,7 @@ describe('青と赤を同じように変える（#106）', () => {
     const plan = defaultPlan();
     plan.enemy.units.splice(2);
     plan.enemy.units[0] = { ...plan.enemy.units[0], path: [{ x: 1, y: 1 }], commanderId: 'waiter', traits: { sight: 'r3', nothing: 'x' } as never };
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(plan) });
     const loaded = loadPlan();
     expect(loaded.enemy.units).toHaveLength(2);
     const enemy = loaded.enemy.units[0];
@@ -350,8 +388,8 @@ describe('青と赤を同じように変える（#106）', () => {
     ];
     for (const enemy of broken) {
       const plan = { ...defaultPlan(), presetId: 'spread', enemy };
-      stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
-      expect(loadPlan().enemy).toEqual(getPreset('spread').army);
+      stubStorage({ 'battle-formation:plan:v3': JSON.stringify(plan) });
+      expect(loadPlan().enemy).toEqual(presetArmy('spread', 'enemy'));
     }
   });
 
@@ -360,7 +398,7 @@ describe('青と赤を同じように変える（#106）', () => {
     const { pos: _pos, ...noPos } = unit;
     const broken = [{ units: [noPos] }, { units: [{ ...unit, type: 'foo' }] }, { units: [unit, unit] }];
     for (const army of broken) {
-      stubStorage({ 'battle-formation:plan:v2': JSON.stringify({ ...defaultPlan(), army }) });
+      stubStorage({ 'battle-formation:plan:v3': JSON.stringify({ ...defaultPlan(), army }) });
       expect(loadPlan().army).toEqual(defaultPlan().army);
     }
     // 位置が有限の数でない（JSON の 1e400 は Infinity になる）
@@ -368,16 +406,16 @@ describe('青と赤を同じように変える（#106）', () => {
     plan.army.units[0].pos.x = 12345;
     const raw = JSON.stringify(plan).replace('12345', '1e400');
     expect(raw).toContain('1e400');
-    stubStorage({ 'battle-formation:plan:v2': raw });
+    stubStorage({ 'battle-formation:plan:v3': raw });
     expect(loadPlan().army).toEqual(defaultPlan().army);
   });
 
   it('知らないプリセットを選んでいたら、最初のプリセットにする', () => {
     const plan = { ...defaultPlan(), presetId: 'nothing', enemy: undefined };
-    stubStorage({ 'battle-formation:plan:v2': JSON.stringify(plan) });
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(plan) });
     const loaded = loadPlan();
     expect(loaded.presetId).toBe(defaultPlan().presetId);
-    expect(loaded.enemy).toEqual(getPreset(defaultPlan().presetId).army);
+    expect(loaded.enemy).toEqual(presetArmy(defaultPlan().presetId, 'enemy'));
   });
 });
 

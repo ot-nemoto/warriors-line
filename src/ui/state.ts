@@ -4,7 +4,7 @@ import { TRAITS, TRAIT_IDS, type TraitId, type TraitSetup } from '../core/traits
 import type { ArmySetup, Reaction, Side, UnitSetup, UnitType, Vec } from '../core/types';
 import { deployRange } from '../core/validate';
 import { GENERAL_ID } from '../data/commanders';
-import { getPreset, mirrorArmy, PRESETS } from '../data/presets';
+import { fitArmy, getPreset, mirrorArmy, PRESET_FIELD_SIZE, PRESETS } from '../data/presets';
 
 /**
  * 設定画面で決める、両軍の編制・配置・個性と、戦闘のルール。
@@ -22,11 +22,11 @@ export interface PlayerPlan {
 }
 
 /**
- * プリセットの編制の写し。赤にはそのまま置き、青には上下を反転して自軍の側に置く
- * （プリセットは赤の配置として作ってある。鏡像の対戦と同じ mirrorArmy を使う）
+ * プリセットの編制の写し。一辺 fieldSize の盤面へ移し（プリセットは 10 マスの盤面で書いてある。#203）、
+ * 赤にはそのまま置き、青には上下を反転して自軍の側に置く（プリセットは赤の配置として作ってある。鏡像の対戦と同じ mirrorArmy を使う）
  */
 export function presetArmy(presetId: string, side: Side, fieldSize = DEFAULT_CONFIG.fieldSize): ArmySetup {
-  const army = structuredClone(getPreset(presetId).army);
+  const army = fitArmy(structuredClone(getPreset(presetId).army), PRESET_FIELD_SIZE, fieldSize);
   return side === 'enemy' ? army : mirrorArmy(army, fieldSize);
 }
 
@@ -74,8 +74,14 @@ interface LegacyPlan {
   damageMode: DamageMode;
 }
 
-const STORAGE_KEY = 'battle-formation:plan:v2';
+/** 保存の版。v3 から、部隊の位置を 15 マスの盤面の座標で持つ（#203） */
+const STORAGE_KEY = 'battle-formation:plan:v3';
+/** 前の版（v2）。部隊の位置を 10 マスの盤面の座標で持つ */
+const PREVIOUS_STORAGE_KEY = 'battle-formation:plan:v2';
+/** 最初の版（v1）。部隊の位置を 10 マスの盤面の座標で持つ */
 const LEGACY_STORAGE_KEY = 'battle-formation:plan:v1';
+/** v1・v2 の保存データの盤面の一辺 */
+const PREVIOUS_FIELD_SIZE = 10;
 
 const FIELD_LINE_STORAGE_KEY = 'battle-formation:field-lines';
 export const FIELD_LINE_KEYS = ['reaction', 'movement', 'combat', 'sight', 'ripple', 'support'] as const;
@@ -128,9 +134,10 @@ const LEGACY_COMMANDER_TRAITS: Readonly<Record<string, { traits: TraitSetup; ope
   guard: { traits: {}, operation: 'defense', dropped: ['support'] },
 };
 
-/** 初期状態：青は槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通し、助けに行ける味方の戦いがあれば援護する（援護の既定は一番危険。#174））。赤は最初のプリセット */
-export function defaultPlan(): PlayerPlan {
+/** 初期状態（盤面の一辺 fieldSize。テストでは 10 マスの盤面でも使う）：青は槍4・騎馬3・弓3 を2列に並べ、個性は付けない（全部隊が敵の本陣へ押し通し、助けに行ける味方の戦いがあれば援護する（援護の既定は一番危険。#174））。赤は最初のプリセット */
+export function defaultPlan(fieldSize = DEFAULT_CONFIG.fieldSize): PlayerPlan {
   const types: UnitType[] = ['spear', 'spear', 'spear', 'spear', 'cavalry', 'cavalry', 'cavalry', 'archer', 'archer', 'archer'];
+  // 位置は 10 マスの盤面で書き、プリセットと同じく今の盤面へ移す（#203）
   const units: UnitSetup[] = types.map((type, i) => ({
     id: `u${i + 1}`,
     type,
@@ -139,7 +146,7 @@ export function defaultPlan(): PlayerPlan {
     reaction: 'advance',
     commanderId: GENERAL_ID,
   }));
-  return { army: { units }, enemy: presetArmy(PRESETS[0].id, 'enemy'), presetId: PRESETS[0].id, damageMode: 'all' };
+  return { army: fitArmy({ units }, PRESET_FIELD_SIZE, fieldSize), enemy: presetArmy(PRESETS[0].id, 'enemy', fieldSize), presetId: PRESETS[0].id, damageMode: 'all' };
 }
 
 /**
@@ -192,9 +199,15 @@ export function withTrait(traits: TraitSetup | undefined, id: TraitId, level: st
   return id === 'onSight' && !Object.hasOwn(next, 'orders') ? { ...next, orders: TRAITS.orders.defaultLevel } : next;
 }
 
-/** 最初の版（v1）の保存データ：部隊の配置と兵種だけを引き継ぐ（経路と反応は、武将が決めるので使わない） */
+/**
+ * 最初の版（v1）の保存データ：部隊の配置と兵種だけを引き継ぐ（経路と反応は、武将が決めるので使わない）。
+ * 位置は、v2 と同じく 10 マスの盤面から今の盤面へ移す（#203）
+ */
 function migratePlan(plan: LegacyPlan): PlayerPlan {
-  const units = plan.army.units.map((unit): UnitSetup => ({ ...unit, path: [], reaction: 'advance' }));
+  const units = fitArmy(
+    { units: plan.army.units.map((unit): UnitSetup => ({ ...unit, path: [], reaction: 'advance' })) },
+    PREVIOUS_FIELD_SIZE, DEFAULT_CONFIG.fieldSize,
+  ).units;
   // 赤の編制は持たないので、normalizePlan が選んでいたプリセットの写しにする
   return normalizePlan({ ...plan, army: { units } } as PlayerPlan);
 }
@@ -261,13 +274,31 @@ function normalizeUnits(units: UnitSetup[]): void {
   }
 }
 
+/**
+ * 前の版（v2）の保存データ：部隊の位置を、10 マスの盤面から今の盤面へ移す（#203。プリセットと同じ決まり）。
+ * 赤の編制の形が崩れていれば移さない（normalizePlan が、選んでいたプリセットの写しにする）
+ */
+function migratePreviousPlan(plan: PlayerPlan): PlayerPlan {
+  const fit = (army: ArmySetup) => fitArmy(army, PREVIOUS_FIELD_SIZE, DEFAULT_CONFIG.fieldSize);
+  return normalizePlan({ ...plan, army: fit(plan.army), ...(validArmy(plan.enemy) && { enemy: fit(plan.enemy) }) });
+}
+
 export function loadPlan(): PlayerPlan {
+  // 新しい版から順に読み、読めた版で読み込む。青の編制も、赤と同じ検査をする。形が崩れていれば、旧版の保存データか初期状態にする
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const plan = JSON.parse(raw) as PlayerPlan;
-      // 青の編制も、赤と同じ検査をする。形が崩れていれば、旧版の保存データか初期状態にする
       if (validArmy(plan?.army)) return normalizePlan(plan);
+    }
+  } catch {
+    /* 旧版の保存データがあれば読み込む */
+  }
+  try {
+    const raw = localStorage.getItem(PREVIOUS_STORAGE_KEY);
+    if (raw) {
+      const plan = JSON.parse(raw) as PlayerPlan;
+      if (validArmy(plan?.army)) return migratePreviousPlan(plan);
     }
   } catch {
     /* 旧版の保存データがあれば読み込む */

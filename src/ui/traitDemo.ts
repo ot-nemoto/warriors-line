@@ -92,7 +92,7 @@ function drawTrail(ctx: CanvasRenderingContext2D, view: View, frames: readonly F
 /** 目標の地点の印（紫の×） */
 function drawObjective(ctx: CanvasRenderingContext2D, view: View, point: Vec): void {
   const c = view.toScreen(point);
-  const size = 0.25 * VIEW.scale;
+  const size = 0.25 * view.scale;
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(c.x - size, c.y - size);
@@ -108,7 +108,7 @@ function drawObjective(ctx: CanvasRenderingContext2D, view: View, point: Vec): v
 /** 見る部隊（プレイヤー側。敵の本陣は盤面の上の中央）の目標の地点。攻勢でないか、目標が本陣なら undefined */
 function demoObjectivePoint(settings: DemoSettings, cfg: GameConfig): Vec | undefined {
   if (settings.operation !== 'offense') return undefined;
-  return objectivePoint(settings.objective, { x: cfg.fieldSize / 2, y: cfg.fieldSize });
+  return objectivePoint(settings.objective, { x: cfg.fieldSize / 2, y: cfg.fieldSize }, cfg.fieldSize);
 }
 
 /** 個性の段階の距離の円（緑の破線） */
@@ -116,7 +116,7 @@ function drawLevelRange(ctx: CanvasRenderingContext2D, view: View, center: Vec, 
   const c = view.toScreen(center);
   ctx.save();
   ctx.beginPath();
-  ctx.arc(c.x, c.y, radius * VIEW.scale, 0, Math.PI * 2);
+  ctx.arc(c.x, c.y, radius * view.scale, 0, Math.PI * 2);
   ctx.strokeStyle = LEVEL_RANGE_COLOR;
   ctx.lineWidth = 2;
   ctx.setLineDash([4, 4]);
