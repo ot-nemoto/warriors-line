@@ -5,6 +5,7 @@ import type { ArmySetup, Reaction, Side, UnitSetup, UnitType, Vec } from '../cor
 import { deployRange } from '../core/validate';
 import { GENERAL_ID } from '../data/commanders';
 import { fitArmy, getPreset, mirrorArmy, PRESET_FIELD_SIZE, PRESETS } from '../data/presets';
+import { clampGuards, isStrategyId, presetStrategy, type ArmyStrategy } from '../data/strategies';
 
 /**
  * 設定画面で決める、両軍の編制・配置・個性と、戦闘のルール。
@@ -19,6 +20,11 @@ export interface PlayerPlan {
   presetId: string;
   damageMode: DamageMode;
   battleRippleRadius?: number;
+  /**
+   * 軍ごとの作戦と守りの数（#200）。ない軍は「作戦なし」（部隊ごとに役割を選ぶ。前の版の保存データも同じ）。
+   * 部隊の役割は、作戦を選んだときに部隊へ入れてあるので、読み込むときに入れ直さない
+   */
+  strategies?: Partial<Record<Side, ArmyStrategy>>;
 }
 
 /**
@@ -146,7 +152,13 @@ export function defaultPlan(fieldSize = DEFAULT_CONFIG.fieldSize): PlayerPlan {
     reaction: 'advance',
     commanderId: GENERAL_ID,
   }));
-  return { army: fitArmy({ units }, PRESET_FIELD_SIZE, fieldSize), enemy: presetArmy(PRESETS[0].id, 'enemy', fieldSize), presetId: PRESETS[0].id, damageMode: 'all' };
+  const army = fitArmy({ units }, PRESET_FIELD_SIZE, fieldSize);
+  const enemy = presetArmy(PRESETS[0].id, 'enemy', fieldSize);
+  // 青は全部隊が正面なので総攻撃（守り 0）、赤はプリセットと同じ作戦（#200）
+  return {
+    army, enemy, presetId: PRESETS[0].id, damageMode: 'all',
+    strategies: { player: { id: 'allOut', guards: 0 }, enemy: presetStrategy(enemy) },
+  };
 }
 
 /**
@@ -223,15 +235,39 @@ function migratePlan(plan: LegacyPlan): PlayerPlan {
  * - 前の版の、敵の部隊に付けた武将（enemyCommanders）は捨てる
  * - 赤の編制も、同じように部隊の形をそろえる。赤の編制がない（前の版）か、形が崩れていれば、選んでいたプリセットの写しにする
  * - 知らないプリセットを選んでいたら、最初のプリセットにする
+ * - 軍ごとの作戦は、今ある作戦だけを残す（#200）。赤をプリセットの写しにしたときは、赤の作戦もプリセットと同じにする
  */
 export function normalizePlan(plan: PlayerPlan): PlayerPlan {
   normalizeUnits(plan.army.units);
   delete (plan as PlayerPlan & { enemyCommanders?: unknown }).enemyCommanders;
   if (!PRESETS.some((preset) => preset.id === plan.presetId)) plan.presetId = PRESETS[0].id;
   // 赤の編制がない（前の版）か、形が崩れていれば、選んでいたプリセットの写しにする
-  if (validArmy(plan.enemy)) normalizeUnits(plan.enemy.units);
-  else plan.enemy = presetArmy(plan.presetId, 'enemy');
+  const strategies = normalizeStrategies(plan.strategies) ?? {};
+  if (validArmy(plan.enemy)) {
+    normalizeUnits(plan.enemy.units);
+  } else {
+    plan.enemy = presetArmy(plan.presetId, 'enemy');
+    // 赤をプリセットの写しにしたら、作戦もプリセットと同じにする（#200）
+    strategies.enemy = presetStrategy(plan.enemy);
+  }
+  if (Object.keys(strategies).length) plan.strategies = strategies;
+  else delete plan.strategies;
   return plan;
+}
+
+/**
+ * 保存した軍ごとの作戦（#200）を、今ある作戦だけにそろえる。守りの数は 0〜5 の整数にし、カスタムの印は true のときだけ残す。
+ * 残らなければ undefined（どちらの軍も作戦なし）
+ */
+function normalizeStrategies(raw: unknown): PlayerPlan['strategies'] {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const strategies: NonNullable<PlayerPlan['strategies']> = {};
+  for (const side of ['player', 'enemy'] as const) {
+    const value = (raw as Record<string, unknown>)[side] as Partial<ArmyStrategy> | undefined;
+    if (typeof value !== 'object' || value === null || !isStrategyId(value.id)) continue;
+    strategies[side] = { id: value.id, guards: clampGuards(value.guards), ...(value.custom === true && { custom: true }) };
+  }
+  return Object.keys(strategies).length ? strategies : undefined;
 }
 
 /** 部隊に使える兵種 */

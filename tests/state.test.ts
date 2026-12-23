@@ -419,6 +419,49 @@ describe('青と赤を同じように変える（#106）', () => {
   });
 });
 
+describe('軍ごとの作戦の保存（#200）', () => {
+  const stubStorage = (items: Record<string, string>) =>
+    vi.stubGlobal('localStorage', { getItem: (key: string) => items[key] ?? null, setItem: () => undefined });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('初期状態は、青が総攻撃（守り 0）、赤がプリセットと同じ総攻撃（守り 3）', () => {
+    expect(defaultPlan().strategies).toEqual({ player: { id: 'allOut', guards: 0 }, enemy: { id: 'allOut', guards: 3 } });
+  });
+
+  it('作戦・守りの数・カスタムの印を保存して読み込める。部隊の役割は読み込むときに入れ直さない', () => {
+    const plan = defaultPlan();
+    plan.strategies = { player: { id: 'doubleEnvelopment', guards: 2, custom: true }, enemy: { id: 'totalDefense', guards: 4 } };
+    plan.army.units[0].objective = 'front';
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(plan) });
+    const loaded = loadPlan();
+    expect(loaded.strategies).toEqual(plan.strategies);
+    expect(loaded.army.units[0].objective).toBe('front');
+  });
+
+  it('前の版の保存データ（作戦なし）は、作戦なしのまま読み込み、部隊の役割はそのまま残す', () => {
+    const { strategies: _dropped, ...plan } = defaultPlan();
+    plan.army.units[0].operation = 'defense';
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(plan) });
+    const loaded = loadPlan();
+    expect(loaded).not.toHaveProperty('strategies');
+    expect(loaded.army.units[0].operation).toBe('defense');
+  });
+
+  it('今はない作戦は捨て、守りの数は 0〜5 の整数にそろえ、カスタムの印は true のときだけ残す', () => {
+    const plan = { ...defaultPlan(), strategies: { player: { id: 'nothing', guards: 1 }, enemy: { id: 'allOut', guards: 9.6, custom: 'yes' } } };
+    expect(normalizePlan(plan as never).strategies).toEqual({ enemy: { id: 'allOut', guards: 5 } });
+    const broken = { ...defaultPlan(), strategies: { player: { id: 'flankBreak', guards: 'x' }, enemy: null } };
+    expect(normalizePlan(broken as never).strategies).toEqual({ player: { id: 'flankBreak', guards: 3 } });
+    expect(normalizePlan({ ...defaultPlan(), strategies: 'broken' } as never)).not.toHaveProperty('strategies');
+  });
+
+  it('赤の編制が崩れていてプリセットの写しにしたときは、赤の作戦もプリセットと同じにする', () => {
+    const plan = { ...defaultPlan(), presetId: 'dango', enemy: undefined, strategies: { enemy: { id: 'totalDefense', guards: 3 } } };
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(plan) });
+    expect(loadPlan().strategies).toEqual({ enemy: { id: 'allOut', guards: 0 } });
+  });
+});
+
 describe('盤面の線の表示設定', () => {
   const stubStorage = (items: Record<string, string>) =>
     vi.stubGlobal('localStorage', { getItem: (key: string) => items[key] ?? null, setItem: () => undefined });
