@@ -519,6 +519,8 @@ describe('編成のコピー・貼り付け（#208）', () => {
       [JSON.stringify({ ...plan, army: { units: [] } }), /味方の部隊/],
       [JSON.stringify({ ...plan, enemy: undefined }), /敵の部隊/],
       [JSON.stringify({ ...plan, enemy: { units: [{ id: 'x', type: 'dragon', pos: { x: 1, y: 14 }, path: [] }] } }), /敵の部隊/],
+      [JSON.stringify({ ...plan, damageMode: undefined }), /ダメージ方式/],
+      [JSON.stringify({ ...plan, damageMode: 'bogus' }), /ダメージ方式/],
     ];
     for (const [text, error] of cases) {
       const parsed = parsePlan(text);
@@ -527,9 +529,11 @@ describe('編成のコピー・貼り付け（#208）', () => {
     }
   });
 
-  it('保存データの読み込みでは、前と同じく、赤の編制がなければプリセットの写しにする', () => {
+  it('保存データの読み込みでは、前と同じく、赤の編制がなければプリセットの写しにする。ダメージ方式が読めなければ既定（接敵中の全員へ）にする', () => {
     const plan = defaultPlan();
-    const parsed = parsePlan(JSON.stringify({ ...plan, enemy: undefined }), { requireEnemy: false });
+    const parsed = parsePlan(JSON.stringify({ ...plan, enemy: undefined, damageMode: 'bogus' }), { strict: false });
     expect(parsed.ok && parsed.plan.enemy).toEqual(presetArmy(plan.presetId, 'enemy'));
+    expect(parsed.ok && parsed.plan.damageMode).toBe('all');
+    expect(parsed.ok && configFor(parsed.plan).damageMode).toBe('all');
   });
 });

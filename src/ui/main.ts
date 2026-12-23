@@ -141,7 +141,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
             <textarea id="plan-copy-text" rows="4" readonly></textarea>
           </div>
           <div id="plan-paste-box" class="plan-box" hidden>
-            <label for="plan-paste-text" class="small">「編成をコピー」でコピーした文字列を貼り付けて、「読み込む」を押してください。両軍の部隊・作戦・守備の数・戦闘のルールを置き換えます。</label>
+            <label for="plan-paste-text" class="small">「編成をコピー」でコピーした文字列を貼り付けて、「読み込む」を押してください。両軍の部隊・作戦・守りの数・戦闘のルールを置き換えます。</label>
             <textarea id="plan-paste-text" rows="4" spellcheck="false"></textarea>
             <div class="setup-actions">
               <button type="button" id="plan-paste-apply">読み込む</button>
@@ -781,6 +781,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     activeTab = 'player';
     pasteText.value = '';
     openPasteBox(false);
+    copyBox.hidden = true;
     transferStatus.textContent = '貼り付けた編成を読み込みました。';
     renderMatchSettings();
     commit();
