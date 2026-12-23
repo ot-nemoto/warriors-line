@@ -891,10 +891,12 @@ export class Simulation {
     // いったん選んだ側を覚え、壁際などで次のステップに逆戻りしないようにする。
     // 新しく回り込むときは、今の向きから回る角度が小さい側へ回る（大きく回るほど、その場で止まる時間が延びるため。#75）。
     // 同じ角度なら、行き先に近い側へ回る。
+    // 後退する部隊は向きを変えずに動くので、向きでは選ばずに、行き先に近い側へ回る
+    // （向きで選ぶと、前を向いて下がる部隊が前寄りの側へ回り続け、行き先から離れていく。#206）。
     const turnFor = (direction: 1 | -1) =>
       Math.abs(this.turnAngle(unit, headingOf({ x: -radial.y * direction, y: radial.x * direction }, unit.side)));
-    const byTurn = turnFor(1) + EPS < turnFor(-1) ? 1 : turnFor(-1) + EPS < turnFor(1) ? -1 : 0;
-    const preferred = unit.detour?.blocker === blocker
+    const byTurn = this.backstepping(unit) ? 0 : turnFor(1) + EPS < turnFor(-1) ? 1 : turnFor(-1) + EPS < turnFor(1) ? -1 : 0;
+    const preferred = unit.detour?.blocker === blocker && !this.backstepping(unit)
       ? unit.detour.direction
       : byTurn !== 0 ? byTurn : Math.abs(cross) <= EPS ? this.headOnDetourDirection(unit, radial) : cross < 0 ? -1 : 1;
     const opposite = preferred === 1 ? -1 : 1;

@@ -23,7 +23,9 @@ import {
 import { AIM_PRIORITY, aimLabel, AIMS, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from '../src/data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
-import { defaultPlan } from '../src/ui/state';
+import { applyStrategy } from '../src/data/strategies';
+import { defaultPlan, presetArmy } from '../src/ui/state';
+import { makeConfig as makeFieldConfig } from '../src/core';
 import { makeConfig, soloArmy, TEST_FIELD_SIZE } from './helpers';
 
 const unitOf = (sim: Simulation, id: string) => sim.frames.at(-1)!.units.find((u) => u.id === id);
@@ -203,6 +205,26 @@ describe('武将', () => {
       }, makeConfig({ timeLimit: 10 }), COMMANDERS);
       for (const frame of r.frames) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ ...pos, heading: Math.PI / 2 });
       expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent)).toEqual([{ kind: 'hold', front: true }]);
+    }
+  });
+
+  it('並んで持ち場へ下がる守勢の部隊どうしがふさぎ合っても、前へ流されずに持ち場へ戻る（#206）', () => {
+    // 前を向いて下がる部隊は、向きでは回り込む側を選ばない（向きで選ぶと前寄りへ回り続け、30 秒以上流された）
+    const config = makeFieldConfig();
+    const player = presetArmy('standard', 'player');
+    const enemy = presetArmy('standard', 'enemy');
+    applyStrategy(player, 'player', { id: 'totalDefense', guards: 3 }, config.fieldSize);
+    applyStrategy(enemy, 'enemy', { id: 'flankBreak', guards: 3 }, config.fieldSize);
+    const result = runBattle({ player, enemy }, config, COMMANDERS);
+    const orders = result.events.filter((ev) => ev.kind === 'order');
+    const end = result.frames.at(-1)!.time;
+    const backsteps = orders.filter((ev) => ev.aim === 'post' && ev.intent.kind === 'backstep');
+    expect(backsteps.length).toBeGreaterThan(0);
+    for (const order of backsteps) {
+      const next = orders.find((ev) => ev.unit === order.unit && ev.time > order.time);
+      const destroyed = result.events.find((ev) => ev.kind === 'destroyed' && ev.unit === order.unit);
+      const until = Math.min(next?.time ?? end, destroyed?.time ?? end);
+      expect(until - order.time, `${order.unit} ${order.time}`).toBeLessThan(8);
     }
   });
 
