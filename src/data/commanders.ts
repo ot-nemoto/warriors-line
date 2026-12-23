@@ -236,8 +236,13 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
   return { aim: 'support', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: target.id }, path: [point], reaction: 'advance' } };
 }
 
-/** 押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心） */
-const PUSH_DETOUR_XS = Array.from({ length: 10 }, (_, i) => i + 0.5);
+/**
+ * 押し通す部隊が、ふさがれた道を避けるときに通る経由点の x の候補（戦場の幅を 1 マスずつ区切った中心）。
+ * 盤面の広さ fieldSize から作る（10 マスの盤面を前提にした候補のままだと、15 マスの盤面の右側でよけられない。PR #204 のレビュー）
+ */
+function pushDetourXs(fieldSize: number): number[] {
+  return Array.from({ length: Math.floor(fieldSize) }, (_, i) => i + 0.5);
+}
 /**
  * 押し通す部隊が選ぶ経由点の道の、まっすぐの道より長くてよい分（マス）。
  * 大きく回り込むと、敵の本陣に着くのが遅れ、本陣を目指す敵との競争に負ける（#101 の診断で、1.5 マスでは読みのない部隊より勝ちが減った）
@@ -291,7 +296,7 @@ function rushTo(view: BattlefieldView, goal: Vec, aim: string): AimCandidate['or
   const limit = dist(self.pos, goal) + PUSH_DETOUR_MAX_EXTRA;
   for (const blocker of blockers) {
     let best: { point: Vec; length: number } | undefined;
-    for (const x of PUSH_DETOUR_XS) {
+    for (const x of pushDetourXs(view.fieldSize)) {
       const point = { x, y: blocker.pos.y };
       const length = dist(self.pos, point) + dist(point, goal);
       if (length > limit || routeBlocked(avoidable, [point, goal])) continue;
@@ -619,7 +624,7 @@ function offenseAim(view: BattlefieldView): AimCandidate {
   const onSight = view.traits.orders === 'disregard' || view.objectiveReached ? onSightAim(view) : undefined;
   if (onSight) return onSight;
   // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
-  const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal);
+  const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal, view.fieldSize);
   if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
   return { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
 }

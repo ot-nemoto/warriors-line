@@ -6,7 +6,7 @@
  */
 import { makeConfig, runBattle, type ArmySetup, type BattleSetup, type UnitSetup } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
-import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
+import { getPreset, mirrorArmy, PRESET_FIELD_SIZE, PRESETS } from '../src/data/presets';
 
 const reasonJa = { goal: '本陣到達', annihilation: '全滅', timeout: '時間切れ' } as const;
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -53,7 +53,8 @@ function army(plan: Plan, side: 'player' | 'enemy'): ArmySetup {
 }
 
 function run(setup: BattleSetup) {
-  return runBattle(setup, makeConfig(), COMMANDERS);
+  // 段階3 は 10 マスの盤面で調べた記録（docs/stage3-results.md）なので、プリセットを書いた 10 マスの盤面で動かす（#203）
+  return runBattle(setup, makeConfig({ fieldSize: PRESET_FIELD_SIZE }), COMMANDERS);
 }
 
 console.log('### 1. 個性の割り当て（プレイヤー側）と敵プリセットの対戦\n');

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { angleMultiplier, BEATS, makeConfig, matchup, matchupMultiplier, OBJECTIVE_IDS, ROLE_IDS, roleOf, ROLES, roleSetup, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type Reaction, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
+import { angleMultiplier, BEATS, matchup, matchupMultiplier, OBJECTIVE_IDS, ROLE_IDS, roleOf, ROLES, roleSetup, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type Reaction, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
-import { soloArmy } from './helpers';
+import { makeConfig, soloArmy } from './helpers';
 
 /** 移動の向きを瞬時に変える。旋回と関係のない仕組み（経路・合図・狼煙・回り込みの形）を調べるテストで使う */
 const INSTANT_TURN = Infinity;
@@ -39,14 +39,14 @@ describe('段階1：戦闘コア', () => {
       ['archer', 'spear'],
     ];
     for (const [win, lose] of cases) {
-      const r = runBattle(duel(win, lose));
+      const r = runBattle(duel(win, lose), makeConfig());
       expect(r.winner).toBe('player');
       expect(r.reason).toBe('annihilation');
       expect(combatDuration(r)).toBeCloseTo(1000 / 150, 1);
       expect(r.remaining.player).toBeGreaterThan(540);
       expect(r.remaining.player).toBeLessThan(560);
       // 逆の立場（敵側が有利）でも同じ
-      const r2 = runBattle(duel(lose, win));
+      const r2 = runBattle(duel(lose, win), makeConfig());
       expect(r2.winner).toBe('enemy');
       expect(r2.remaining.enemy).toBeCloseTo(r.remaining.player, 6);
     }
@@ -710,7 +710,7 @@ describe('補助的な確認', () => {
   });
 
   it('味方と敵それぞれの移動判定距離を下回らない', () => {
-    const sim = new Simulation(tenVsTen());
+    const sim = new Simulation(tenVsTen(), makeConfig());
     while (!sim.finished) {
       sim.step();
       const us = sim.frames.at(-1)!.units;
@@ -1067,9 +1067,9 @@ describe('補助的な確認', () => {
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 3 }, path: [{ x: 5, y: 10 }] }]),
       enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 0, y: 10 }, reaction: 'hold' }]),
     };
-    const direct = runBattle(setup);
+    const direct = runBattle(setup, makeConfig());
     setup.player.units[0].path.unshift(...Array.from({ length: 18 }, (_, i) => ({ x: 5, y: 3 + (i + 1) * 0.325 })));
-    const withWaypoints = runBattle(setup);
+    const withWaypoints = runBattle(setup, makeConfig());
     expect(withWaypoints.reason).toBe('goal');
     expect(withWaypoints.time).toBe(direct.time);
   });
@@ -1263,7 +1263,7 @@ describe('上下を反転した対戦の対称性', () => {
     const sim = new Simulation({
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y }, path: [{ x: 5, y: 10 }] }]),
       enemy: soloArmy([{ id: 'b', type: 'spear', pos: { x: 5, y: 7 }, path: [{ x: 5, y: 0 }] }]),
-    });
+    }, makeConfig());
     while (!sim.events.some((ev) => ev.kind === 'contact')) sim.step();
     const [a, b] = sim.frames.at(-1)!.units;
     expect(a.y - y).toBeCloseTo(7 - b.y, 9);

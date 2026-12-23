@@ -75,7 +75,7 @@ const DEFAULT_MOVE_SPEED = 0.8;
 const TURN_PER_TILE = Math.PI / 2;
 
 export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
-  fieldSize: 10,
+  fieldSize: 15,
   unitStrength: 1000,
   unitsPerSide: 10,
   speed: DEFAULT_MOVE_SPEED,

@@ -1,5 +1,5 @@
 import { makeConfig, type GameConfig } from '../core/config';
-import { DEFAULT_OBJECTIVE, DEFAULT_ROLE, OBJECTIVE_IDS, OBJECTIVES, ROLE_IDS, ROLES } from '../core/operations';
+import { DEFAULT_OBJECTIVE, DEFAULT_ROLE, OBJECTIVE_IDS, OBJECTIVES, objectivePoint, ROLE_IDS, ROLES } from '../core/operations';
 import { TRAIT_IDS, TRAITS, traitLevelInfo, traitLevels, type TraitId } from '../core/traits';
 import { PROTECT_RANGE } from '../data/aims';
 import './rules.css';
@@ -21,6 +21,16 @@ const traitRows = (cfg: GameConfig) => `<dl class="rules-traits">${TRAIT_IDS.map
   return `<dt>${trait.name}</dt><dd>${trait.description}<ul>${traitLevels(id).map((level) =>
     `<li><strong>${traitLevelInfo(id, level).name}</strong>${level === trait.defaultLevel ? '（既定）' : ''}${traitLevelNote(id, level, cfg) ? `（${traitLevelNote(id, level, cfg)}）` : ''}：${traitLevelInfo(id, level).description}</li>`).join('')}</ul></dd>`;
 }).join('')}</dl>`;
+
+/** 盤面の一辺 cfg.fieldSize での、目標の地点の座標の説明（敵の本陣を上の中央に置いた盤面） */
+const objectivePoints = (cfg: GameConfig) => {
+  const goal = { x: cfg.fieldSize / 2, y: cfg.fieldSize };
+  const points = OBJECTIVE_IDS.flatMap((id) => {
+    const p = objectivePoint(id, goal, cfg.fieldSize);
+    return p ? [`${OBJECTIVES[id].name} (${fmt(p.x)}, ${fmt(p.y)})`] : [];
+  });
+  return `敵の本陣を (${fmt(goal.x)}, ${fmt(goal.y)}) とした盤面で、${points.join('・')}`;
+};
 
 /** 角度別ダメージの表（倍率は設定から。角度の境目は simulation の FRONT_ARC_MAX・REAR_ARC_MIN。#167） */
 const angleRules = (cfg: GameConfig) => [
@@ -99,12 +109,13 @@ ${traitDemoSection()}
       <h2 id="current-title">現在のルール</h2>
       <table class="rules-table">
         <tbody>
+          <tr><th scope="row">盤面</th><td>縦横${cfg.fieldSize}マス。本陣は両端の中央。部隊は、自軍の端から${cfg.deployDepth}マスの中に置く。制限時間は${cfg.timeLimit}秒（両軍の本陣のあいだは、移動だけで${fmt(cfg.fieldSize / cfg.speed)}秒）。</td></tr>
           <tr><th scope="row">移動と旋回</th><td>毎秒${cfg.speed}マス。接敵後は90度に${fmt((Math.PI / 2) / cfg.combatTurnSpeed)}秒。移動の向きを変えるときは90度に${fmt((Math.PI / 2) / cfg.moveTurnSpeed)}秒で、その場で回り終えてから進む（1ステップで回り切れるゆるい曲がりは止まらない）。後退（武将が、向く敵を決めて下がらせる指示）では、向きを変えずに、敵の方を向いたまま毎秒${fmt(cfg.speed * cfg.backstepSpeedRatio)}マス（移動速度の${fmt(cfg.backstepSpeedRatio)}倍）で下がる。</td></tr>
           <tr><th scope="row">索敵と反応</th><td>武将は、部隊の索敵範囲（個性「索敵」：${traitLevels('sight').map((level) => `${traitLevelInfo('sight', level).name}：${fmt(cfg.sightRange[level])}マス`).join('、')}）で見えている敵に対してだけ考えて動く。見えていない敵には向かわず、道を選ぶときにも数えない。援護・迎撃の距離が索敵範囲より広くても、見えていない敵は数えない（援護では、味方の相手の敵のうち、見えている敵だけで見積もる）。味方の様子は、索敵範囲の外でも分かる。</td></tr>
           <tr><th scope="row">反応と接敵</th><td>部隊は、中心間${cfg.reactionRadius}マス（反応する距離。全部隊で同じ）に入った敵に反応する（戦う・通り抜ける・引く）。敵から引いている部隊は、狙っている敵が反応する距離の外へ出ても、距離の中にほかの敵がおらず、まだ下がれるなら、中心間${fmt(cfg.reactionRadius + cfg.retreatReleaseMargin)}マスより遠くなるまで引き続ける。中心間${cfg.unitDiameter}マスで接敵。接敵中の敵のうち最初に接敵した相手に旋回し、向き終えてから攻撃する。同時なら部隊の処理順で決める。</td></tr>
           <tr><th scope="row">武将</th><td>部隊は、付けた武将の判断で自動で動く（経路や反応は指示しない）。武将は${fmt(cfg.commanderDecisionInterval)}秒ごとと、接敵・撃破が起きたときに、進む先と敵への反応を決める。全部隊が同じ武将の判断を使い、役割で何を目指すかが決まる。部隊ごとの動き方の違いは、個性で決まる。</td></tr>
           <tr><th scope="row">役割</th><td>部隊（武将）ごとに選ぶ（個性とは別）。${ROLE_IDS.map((id) => `${ROLES[id].name}${id === DEFAULT_ROLE ? '（既定）' : ''}：${ROLES[id].description}`).join(' ')}</td></tr>
-          <tr><th scope="row">目標</th><td>役割が正面・迂回の部隊に、役割と同じく部隊（武将）ごとに選ぶ、敵の本陣のどこから攻め込むか。正面は本陣・本陣手前、迂回は本陣左・本陣右・本陣手前左・本陣手前右から選ぶ（守備の部隊には目標がない）。地点は、敵の本陣を (5, 10) とした盤面で、本陣左 (1, 9)・本陣右 (9, 9)・本陣手前 (5, 7)・本陣手前左 (1, 7)・本陣手前右 (9, 7)。左右はどちらの軍でも画面の左右。本陣以外を選んだ部隊は、地点へ向かい（道をふさぐ敵を少しの回り道で避けるのは、本陣へ向かうときと同じ）、地点から 0.5 マス以内に入ったら、敵の本陣へ入る（地点へは戻らない）。${OBJECTIVE_IDS.map((id) => `${OBJECTIVES[id].name}${id === DEFAULT_OBJECTIVE ? '（既定）' : ''}：${OBJECTIVES[id].description}`).join(' ')}</td></tr>
+          <tr><th scope="row">目標</th><td>役割が正面・迂回の部隊に、役割と同じく部隊（武将）ごとに選ぶ、敵の本陣のどこから攻め込むか。正面は本陣・本陣手前、迂回は本陣左・本陣右・本陣手前左・本陣手前右から選ぶ（守備の部隊には目標がない）。地点は、${objectivePoints(cfg)}（横は、敵の本陣から盤面の端までの 8 割ずらす）。左右はどちらの軍でも画面の左右。本陣以外を選んだ部隊は、地点へ向かい（道をふさぐ敵を少しの回り道で避けるのは、本陣へ向かうときと同じ）、地点から 0.5 マス以内に入ったら、敵の本陣へ入る（地点へは戻らない）。${OBJECTIVE_IDS.map((id) => `${OBJECTIVES[id].name}${id === DEFAULT_OBJECTIVE ? '（既定）' : ''}：${OBJECTIVES[id].description}`).join(' ')}</td></tr>
           <tr><th scope="row">個性</th><td>部隊ごとに動き方の癖を段階で選ぶ。役割や、ほかの個性によっては効かない個性がある（正面・迂回の部隊には迎撃が効かず、守備の部隊には指示・索敵時が効かない。指示が「忠実」の部隊には、目標の地点に着くまで索敵時が効かない）。指定しない個性は既定の段階になる。${traitRows(cfg)}</td></tr>
           <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は設定画面の「戦闘のルール」で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。感知した敵へどう動くか（追って援護する・その場を守る・離れる）は、武将が決める。</td></tr>
           <tr><th scope="row">味方の間隔</th><td>戦闘中は中心間${cfg.allyCollisionDistance}マス。味方2部隊の間を直進するには、その中心間が${fmt(cfg.allyCollisionDistance * 2)}マス以上必要。</td></tr>

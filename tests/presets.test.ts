@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makeConfig, validateArmyForMatch } from '../src/core';
+import { validateArmyForMatch } from '../src/core';
+import { makeConfig } from './helpers';
 import { COMMANDERS } from '../src/data/commanders';
 import { mirrorArmy, PRESETS } from '../src/data/presets';
 

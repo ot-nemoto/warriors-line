@@ -198,10 +198,15 @@ export function demoSight(traits: TraitSetup) {
   return traits.sight ?? TRAITS.sight.defaultLevel;
 }
 
+/**
+ * 見本の盤面の一辺。見本は個性の効き目を見るための小さな場面なので、ゲームの盤面（#203 で 15 マス）を広げても、
+ * 場面を作った 10 マスの盤面のまま動かす（docs/decisions/0030-field-size.md）
+ */
+export const DEMO_FIELD_SIZE = 10;
+
 /** 見本を動かす設定。見本ではどこにでも部隊を置けるように、配置の範囲を戦場全体にする（ゲームの配置の決まりは変えない） */
 export function demoConfig(demo: TraitDemo): GameConfig {
-  const base = makeConfig();
-  return makeConfig({ deployDepth: base.fieldSize, timeLimit: demo.duration });
+  return makeConfig({ fieldSize: DEMO_FIELD_SIZE, deployDepth: DEMO_FIELD_SIZE, timeLimit: demo.duration });
 }
 
 /** 見本を、見る部隊の作戦・目標・個性 settings で動かす。指定しなければ、既定の作戦（攻勢）・目標（本陣） */

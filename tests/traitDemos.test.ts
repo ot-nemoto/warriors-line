@@ -41,12 +41,14 @@ describe('個性の見本（#120）', () => {
     expect(subjectOf(left)).toMatchObject({ operation: 'offense', traits: demo.initial[0].traits });
   });
 
-  it('見本の設定は配置の範囲だけを広げ、ゲームの配置の決まりは変えない', () => {
+  it('見本の設定は盤面を 10 マスにして配置の範囲だけを広げ、ゲームの配置の決まりは変えない', () => {
     for (const demo of TRAIT_DEMOS) {
       const cfg = demoConfig(demo);
       expect(cfg.deployDepth).toBe(cfg.fieldSize);
       expect(cfg.timeLimit).toBe(demo.duration);
-      expect({ ...cfg, deployDepth: DEFAULT_CONFIG.deployDepth, timeLimit: DEFAULT_CONFIG.timeLimit }).toEqual({ ...DEFAULT_CONFIG });
+      // 見本は、場面を作った 10 マスの盤面のまま動かす（#203）
+      expect(cfg.fieldSize).toBe(10);
+      expect({ ...cfg, fieldSize: DEFAULT_CONFIG.fieldSize, deployDepth: DEFAULT_CONFIG.deployDepth, timeLimit: DEFAULT_CONFIG.timeLimit }).toEqual({ ...DEFAULT_CONFIG });
     }
     expect(DEFAULT_CONFIG.deployDepth).toBe(3);
   });

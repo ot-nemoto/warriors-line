@@ -1,3 +1,4 @@
+import { DEFAULT_CONFIG } from './config';
 import type { Vec } from './types';
 
 /**
@@ -49,25 +50,37 @@ export type Objective = 'base' | 'left' | 'right' | 'front' | 'frontLeft' | 'fro
 export interface ObjectiveDefinition {
   name: string;
   description: string;
-  /** 敵の本陣からのずれ（マス）。side は横（負が左）、back は手前。本陣はずれがない（地点なし） */
-  offset?: { side: number; back: number };
+  /**
+   * 敵の本陣からのずれ。side は横の向き（-1 が左、1 が右、0 はずらさない）で、ずらす距離は盤面の広さで決まる（objectiveSide）。
+   * back は手前へのずれ（マス）。本陣はずれがない（地点なし）
+   */
+  offset?: { side: -1 | 0 | 1; back: number };
 }
 
 /**
- * 目標の地点は、ユーザーの指定（#148）。敵の本陣を (5, 10) とした盤面で、本陣左・右は (1, 9)・(9, 9)、本陣手前は (5, 7)、
- * 本陣手前左・右は (1, 7)・(9, 7)。横は敵の本陣から 4 マス、手前は 1 マス（左右）か 3 マス（手前）
+ * 目標の地点は、ユーザーの指定（#148）。10 マスの盤面で敵の本陣を (5, 10) としたとき、本陣左・右は (1, 9)・(9, 9)、本陣手前は (5, 7)、
+ * 本陣手前左・右は (1, 7)・(9, 7) だった。盤面を広げたとき（#203。docs/decisions/0030-field-size.md）に回り込みのままになるよう、
+ * 横のずれは、敵の本陣から盤面の端までの距離の 8 割にする（10 マスで 4 マス、15 マスで 6 マス）。手前のずれは、盤面の広さによらない
  */
-const OBJECTIVE_SIDE = 4;
+const OBJECTIVE_SIDE_RATIO = 0.8;
 const OBJECTIVE_SIDE_BACK = 1;
 const OBJECTIVE_FRONT_BACK = 3;
 
+/** 盤面の一辺が fieldSize のときの、目標の地点の、敵の本陣からの横のずれ（マス） */
+export function objectiveSide(fieldSize: number): number {
+  return (fieldSize / 2) * OBJECTIVE_SIDE_RATIO;
+}
+
+/** 既定の盤面での横のずれ（説明の文言に使う） */
+const SIDE = objectiveSide(DEFAULT_CONFIG.fieldSize);
+
 export const OBJECTIVES: Readonly<Record<Objective, ObjectiveDefinition>> = Object.freeze({
   base: { name: '本陣', description: '敵の本陣へ向かう。' },
-  left: { name: '本陣左', description: '敵の本陣の左（左に 4 マス・手前に 1 マス）を経由して、敵の本陣へ入る。', offset: { side: -OBJECTIVE_SIDE, back: OBJECTIVE_SIDE_BACK } },
-  right: { name: '本陣右', description: '敵の本陣の右（右に 4 マス・手前に 1 マス）を経由して、敵の本陣へ入る。', offset: { side: OBJECTIVE_SIDE, back: OBJECTIVE_SIDE_BACK } },
-  front: { name: '本陣手前', description: '敵の本陣の手前（3 マス）を経由して、敵の本陣へ入る。', offset: { side: 0, back: OBJECTIVE_FRONT_BACK } },
-  frontLeft: { name: '本陣手前左', description: '敵の本陣の手前の左（左に 4 マス・手前に 3 マス）を経由して、敵の本陣へ入る。', offset: { side: -OBJECTIVE_SIDE, back: OBJECTIVE_FRONT_BACK } },
-  frontRight: { name: '本陣手前右', description: '敵の本陣の手前の右（右に 4 マス・手前に 3 マス）を経由して、敵の本陣へ入る。', offset: { side: OBJECTIVE_SIDE, back: OBJECTIVE_FRONT_BACK } },
+  left: { name: '本陣左', description: `敵の本陣の左（左に ${SIDE} マス・手前に ${OBJECTIVE_SIDE_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: -1, back: OBJECTIVE_SIDE_BACK } },
+  right: { name: '本陣右', description: `敵の本陣の右（右に ${SIDE} マス・手前に ${OBJECTIVE_SIDE_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: 1, back: OBJECTIVE_SIDE_BACK } },
+  front: { name: '本陣手前', description: `敵の本陣の手前（${OBJECTIVE_FRONT_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: 0, back: OBJECTIVE_FRONT_BACK } },
+  frontLeft: { name: '本陣手前左', description: `敵の本陣の手前の左（左に ${SIDE} マス・手前に ${OBJECTIVE_FRONT_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: -1, back: OBJECTIVE_FRONT_BACK } },
+  frontRight: { name: '本陣手前右', description: `敵の本陣の手前の右（右に ${SIDE} マス・手前に ${OBJECTIVE_FRONT_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: 1, back: OBJECTIVE_FRONT_BACK } },
 });
 
 /** 指定しないときの目標 */
@@ -90,11 +103,12 @@ export function resolveObjective(value: Objective | undefined): Objective {
 }
 
 /**
- * 目標 objective の地点。武将に見せる盤面で、敵の本陣 enemyGoal（自軍の本陣より上）からずらした地点。本陣なら undefined（地点なし）
+ * 目標 objective の地点。武将に見せる盤面（一辺 fieldSize）で、敵の本陣 enemyGoal（自軍の本陣より上）からずらした地点。
+ * 本陣なら undefined（地点なし）
  */
-export function objectivePoint(objective: Objective, enemyGoal: Vec): Vec | undefined {
+export function objectivePoint(objective: Objective, enemyGoal: Vec, fieldSize: number): Vec | undefined {
   const offset = OBJECTIVES[objective].offset;
-  return offset && { x: enemyGoal.x + offset.side, y: enemyGoal.y - offset.back };
+  return offset && { x: enemyGoal.x + offset.side * objectiveSide(fieldSize), y: enemyGoal.y - offset.back };
 }
 
 /**
