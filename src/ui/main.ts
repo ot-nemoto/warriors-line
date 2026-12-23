@@ -817,11 +817,11 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
   function intentLabel(intent: OrderIntent): string {
     switch (intent.kind) {
       // 向く敵（face）があれば、どの敵の方を向いて待つかも出す（向く敵が変わるたびに履歴に残るので、行を見分けられるように。#135）
-      case 'hold': return intent.face === undefined ? 'その場で待つ' : `${unitNames.get(intent.face) ?? '敵部隊'}の方を向いて、その場で待つ`;
+      case 'hold': return intent.face !== undefined ? `${unitNames.get(intent.face) ?? '敵部隊'}の方を向いて、その場で待つ` : intent.front ? '前を向いて、その場で待つ' : 'その場で待つ';
       case 'goal': return '敵の本陣へ向かう';
       case 'attack': return `${unitNames.get(intent.target) ?? '敵部隊'}へ向かう`;
       case 'move': return `地点（${intent.point.x.toFixed(1)}, ${intent.point.y.toFixed(1)}）へ向かう`;
-      case 'backstep': return `${unitNames.get(intent.face) ?? '敵部隊'}の方を向いたまま、地点（${intent.point.x.toFixed(1)}, ${intent.point.y.toFixed(1)}）へ下がる`;
+      case 'backstep': return `${intent.face !== undefined ? `${unitNames.get(intent.face) ?? '敵部隊'}の方` : '前'}を向いたまま、地点（${intent.point.x.toFixed(1)}, ${intent.point.y.toFixed(1)}）へ下がる`;
     }
   }
 

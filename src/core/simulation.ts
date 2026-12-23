@@ -64,6 +64,8 @@ interface UnitState {
   side: Side;
   type: UnitType;
   pos: Vec;
+  /** 置いた位置（シミュレーション内の座標）。守備の部隊の持ち場（#206） */
+  post: Vec;
   heading: number;
   strength: number;
   alive: boolean;
@@ -189,6 +191,7 @@ export class Simulation {
         side,
         type: unit.type,
         pos,
+        post: { ...pos },
         heading: initialHeading(pos, path, side),
         strength: this.cfg.unitStrength,
         alive: true,
@@ -430,6 +433,7 @@ export class Simulation {
     const orders = units.map((u, i) => u.commander?.decide(
       battlefieldViewFor(views[u.side][i], views[u.side], {
         ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation,
+        post: this.toCommander(u.post, u.side),
         objective: u.objective, objectiveReached: u.objectiveReached, sightRange: this.cfg.sightRange[u.traits.sight], combat,
       }),
     ));
@@ -491,19 +495,29 @@ export class Simulation {
 
   /**
    * 待つ指示（hold）に向く敵（face）があれば、その場にとどまったまま、その敵の方へ移動と同じ速さで回る。
-   * 経路が残っている部隊（まだ動いている部隊）は回さない。後退の指示（backstep）なら、下がりながら向く敵の方へ回る（下がり終えて、反応で動くときは回さない。#163）
+   * 向く敵がなく、前を向く指定（front）があれば、前（自軍の本陣から敵の本陣へ向かう縦の向き）へ回る（#206）。
+   * 経路が残っている部隊（まだ動いている部隊）は回さない。後退の指示（backstep）なら、下がりながら向く敵か前の方へ回る（下がり終えて、反応で動くときは回さない。#163）
    */
   private turnWhileHolding(unit: UnitState): void {
     const intent = unit.orderIntent;
     if (!unit.alive || intent === undefined) return;
     // 後退する部隊は、下がる途中と、下がり終えて反応で動いていないあいだ、向く敵の方へ回る（#163）。
     // 下がり終えて反応で敵を追う・敵から引くときは、移動の向きへ回る（ここで回すと、移動の旋回と打ち消し合って動けなくなる。PR #164 のレビュー）
-    const holding = intent.kind === 'hold' && intent.face !== undefined && unit.pathIdx >= unit.path.length;
+    const holding = intent.kind === 'hold' && (intent.face !== undefined || intent.front) && unit.pathIdx >= unit.path.length;
     const backstep = intent.kind === 'backstep' && (this.backstepping(unit) || !this.chasing(unit));
     if (!holding && !backstep) return;
-    const target = this.units.find((other) => other.id === intent.face && other.alive);
-    if (!target) return;
-    const direction = sub(target.pos, unit.pos);
+    let direction: Vec;
+    if (intent.face !== undefined) {
+      const target = this.units.find((other) => other.id === intent.face && other.alive);
+      if (!target) return;
+      direction = sub(target.pos, unit.pos);
+    } else if (intent.front) {
+      // 前：自軍の本陣から敵の本陣へ向かう縦の向き（#206）
+      const enemySide: Side = unit.side === 'player' ? 'enemy' : 'player';
+      direction = { x: 0, y: Math.sign(this.goals[enemySide].y - this.goals[unit.side].y) };
+    } else {
+      return;
+    }
     if (len(direction) <= EPS) return;
     const heading = headingOf(direction, unit.side);
     const turn = this.turnAngle(unit, heading);
@@ -877,10 +891,12 @@ export class Simulation {
     // いったん選んだ側を覚え、壁際などで次のステップに逆戻りしないようにする。
     // 新しく回り込むときは、今の向きから回る角度が小さい側へ回る（大きく回るほど、その場で止まる時間が延びるため。#75）。
     // 同じ角度なら、行き先に近い側へ回る。
+    // 後退する部隊は向きを変えずに動くので、向きでは選ばずに、行き先に近い側へ回る
+    // （向きで選ぶと、前を向いて下がる部隊が前寄りの側へ回り続け、行き先から離れていく。#206）。
     const turnFor = (direction: 1 | -1) =>
       Math.abs(this.turnAngle(unit, headingOf({ x: -radial.y * direction, y: radial.x * direction }, unit.side)));
-    const byTurn = turnFor(1) + EPS < turnFor(-1) ? 1 : turnFor(-1) + EPS < turnFor(1) ? -1 : 0;
-    const preferred = unit.detour?.blocker === blocker
+    const byTurn = this.backstepping(unit) ? 0 : turnFor(1) + EPS < turnFor(-1) ? 1 : turnFor(-1) + EPS < turnFor(1) ? -1 : 0;
+    const preferred = unit.detour?.blocker === blocker && !this.backstepping(unit)
       ? unit.detour.direction
       : byTurn !== 0 ? byTurn : Math.abs(cross) <= EPS ? this.headOnDetourDirection(unit, radial) : cross < 0 ? -1 : 1;
     const opposite = preferred === 1 ? -1 : 1;

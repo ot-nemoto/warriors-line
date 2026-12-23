@@ -23,7 +23,9 @@ import {
 import { AIM_PRIORITY, aimLabel, AIMS, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from '../src/data/aims';
 import { COMMANDERS, GENERAL_ID, traitInEffect } from '../src/data/commanders';
 import { getPreset, mirrorArmy } from '../src/data/presets';
-import { defaultPlan } from '../src/ui/state';
+import { applyStrategy } from '../src/data/strategies';
+import { defaultPlan, presetArmy } from '../src/ui/state';
+import { makeConfig as makeFieldConfig } from '../src/core';
 import { makeConfig, soloArmy, TEST_FIELD_SIZE } from './helpers';
 
 const unitOf = (sim: Simulation, id: string) => sim.frames.at(-1)!.units.find((u) => u.id === id);
@@ -195,24 +197,60 @@ describe('武将', () => {
     for (const frame of before) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ x: 5, y: 1.5 });
   });
 
-  it('守勢の部隊は、本陣から離れていれば本陣の近くへ戻る', () => {
-    const r = runBattle({
-      player: soloArmy([{ id: 'g', type: 'spear', pos: { x: 8, y: 3 }, commanderId: G, operation: DEFENSE }]),
-      enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 1, y: 9 }, reaction: 'hold' }]),
-    }, makeConfig({ timeLimit: 10 }), COMMANDERS);
-    const last = r.frames.at(-1)!.units.find((u) => u.id === 'P:g')!;
-    expect(dist(last, { x: 5, y: 0 })).toBeCloseTo(2, 1);
-    expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent.kind)).toEqual(['move', 'hold']);
-  });
-
-  it('守勢の部隊は、丸めた戻り先に着いたら待つ', () => {
-    for (const pos of [{ x: 6.7, y: 2.7 }, { x: 9, y: 1 }, { x: 2.1, y: 2.4 }, { x: 7.9, y: 2.3 }]) {
+  it('守勢の部隊は、置いた位置（持ち場）にとどまり、敵が見えていなければ前を向いて待つ（#206）', () => {
+    for (const pos of [{ x: 8, y: 3 }, { x: 6.7, y: 2.7 }, { x: 9, y: 1 }, { x: 2.1, y: 2.4 }]) {
       const r = runBattle({
         player: soloArmy([{ id: 'g', type: 'spear', pos, commanderId: G, operation: DEFENSE }]),
         enemy: soloArmy([{ id: 'e', type: 'spear', pos: { x: 1, y: 9 }, reaction: 'hold' }]),
-      }, makeConfig({ timeLimit: 15 }), COMMANDERS);
-      expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent.kind)).toEqual(['move', 'hold']);
+      }, makeConfig({ timeLimit: 10 }), COMMANDERS);
+      for (const frame of r.frames) expect(frame.units.find((u) => u.id === 'P:g')).toMatchObject({ ...pos, heading: Math.PI / 2 });
+      expect(r.events.filter((ev) => ev.kind === 'order').map((ev) => ev.kind === 'order' && ev.intent)).toEqual([{ kind: 'hold', front: true }]);
     }
+  });
+
+  it('並んで持ち場へ下がる守勢の部隊どうしがふさぎ合っても、前へ流されずに持ち場へ戻る（#206）', () => {
+    // 前を向いて下がる部隊は、向きでは回り込む側を選ばない（向きで選ぶと前寄りへ回り続け、30 秒以上流された）
+    const config = makeFieldConfig();
+    const player = presetArmy('standard', 'player');
+    const enemy = presetArmy('standard', 'enemy');
+    applyStrategy(player, 'player', { id: 'totalDefense', guards: 3 }, config.fieldSize);
+    applyStrategy(enemy, 'enemy', { id: 'flankBreak', guards: 3 }, config.fieldSize);
+    const result = runBattle({ player, enemy }, config, COMMANDERS);
+    const orders = result.events.filter((ev) => ev.kind === 'order');
+    const end = result.frames.at(-1)!.time;
+    const backsteps = orders.filter((ev) => ev.aim === 'post' && ev.intent.kind === 'backstep');
+    expect(backsteps.length).toBeGreaterThan(0);
+    for (const order of backsteps) {
+      const next = orders.find((ev) => ev.unit === order.unit && ev.time > order.time);
+      const destroyed = result.events.find((ev) => ev.kind === 'destroyed' && ev.unit === order.unit);
+      const until = Math.min(next?.time ?? end, destroyed?.time ?? end);
+      expect(until - order.time, `${order.unit} ${order.time}`).toBeLessThan(8);
+    }
+  });
+
+  it('迎え撃ちに出た守勢の部隊は、敵を倒したあと、前を向いたまま下がって持ち場へ戻る（#206）', () => {
+    // 有利な騎馬隊が、本陣へ向かう弓隊を迎え撃って倒し、持ち場 (5, 2) へ戻る
+    const r = runBattle({
+      player: soloArmy([{ id: 'g', type: 'cavalry', pos: { x: 5, y: 2 }, commanderId: G, operation: DEFENSE, traits: { protect: 'early' } }]),
+      // 戦いを続けるため、見えない奥（1, 9.5）にもう 1 部隊とどまらせる
+      enemy: soloArmy([
+        { id: 'e', type: 'archer', pos: { x: 5, y: 9 }, path: [{ x: 5, y: 0 }], reaction: 'hold' },
+        { id: 'f', type: 'spear', pos: { x: 1, y: 9.5 }, reaction: 'hold' },
+      ]),
+    }, makeConfig({ timeLimit: 40, damageMode: 'all' }), COMMANDERS);
+    const orders = r.events.flatMap((ev) => (ev.kind === 'order' && ev.unit === 'P:g' ? [ev] : []));
+    expect(r.events.some((ev) => ev.kind === 'destroyed' && ev.unit === 'E:e')).toBe(true);
+    // 迎え撃ち（defend）のあとの、最初の持ち場の指示
+    const defend = orders.find((ev) => ev.aim === 'defend')!;
+    const back = orders.find((ev) => ev.time > defend.time && ev.aim === 'post')!;
+    expect(back.intent).toEqual({ kind: 'backstep', point: { x: 5, y: 2 }, front: true });
+    // 下がるあいだも前（上）を向いたまま。最後は持ち場に着いて待つ
+    const returning = r.frames.filter((f) => f.time > back.time + 1.5 && f.units.find((u) => u.id === 'P:g')!.y > 2.2);
+    expect(returning.length).toBeGreaterThan(0);
+    for (const frame of returning) expect(frame.units.find((u) => u.id === 'P:g')!.heading).toBeCloseTo(Math.PI / 2);
+    // 持ち場に着いたとみなす 0.1 マスの中で止まる
+    expect(dist(r.frames.at(-1)!.units.find((u) => u.id === 'P:g')!, { x: 5, y: 2 })).toBeLessThanOrEqual(0.1);
+    expect(orders.at(-1)!.intent).toEqual({ kind: 'hold', front: true });
   });
 
   it('武将の付いた部隊は開戦前の経路の行動履歴を残さない', () => {
@@ -694,7 +732,7 @@ describe('個性「援護」（#138・#174）：味方の戦いを倒れるま�
 
 
 describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
-  // 自軍の本陣（5, 0）から 2 マスの持ち場で待つ槍隊
+  // 自軍の本陣（5, 0）から 2 マスに置いた（そこが持ち場の）槍隊
   const self: UnitView = {
     id: 'P:s', side: 'player', type: 'spear', pos: { x: 5, y: 2 }, heading: Math.PI / 2, strength: 1000, engaged: false, contacted: false,
   };
@@ -704,7 +742,8 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     const me = opts.me ?? self;
     return general.decide(battlefieldViewFor(me, [me, ...enemies], {
       time: opts.time ?? 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({ ...opts.base, protect: level }),
-      operation: opts.operation ?? DEFENSE, sightRange: opts.sightRange ?? 20,
+      // 持ち場は (5, 2)（置いた位置。#206）
+      operation: opts.operation ?? DEFENSE, sightRange: opts.sightRange ?? 20, post: self.pos,
       goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } },
     }));
   };
@@ -744,13 +783,13 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     expect(choice('normal', [enemy('E:front', 5, 4.8)])).toEqual(['defend', 'E:front']);
   });
 
-  it('持ち場で待つ間は、見えている敵のうち自分に一番近い敵を向く相手にする。見えている敵がいなければ、向く相手はない（#135）', () => {
+  it('持ち場で待つ間は、見えている敵のうち自分に一番近い敵を向く相手にする。見えている敵がいなければ、前を向く（#135・#206）', () => {
     // 4.5 マスの敵（積極でも迎え撃たない）と、7 マスの敵
     expect(decide('early', [at7, at45])).toMatchObject({ aim: 'post', intent: { kind: 'hold', face: 'E:45' } });
-    // 索敵範囲（4 マス）の外の敵には向かない
-    expect(decide('early', [at45], { sightRange: 4 })?.intent).toEqual({ kind: 'hold' });
-    // 持ち場へ戻る間は、向く相手を決めない（移動の向きのまま戻る）
-    expect(decide('normal', [at45], { me: { ...self, pos: { x: 5, y: 4 } } })?.intent).toEqual({ kind: 'move', point: { x: 5, y: 2 } });
+    // 索敵範囲（4 マス）の外の敵には向かず、前を向く
+    expect(decide('early', [at45], { sightRange: 4 })?.intent).toEqual({ kind: 'hold', front: true });
+    // 持ち場が後ろにあれば、向く相手の方を向いたまま下がって戻る（敵に背を向けない）
+    expect(decide('normal', [at45], { me: { ...self, pos: { x: 5, y: 4 } } })?.intent).toEqual({ kind: 'backstep', point: { x: 5, y: 2 }, face: 'E:45' });
   });
 
   it('持ち場で待つ部隊は、敵が見えてから、その場にとどまったまま、向く相手の方へ移動と同じ速さで向きを変える（#135）', () => {
@@ -774,9 +813,13 @@ describe('作戦「守勢」と個性「迎撃」（#126・#133）', () => {
     expect(r.events.some((ev) => ev.kind === 'order' && ev.aim === 'defend')).toBe(false);
   });
 
-  it('迎え撃つ敵がいなければ、持ち場で待つ（離れていれば持ち場へ戻る）', () => {
-    expect(decide('normal', [])).toMatchObject({ aim: 'post', intent: { kind: 'hold' } });
-    expect(decide('normal', [], { me: { ...self, pos: { x: 5, y: 4 } } })).toMatchObject({ aim: 'post', intent: { kind: 'move', point: { x: 5, y: 2 } } });
+  it('迎え撃つ敵がいなければ、持ち場で待つ（離れていれば持ち場へ戻る。後ろへは前を向いたまま下がり、前・横へはふつうに進む。#206）', () => {
+    expect(decide('normal', [])).toMatchObject({ aim: 'post', intent: { kind: 'hold', front: true } });
+    // 持ち場に着いたとみなす 0.1 マスの中
+    expect(decide('normal', [], { me: { ...self, pos: { x: 5.05, y: 2.05 } } })).toMatchObject({ aim: 'post', intent: { kind: 'hold', front: true } });
+    expect(decide('normal', [], { me: { ...self, pos: { x: 5, y: 4 } } })).toMatchObject({ aim: 'post', intent: { kind: 'backstep', point: { x: 5, y: 2 }, front: true } });
+    expect(decide('normal', [], { me: { ...self, pos: { x: 5, y: 1 } } })).toMatchObject({ aim: 'post', intent: { kind: 'move', point: { x: 5, y: 2 } } });
+    expect(decide('normal', [], { me: { ...self, pos: { x: 7, y: 2 } } })).toMatchObject({ aim: 'post', intent: { kind: 'move', point: { x: 5, y: 2 } } });
   });
 
   it('当てはまる敵が複数なら、自分に一番近い敵を迎え撃つ', () => {
