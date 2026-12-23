@@ -5,8 +5,8 @@ import type { TraitLevel } from './traits';
  * 数値はここに集約し、コード中に直接書かないこと。
  */
 
-/** 攻撃する側が、接敵中の敵へどうダメージを配るか（未決の検証項目） */
-export type DamageMode = 'all' | 'single';
+/** 攻撃する側が、接敵中の敵へどうダメージを配るか：接敵中の敵に等分する／接敵中の全員へ同じ強さで与える／1 部隊だけに与える（docs/decisions/0033-split-damage.md） */
+export type DamageMode = 'split' | 'all' | 'single';
 
 export interface GameConfig {
   /** 戦場の一辺（旧マス = 1） */
@@ -48,7 +48,7 @@ export interface GameConfig {
   unitDiameter: number;
   /** 味方同士の戦闘中の移動を制限する中心間距離 */
   allyCollisionDistance: number;
-  /** 戦闘の基本の減り（接敵相手 1 部隊につき毎秒） */
+  /** 戦闘の基本の減り（攻撃する 1 部隊につき毎秒。'split' では、接敵中の敵の数で分ける） */
   baseDamagePerSec: number;
   /** 三すくみ倍率（有利側 ×m、不利側 ×1/m） */
   advantageMultiplier: number;
@@ -65,7 +65,7 @@ export interface GameConfig {
   deployDepth: number;
   /** シミュレーションの固定タイムステップ（秒） */
   dt: number;
-  /** ダメージ方式：'all' = 接敵中の全員へ、'single' = 1 部隊だけへ */
+  /** ダメージ方式：'split' = 接敵中の敵に分ける、'all' = 接敵中の全員へ、'single' = 1 部隊だけへ */
   damageMode: DamageMode;
   /** 武将が指示を決め直す間隔（秒）。接敵・撃破が起きたステップでも決め直す */
   commanderDecisionInterval: number;
@@ -97,7 +97,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = Object.freeze({
   goalRadius: 1,
   deployDepth: 3,
   dt: 0.05,
-  damageMode: 'all',
+  damageMode: 'split',
   commanderDecisionInterval: 0.5,
 });
 

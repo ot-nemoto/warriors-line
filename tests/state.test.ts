@@ -529,11 +529,21 @@ describe('編成のコピー・貼り付け（#208）', () => {
     }
   });
 
-  it('保存データの読み込みでは、前と同じく、赤の編制がなければプリセットの写しにする。ダメージ方式が読めなければ既定（接敵中の全員へ）にする', () => {
+  it('保存データの読み込みでは、前と同じく、赤の編制がなければプリセットの写しにする。ダメージ方式が読めなければ既定（接敵中の敵に分ける）にする', () => {
     const plan = defaultPlan();
     const parsed = parsePlan(JSON.stringify({ ...plan, enemy: undefined, damageMode: 'bogus' }), { strict: false });
     expect(parsed.ok && parsed.plan.enemy).toEqual(presetArmy(plan.presetId, 'enemy'));
-    expect(parsed.ok && parsed.plan.damageMode).toBe('all');
-    expect(parsed.ok && configFor(parsed.plan).damageMode).toBe('all');
+    expect(parsed.ok && parsed.plan.damageMode).toBe('split');
+    expect(parsed.ok && configFor(parsed.plan).damageMode).toBe('split');
+  });
+
+  it('ダメージ方式は、保存・コピーしたときのまま読む（既定が変わる前の「接敵中の全員へ」も変えない。#211）', () => {
+    expect(defaultPlan().damageMode).toBe('split');
+    for (const damageMode of ['split', 'all', 'single'] as const) {
+      for (const strict of [true, false]) {
+        const parsed = parsePlan(JSON.stringify({ ...defaultPlan(), damageMode }), { strict });
+        expect(parsed.ok && configFor(parsed.plan).damageMode).toBe(damageMode);
+      }
+    }
   });
 });

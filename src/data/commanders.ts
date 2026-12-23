@@ -24,18 +24,26 @@ function inContact(unit: UnitView, opponents: readonly UnitView[], rules: Combat
 }
 
 /**
- * attacker が target を攻撃しているとみなすか。'all' は交戦している相手の全員、'single' は一番近い相手だけ
+ * attacker が target を攻撃しているとみなすか。'split'・'all' は交戦している相手の全員、'single' は一番近い相手だけ
  * （シミュレーションの 'single' は、最も早く接敵した相手を攻撃する。接敵の順は武将には見えないので、近さで見積もる）
  */
 function attacks(attacker: UnitView, target: UnitView, attackerOpponents: readonly UnitView[], rules: CombatRules): boolean {
   if (dist(attacker.pos, target.pos) > rules.contactDistance + EPS) return false;
-  return rules.damageMode === 'all' || nearestUnit(attacker.pos, inContact(attacker, attackerOpponents, rules)) === target;
+  return rules.damageMode !== 'single' || nearestUnit(attacker.pos, inContact(attacker, attackerOpponents, rules)) === target;
+}
+
+/** foes の数の相手と戦う部隊が、与えるダメージをいくつに分けるか。'split' は相手の数で等分し、ほかは分けない（#211） */
+function damageShare(foes: number, rules: CombatRules): number {
+  return rules.damageMode === 'split' ? Math.max(foes, 1) : 1;
 }
 
 /** target が受けるダメージの合計（毎秒）。attackers は target の相手の側の部隊、targetSide は target の側の部隊 */
 function incomingDamage(target: UnitView, attackers: readonly UnitView[], targetSide: readonly UnitView[], rules: CombatRules): number {
   let total = 0;
-  for (const attacker of attackers) if (attacks(attacker, target, targetSide, rules)) total += damageRate(attacker, target, rules);
+  for (const attacker of attackers) {
+    if (!attacks(attacker, target, targetSide, rules)) continue;
+    total += damageRate(attacker, target, rules) / damageShare(inContact(attacker, targetSide, rules).length, rules);
+  }
   return total;
 }
 
@@ -105,13 +113,15 @@ interface Joiner {
 
 /**
  * unit が arrival 秒後に、fight の相手の敵 target へ向かって加わるとみなしたときの Joiner。
- * 'all' なら、加わった部隊は相手の敵の全員を攻撃するとみなす（味方の周りに固まっているため）。'single' なら向かう敵だけ。
+ * 'split'・'all' なら、加わった部隊は相手の敵の全員を攻撃するとみなす（味方の周りに固まっているため。'split' では等分する）。'single' なら向かう敵だけ。
+ * 'split' では、加わった部隊にも敵の攻撃が分かれて味方が長くもつが、その分は見積もりに入れない（#211）
  * 当たる向きは、今の位置から相手の敵へまっすぐ向かうとみなして、角度別ダメージを掛ける（#174）
  */
 function joinerOf(unit: UnitView, fight: Fight, target: UnitView, arrival: number, rules: CombatRules): Joiner {
   const damage = new Map<UnitView, number>();
   for (const foe of fight.foes) {
-    if (rules.damageMode === 'all' || foe === target) damage.set(foe, damageRate(unit, foe, rules) * approachMultiplier(foe, unit.pos, rules));
+    if (rules.damageMode === 'single' && foe !== target) continue;
+    damage.set(foe, damageRate(unit, foe, rules) * approachMultiplier(foe, unit.pos, rules) / damageShare(fight.foes.length, rules));
   }
   return { arrival, damage };
 }

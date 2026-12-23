@@ -156,7 +156,7 @@ export function defaultPlan(fieldSize = DEFAULT_CONFIG.fieldSize): PlayerPlan {
   const enemy = presetArmy(PRESETS[0].id, 'enemy', fieldSize);
   // 青は全部隊が正面なので総攻撃（守り 0）、赤はプリセットと同じ作戦（#200）
   return {
-    army, enemy, presetId: PRESETS[0].id, damageMode: 'all',
+    army, enemy, presetId: PRESETS[0].id, damageMode: DEFAULT_CONFIG.damageMode,
     strategies: { player: { id: 'allOut', guards: 0 }, enemy: presetStrategy(enemy) },
   };
 }
@@ -321,8 +321,13 @@ function migratePreviousPlan(plan: PlayerPlan): PlayerPlan {
   return normalizePlan({ ...plan, army: fit(plan.army), ...(validArmy(plan.enemy) && { enemy: fit(plan.enemy) }) });
 }
 
+/** ダメージ方式の表示名（選択欄の順） */
+export const DAMAGE_MODE_NAMES: Readonly<Record<DamageMode, string>> = Object.freeze({
+  split: '接敵中の敵に分ける', all: '接敵中の全員へ', single: '1 部隊だけへ',
+});
+
 /** 選べるダメージ方式 */
-const DAMAGE_MODES: readonly DamageMode[] = ['all', 'single'];
+export const DAMAGE_MODES: readonly DamageMode[] = Object.freeze(Object.keys(DAMAGE_MODE_NAMES) as DamageMode[]);
 
 export type PlanParseResult = { ok: true; plan: PlayerPlan } | { ok: false; error: string };
 

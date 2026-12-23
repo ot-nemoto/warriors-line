@@ -20,7 +20,7 @@ import { drawBattleAlert, drawBattleRipple, drawSightRange, drawSupportLine, dra
 import { supportLinesAt, supportOrders } from './supportLines';
 import { showRules, traitLevelNote } from './rules';
 import {
-  armiesFor, configFor, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, parsePlan, presetArmy,
+  armiesFor, configFor, DAMAGE_MODE_NAMES, DAMAGE_MODES, defaultPlan, FIELD_LINE_KEYS, freeDeployPoint, loadFieldLines, loadPlan, newUnitId, parsePlan, presetArmy,
   saveFieldLines, savePlan, serializePlan, withTrait, type FieldLineVisibility, type PlayerPlan,
 } from './state';
 
@@ -155,8 +155,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
             <p class="small">両軍に共通です。</p>
             <label>ダメージ方式
               <select id="dmg">
-                <option value="all">接敵中の全員へ</option>
-                <option value="single">1 部隊だけへ</option>
+                ${DAMAGE_MODES.map((mode) => `<option value="${mode}">${DAMAGE_MODE_NAMES[mode]}</option>`).join('')}
               </select>
             </label>
             <div class="match-ripple">
@@ -939,7 +938,7 @@ function showBattle(replay = createReplay(), selection?: { step: number; unit: s
       </div>
       <div class="panel">
         <section>
-          <p>部隊数：味方 ${setup.player.units.length}・敵 ${setup.enemy.units.length}／ダメージ方式：${cfg.damageMode === 'all' ? '接敵中の全員へ' : '1 部隊だけへ'}</p>
+          <p>部隊数：味方 ${setup.player.units.length}・敵 ${setup.enemy.units.length}／ダメージ方式：${DAMAGE_MODE_NAMES[cfg.damageMode]}</p>
           <p class="clock" id="clock"></p>
           <table class="score" id="score"></table>
         </section>

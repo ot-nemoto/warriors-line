@@ -390,7 +390,7 @@ describe('武将', () => {
       unit.traits = i < 7 ? {} : { support: 'efficient' };
     });
     const setup: BattleSetup = { player, enemy: getPreset('dango').army };
-    for (const mode of ['all', 'single'] as const) {
+    for (const mode of ['split', 'all', 'single'] as const) {
       const a = runBattle(setup, makeConfig({ damageMode: mode }), COMMANDERS);
       const b = runBattle(structuredClone(setup), makeConfig({ damageMode: mode }), COMMANDERS);
       expect(JSON.stringify(a)).toBe(JSON.stringify(b));
@@ -629,9 +629,20 @@ describe('個性「援護」（#138・#174）：味方の戦いを倒れるま�
 
   it('向かう敵は、味方に一番ダメージを与えている敵', () => {
     // 味方の槍（残兵 800）が、騎馬（槍に与えるのは毎秒 67）と弓（毎秒 150）の 2 部隊に挟まれている。どちらも自分から同じ距離
-    const units = [ally('P:a', 5, 3, 800), enemy('E:c', 4.2, 3.6, 300, 'cavalry'), enemy('E:a', 5.8, 3.6, 300)];
+    const units = [ally('P:a', 5, 3, 800), enemy('E:c', 4.2, 3.6, 150, 'cavalry'), enemy('E:a', 5.8, 3.6, 150)];
     expect(choice('danger', units)).toBe('E:a');
     expect(choice('danger', [units[0], units[2], units[1]])).toBe('E:a');
+  });
+
+  it('ダメージを分ける方式なら、2 部隊に挟まれた味方の反撃を半分に見積もり、全員へなら間に合う戦いでも、間に合わなければ行かない（#211）', () => {
+    // 上と同じ形で、敵の残兵が 300。全員へなら味方が倒れる前に倒しきれるが、分けると倒しきれない
+    const units = [ally('P:a', 5, 3, 800), enemy('E:c', 4.2, 3.6, 300, 'cavalry'), enemy('E:a', 5.8, 3.6, 300)];
+    const aim = (damageMode: 'split' | 'all') => general.decide(battlefieldViewFor(self, [self, ...units], {
+      time: 40, fieldSize: 10, reactionRadius: 1.5, traits: resolveTraits({}), sightRange: 20,
+      goals: { player: { x: 5, y: 0 }, enemy: { x: 5, y: 10 } }, combat: combatRulesOf(makeConfig({ damageMode })),
+    }))?.aim;
+    expect(aim('all')).toBe('support');
+    expect(aim('split')).not.toBe('support');
   });
 
   it('ダメージの与え方が「一人だけ」なら、味方に接していても、別の味方を攻撃している敵には向かわない（#139 のレビュー）', () => {
