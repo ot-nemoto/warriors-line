@@ -637,7 +637,7 @@ function baseAim(view: BattlefieldView): AimCandidate {
 const general: Commander = {
   id: 'general',
   name: '武将',
-  description: '作戦が攻勢なら敵の本陣を目指し（どこから攻め込むかは指示「目標」で決まる）、守勢なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
+  description: '役割が正面・迂回なら敵の本陣を目指し（どこから攻め込むかは指示「目標」で決まる）、守備なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
   aims: AIM_PRIORITY,
   decide: (view) => chooseAim([interceptIntruder(view), supportAlly(view), baseAim(view)], AIM_PRIORITY),
 };

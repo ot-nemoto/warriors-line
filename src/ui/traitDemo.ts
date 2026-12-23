@@ -1,7 +1,7 @@
 import type { Frame } from '../core/types';
 import { TRAITS, traitLevelInfo, traitLevels, type TraitId, type TraitLevel } from '../core/traits';
 import {
-  DEFAULT_OBJECTIVE, DEFAULT_OPERATION, OBJECTIVE_IDS, OBJECTIVES, OPERATION_IDS, OPERATIONS, isObjective, isOperation, objectivePoint,
+  DEFAULT_ROLE, OBJECTIVE_IDS, OBJECTIVES, ROLE_IDS, ROLES, isObjective, isRole, objectivePoint, roleOf, roleSetup,
 } from '../core/operations';
 import { enableSegmentKeys, segmented, type Segment } from './segmented';
 import { aimLabel } from '../data/aims';
@@ -14,7 +14,7 @@ import type { Vec } from '../core/types';
 
 /**
  * 「戦闘の仕様」の画面の「個性の見本」（#120）。
- * 同じ場面を、左右の盤面で見る部隊の作戦と個性を選んで動かし、同じ時刻にそろえて並べて再生する（左右それぞれで作戦と個性を選べる。#131・#140）。
+ * 同じ場面を、左右の盤面で見る部隊の役割と個性を選んで動かし、同じ時刻にそろえて並べて再生する（左右それぞれで役割と個性を選べる。#131・#140）。
  */
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -33,7 +33,7 @@ export function traitDemoSection(): string {
   return `
     <section class="rules-card rules-demo" aria-labelledby="demo-title">
       <h2 id="demo-title">個性の見本</h2>
-      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の作戦・目標と個性（${DEMO_TRAITS.map((trait) => TRAITS[trait].name).join('・')}）を選んで動かします（目標は攻勢のときだけ選べます）。見る部隊だけに武将と作戦・目標・個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます（誘い出しの見本だけは、迎え撃ちに出てくる敵が要るので、守勢の敵にも武将を付けます）。左右の違いが、そのまま選んだ作戦・個性の違いの効き目です。選べない個性と、ルールは既定の値で動かします。</p>
+      <p>同じ場面を左右に並べ、それぞれの盤面で、丸で囲んだ部隊（見る部隊）の役割・目標と個性（${DEMO_TRAITS.map((trait) => TRAITS[trait].name).join('・')}）を選んで動かします（目標は正面・迂回のときだけ選べます）。見る部隊だけに武将と役割・目標・個性を付け、ほかの部隊は武将を付けず、その場にとどまるか決まった道を進みます（誘引の見本だけは、迎え撃ちに出てくる敵が要るので、守備の敵にも武将を付けます）。左右の違いが、そのまま選んだ役割・個性の違いの効き目です。選べない個性と、ルールは既定の値で動かします。</p>
       ${TRAIT_DEMOS.length > 1 ? `<div class="rules-demo-choice row">
         <label for="demo-trait">見本</label>
         <select id="demo-trait">${TRAIT_DEMOS.map((demo) => `<option value="${demo.id}">${esc(demo.name)}</option>`).join('')}</select>
@@ -144,7 +144,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   });
 
   let demo: TraitDemo = TRAIT_DEMOS[0];
-  /** 左右の盤面の、見る部隊の作戦と個性 */
+  /** 左右の盤面の、見る部隊の作戦・目標（役割はここから出す。#199）と個性 */
   let picks: [DemoSettings, DemoSettings] = [{ operation: 'offense', objective: 'base', traits: {} }, { operation: 'offense', objective: 'base', traits: {} }];
   let runs: [DemoRun, DemoRun] | undefined;
   let view: View | undefined;
@@ -159,13 +159,15 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   /** 個性 trait の、見る部隊の段階（選んでいなければ既定の段階） */
   const levelOf = (settings: DemoSettings, trait: TraitId): string => settings.traits[trait] ?? TRAITS[trait].defaultLevel;
   /**
-   * 見る部隊の作戦・目標・個性を選ぶ欄（編成の画面と同じセグメントボタン。説明文は出さない。#155）。
-   * 作戦・目標（人が指示するもの）と個性（部隊の癖）は、見出し付きの枠に分ける（#161）。
-   * 項目名の id に左右を入れ、ボタンの組の読み上げ名を「左の作戦」のようにする
+   * 見る部隊の役割・目標・個性を選ぶ欄（編成の画面と同じセグメントボタン。説明文は出さない。#155）。
+   * 役割・目標（人が指示するもの）と個性（部隊の癖）は、見出し付きの枠に分ける（#161）。
+   * 項目名の id に左右を入れ、ボタンの組の読み上げ名を「左の役割」のようにする
    */
   function renderPick(i: number): void {
     const side = i === 0 ? 'left' : 'right';
     const settings = picks[i];
+    const role = roleOf(settings.operation, settings.objective);
+    const objectives = ROLES[role].objectives;
     const row = (key: string, name: string, entries: Segment[], current: string, disabled = false) =>
       `<div class="setting-row${disabled ? ' is-inactive' : ''}"><span class="setting-name" id="demo-${side}-${key}" aria-label="${boards[i].side}の${esc(name)}">${esc(name)}</span>
         ${segmented(`demo-${side}-${key}`, key, entries, current, { disabled })}</div>`;
@@ -173,10 +175,12 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
     const group = (legend: string, rows: string[]) =>
       `<fieldset class="rules-demo-group"><legend>${esc(legend)}</legend>${rows.join('')}</fieldset>`;
     boards[i].pick.innerHTML = [
-      group('作戦', [
-        row('operation', '作戦', OPERATION_IDS.map((op) => entry(op, OPERATIONS[op].name, op === DEFAULT_OPERATION)), settings.operation),
-        // 目標は攻勢の部隊だけに効くので、守勢のあいだは押せない（#148）
-        row('objective', '目標', OBJECTIVE_IDS.map((id) => entry(id, OBJECTIVES[id].name, id === DEFAULT_OBJECTIVE)), settings.objective, settings.operation !== 'offense'),
+      group('役割', [
+        row('role', '役割', ROLE_IDS.map((id) => entry(id, ROLES[id].name, id === DEFAULT_ROLE)), role),
+        // 目標は、役割で選べるものが違う。守備には目標がないので、守備のあいだは全部の目標を押せなくする（#148・#199）
+        objectives.length
+          ? row('objective', '目標', objectives.map((id) => entry(id, OBJECTIVES[id].name, id === objectives[0])), settings.objective)
+          : row('objective', '目標', OBJECTIVE_IDS.map((id) => entry(id, OBJECTIVES[id].name, false)), settings.objective, true),
       ]),
       group('個性', DEMO_TRAITS.map((trait) => row(trait, TRAITS[trait].name,
         traitLevels(trait).map((lv) => entry(lv, levelName(trait, lv), lv === TRAITS[trait].defaultLevel)), levelOf(settings, trait)))),
@@ -202,7 +206,7 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
       board.title.textContent = board.side;
       const traitNames = DEMO_TRAITS.map((trait) => `${TRAITS[trait].name} ${levelName(trait, levelOf(picks[i], trait))}`);
       const objectiveName = picks[i].operation === 'offense' ? [`目標 ${OBJECTIVES[picks[i].objective].name}`] : [];
-      board.summary = `${board.side}（${[`作戦 ${OPERATIONS[picks[i].operation].name}`, ...objectiveName, ...traitNames].join('・')}）`;
+      board.summary = `${board.side}（${[`役割 ${ROLES[roleOf(picks[i].operation, picks[i].objective)].name}`, ...objectiveName, ...traitNames].join('・')}）`;
       board.ctx = setupCanvas(board.canvas, view!);
       board.canvas.style.width = '';
     });
@@ -278,16 +282,19 @@ export function mountTraitDemo(root: HTMLElement, playbackRate: number): () => v
   }
 
   traitSelect?.addEventListener('change', () => selectDemo(traitSelect.value));
-  /** 盤面 i の見る部隊の、項目 key（作戦・目標・個性）を value にし、欄を作り直して動かし直す。押したボタンにフォーカスを戻す */
+  /** 盤面 i の見る部隊の、項目 key（役割・目標・個性）を value にし、欄を作り直して動かし直す。押したボタンにフォーカスを戻す */
   function setPick(i: number, key: string, value: string): void {
     // 選んでいるボタンを押し直しても、動かし直さない（再生を止めて最初に戻さないため。前の選択欄と同じ。#156 のレビュー）
-    const current = key === 'operation' ? picks[i].operation : key === 'objective' ? picks[i].objective : picks[i].traits[key as TraitId] ?? TRAITS[key as TraitId]?.defaultLevel;
+    const current = key === 'role' ? roleOf(picks[i].operation, picks[i].objective) : key === 'objective' ? picks[i].objective : picks[i].traits[key as TraitId] ?? TRAITS[key as TraitId]?.defaultLevel;
     if (current === value) return;
-    if (key === 'operation') {
-      if (!isOperation(value)) return;
-      picks[i] = { ...picks[i], operation: value };
+    if (key === 'role') {
+      if (!isRole(value)) return;
+      // 役割に合う作戦と目標にする（今の目標がその役割で選べなければ、役割の既定の目標。守備は目標を使わないので、目標はそのまま）
+      const setup = roleSetup(value, picks[i].objective);
+      picks[i] = { ...picks[i], operation: setup.operation, objective: setup.objective ?? picks[i].objective };
     } else if (key === 'objective') {
-      if (!isObjective(value) || picks[i].operation !== 'offense') return;
+      const role = roleOf(picks[i].operation, picks[i].objective);
+      if (!isObjective(value) || !ROLES[role].objectives.includes(value)) return;
       picks[i] = { ...picks[i], objective: value };
     } else if ((DEMO_TRAITS as readonly string[]).includes(key) && Object.hasOwn(TRAITS[key as TraitId].levels, value)) {
       picks[i] = { ...picks[i], traits: { ...picks[i].traits, [key]: value } };

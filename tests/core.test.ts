@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { angleMultiplier, BEATS, makeConfig, matchup, matchupMultiplier, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type Reaction, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
+import { angleMultiplier, BEATS, makeConfig, matchup, matchupMultiplier, OBJECTIVE_IDS, ROLE_IDS, roleOf, ROLES, roleSetup, runBattle, Simulation, TRAIT_IDS, traitLevels, type ArmySetup, type BattleSetup, type Commander, type OrderIntent, type Reaction, type TraitSetup, type UnitSetup, type UnitType } from '../src/core';
 import { COMMANDERS } from '../src/data/commanders';
 import { getPreset, mirrorArmy, PRESETS } from '../src/data/presets';
 import { soloArmy } from './helpers';
@@ -1458,5 +1458,43 @@ describe('後退（#163）：向きを変えずに、敵の方を向いたまま
     expect(Math.hypot(done.x - 5, done.y - 3.5)).toBeLessThan(1e-6);
     const last = self(r, r.frames.length - 1);
     expect(Math.hypot(last.x - 5.9, last.y - 4.5)).toBeGreaterThan(cfg.reactionRadius + cfg.retreatReleaseMargin - 1e-6);
+  });
+});
+
+describe('役割（#199）', () => {
+  it('保存した作戦と目標から役割を出す（指定がなければ正面）', () => {
+    expect(roleOf(undefined, undefined)).toBe('frontal');
+    expect(roleOf('offense', 'base')).toBe('frontal');
+    expect(roleOf('offense', 'front')).toBe('frontal');
+    for (const objective of ['left', 'right', 'frontLeft', 'frontRight'] as const) expect(roleOf('offense', objective), objective).toBe('flank');
+    // 守勢は、目標によらず守備（前の版で、守勢の部隊に目標が残っていても）
+    expect(roleOf('defense', undefined)).toBe('guard');
+    expect(roleOf('defense', 'left')).toBe('guard');
+  });
+
+  it('どの作戦・目標の組も、どれか 1 つの役割になり、その役割で選べる目標になっている', () => {
+    for (const operation of ['offense', 'defense'] as const) {
+      for (const objective of OBJECTIVE_IDS) {
+        const role = roleOf(operation, objective);
+        expect(ROLES[role].operation).toBe(operation);
+        if (operation === 'offense') expect(ROLES[role].objectives).toContain(objective);
+      }
+    }
+  });
+
+  it('役割にするとき、今の目標がその役割で選べれば残し、選べなければ役割の既定の目標にする', () => {
+    expect(roleSetup('frontal', 'front')).toEqual({ operation: 'offense', objective: 'front' });
+    expect(roleSetup('frontal', 'left')).toEqual({ operation: 'offense', objective: 'base' });
+    expect(roleSetup('flank', 'frontRight')).toEqual({ operation: 'offense', objective: 'frontRight' });
+    // 迂回の既定は、盤面の左半分なら本陣左、右半分なら本陣右
+    expect(roleSetup('flank', 'base')).toEqual({ operation: 'offense', objective: 'left' });
+    expect(roleSetup('flank', undefined, false)).toEqual({ operation: 'offense', objective: 'right' });
+    expect(roleSetup('guard', 'left')).toEqual({ operation: 'defense' });
+  });
+
+  it('役割の一覧は正面・迂回・守備で、目標はどれか 1 つの役割にだけ入る', () => {
+    expect(ROLE_IDS.map((id) => ROLES[id].name)).toEqual(['正面', '迂回', '守備']);
+    const objectives = ROLE_IDS.flatMap((id) => [...ROLES[id].objectives]);
+    expect([...objectives].sort()).toEqual([...OBJECTIVE_IDS].sort());
   });
 });
