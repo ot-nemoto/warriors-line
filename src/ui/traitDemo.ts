@@ -105,7 +105,7 @@ function drawObjective(ctx: CanvasRenderingContext2D, view: View, point: Vec): v
   ctx.restore();
 }
 
-/** 見る部隊（プレイヤー側。敵の本陣は盤面の上の中央）の目標の地点。攻勢でないか、目標が本陣なら undefined */
+/** 見る部隊（プレイヤー側。敵の本陣は盤面の上の中央）の目標の地点。攻勢でないか、目標が本陣・すり抜けなら undefined */
 function demoObjectivePoint(settings: DemoSettings, cfg: GameConfig): Vec | undefined {
   if (settings.operation !== 'offense') return undefined;
   return objectivePoint(settings.objective, { x: cfg.fieldSize / 2, y: cfg.fieldSize }, cfg.fieldSize);

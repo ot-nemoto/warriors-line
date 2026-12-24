@@ -281,6 +281,13 @@ describe('個性の見本（#120）', () => {
       expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
     });
 
+    it('すり抜けでは、正面の槍隊の脇を抜けて、敵の本陣に着く（#212）', () => {
+      const result = run('slip');
+      expect(new Set(aims(result.events))).toEqual(new Set(['raid']));
+      expect(result.events.some((e) => e.kind === 'contact')).toBe(false);
+      expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
+    });
+
     it.each(['front', 'frontRight'] as const)('%s では、地点を経由したあと、槍隊にぶつかって倒れる', (objective) => {
       const result = run(objective);
       expect(aims(result.events)).toEqual(['objective', 'raid']);
