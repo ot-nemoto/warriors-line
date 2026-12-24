@@ -1034,6 +1034,17 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
       expect(clearance(front[1].pos, order!.path)).toBeGreaterThanOrEqual(1.1 - 1e-3);
     });
 
+    it.each([14, 14.5])('先頭が本陣の前の守備（y = %s）と戦っているあいだに、後ろの部隊が脇を抜けて本陣に着く（PR #215 のレビュー）', (y) => {
+      const unit = (id: string, at: number) => ({ id, type: 'spear' as const, pos: { x: 7.5, y: at }, commanderId: G, objective: 'slip' as const });
+      const result = runBattle({
+        player: soloArmy([unit('first', 3), unit('second', 1.5)]),
+        enemy: soloArmy([{ id: 'guard', type: 'spear', pos: { x: 7.5, y }, commanderId: G, operation: 'defense' }]),
+      }, makeFieldConfig(), COMMANDERS);
+      expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
+      expect(result.events.some((e) => e.kind === 'contact' && [e.a, e.b].includes('P:first'))).toBe(true);
+      expect(result.events.some((e) => e.kind === 'contact' && [e.a, e.b].includes('P:second'))).toBe(false);
+    });
+
     it('自軍の本陣へ向かう敵は、止めに戻る', () => {
       expect(decide('slip', { units: [fighter('E:b', 'enemy', 4, 4, false)].map((u) => ({ ...u, heading: Math.atan2(-4, 1) })) })).toMatchObject({ aim: 'support', intent: { kind: 'attack', target: 'E:b' } });
     });

@@ -331,8 +331,8 @@ const SLIP_ENEMY_MARGIN = 0.1;
 const SLIP_ALLY_CLEARANCE = 0.7;
 /** すり抜けで、道のそばの 1 部隊につき、道の長さに足す値（マス）。1 部隊を避けるために、ここまでは遠回りする */
 const SLIP_BLOCK_COST = 3;
-/** すり抜けで、道を変えるのに求める差（マス）。判断のたびに道が揺れないようにする */
-const SLIP_KEEP = 0.3;
+/** すり抜けで、道を変えるのに求める差（マス）。判断のたびに道が揺れないようにする（0.4 以下だと、団子型で両翼包囲に負け越した。0.5〜1 では大きく変わらない） */
+const SLIP_KEEP = 0.6;
 /** すり抜けで探す経由点の、縦横の間隔と、自分からの横のずれの上限（マス） */
 const SLIP_GRID = 0.5;
 const SLIP_SIDE = 4;
@@ -344,7 +344,7 @@ const SLIP_REACHED = 0.1;
 /**
  * 目標「すり抜け」での、敵の本陣への向かい方（#212）：見えている敵と、戦っている味方の脇を抜けて、敵の本陣へ急ぐ（反応「通り抜ける」）。
  * rushTo と違い、敵の本陣の周りの敵（守備）も、敵が反応する距離ではなく接敵する距離だけ空けて避ける。戦っている部隊は動けないので、脇を通れるため。
- * - 道の値＝道の長さ＋道のそばの部隊の数×SLIP_BLOCK_COST。もうそばにいる部隊は、今より近づく道だけを数える
+ * - 道の値＝本陣の円の縁までの道の長さ＋道のそばの部隊の数×SLIP_BLOCK_COST。もうそばにいる部隊は、今より近づく道だけを数える
  * - まっすぐの道のそばに部隊がいなければ、まっすぐ向かう
  * - いれば、前に並べた経由点を 1 つ通る道のうち、値が一番小さい道を選ぶ。まっすぐの道か、選んでいた経由点の道より SLIP_KEEP 以上よいときだけ変える
  */
@@ -357,9 +357,15 @@ function slipToGoal(view: BattlefieldView): AimCandidate['order'] {
   ].map(({ pos, clearance }) => ({ pos, clearance: Math.min(clearance, dist(pos, self.pos) - SLIP_CLOSER) }));
   const legCost = (from: Vec, to: Vec) =>
     dist(from, to) + SLIP_BLOCK_COST * obstacles.filter(({ pos, clearance }) => segmentDistance(pos, from, to).distance < clearance).length;
-  const viaCost = (point: Vec) => legCost(self.pos, point) + legCost(point, goal);
-  const straight = legCost(self.pos, goal);
-  if (straight <= dist(self.pos, goal) + EPS) return direct;
+  // 本陣の円の縁に入れば勝ちなので、最後の区間は縁までで見る（中心まで見ると、中心の近くの守備は、どこを通っても避けられないことになる。PR #215 のレビュー）
+  const goalCost = (from: Vec) => {
+    const length = dist(from, goal);
+    const rest = length > 0 ? Math.min((view.combat.goalRadius ?? 0) / length, 1) : 0;
+    return legCost(from, { x: goal.x + (from.x - goal.x) * rest, y: goal.y + (from.y - goal.y) * rest });
+  };
+  const viaCost = (point: Vec) => legCost(self.pos, point) + goalCost(point);
+  const straight = goalCost(self.pos);
+  if (straight <= Math.max(dist(self.pos, goal) - (view.combat.goalRadius ?? 0), 0) + EPS) return direct;
 
   let best: { cost: number; point?: Vec } = { cost: straight - SLIP_KEEP };
   const current = view.currentIntent;
