@@ -119,7 +119,7 @@ ${traitDemoSection()}
           <tr><th scope="row">個性</th><td>部隊ごとに動き方の癖を段階で選ぶ。役割や、ほかの個性によっては効かない個性がある（正面・迂回の部隊には迎撃が効かず、守備の部隊には指示・索敵時が効かない。指示が「忠実」の部隊には、目標の地点に着くまで索敵時が効かない）。指定しない個性は既定の段階になる。${traitRows(cfg)}</td></tr>
           <tr><th scope="row">狼煙</th><td>接敵地点から毎秒${cfg.battleRippleSpeed}マスで広がる。最大半径は設定画面の「戦闘のルール」で${cfg.battleRippleRadius}マス。届いた部隊は${cfg.battleAlertDuration}秒間、交戦中の敵を感知する。感知した敵へどう動くか（追って援護する・その場を守る・離れる）は、武将が決める。</td></tr>
           <tr><th scope="row">味方の間隔</th><td>戦闘中は中心間${cfg.allyCollisionDistance}マス。味方2部隊の間を直進するには、その中心間が${fmt(cfg.allyCollisionDistance * 2)}マス以上必要。</td></tr>
-          <tr><th scope="row">ダメージ</th><td>接敵した相手1部隊につき毎秒${cfg.baseDamagePerSec}が基準。兵種で有利なら${cfg.advantageMultiplier}倍、不利ならその逆数。旋回完了後、「接敵中の全員へ」では接敵中の各相手にダメージを与える。「1部隊だけへ」では旋回先の相手に与える。受ける部隊の向きから見て、攻撃する部隊が45°以内なら正面（100%）、135°以上なら背面（${fmt(cfg.angleDamage.rear * 100)}%）、そのあいだは側面（${fmt(cfg.angleDamage.side * 100)}%）の倍率を、兵種の倍率に掛ける。</td></tr>
+          <tr><th scope="row">ダメージ</th><td>攻撃する1部隊につき毎秒${cfg.baseDamagePerSec}が基準。兵種で有利なら${cfg.advantageMultiplier}倍、不利ならその逆数。旋回完了後、設定画面の「ダメージ方式」に従って与える。「接敵中の敵に分ける」（既定）では、接敵中の敵の数で等分して与える。「接敵中の全員へ」では、分けずに各相手へ与える。「1 部隊だけへ」では、旋回先の相手だけに与える。どの方式でも、受けるダメージは攻撃してくる敵の全員の分を足す。受ける部隊の向きから見て、攻撃する部隊が45°以内なら正面（100%）、135°以上なら背面（${fmt(cfg.angleDamage.rear * 100)}%）、そのあいだは側面（${fmt(cfg.angleDamage.side * 100)}%）の倍率を、兵種の倍率に掛ける。</td></tr>
           <tr><th scope="row">等倍再生</th><td>実時間1秒あたり、戦闘時間${fmt(playbackRate)}秒。</td></tr>
         </tbody>
       </table>

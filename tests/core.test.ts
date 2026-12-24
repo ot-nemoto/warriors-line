@@ -23,7 +23,7 @@ function combatDuration(r: ReturnType<typeof runBattle>): number {
 
 describe('段階1：戦闘コア', () => {
   it('同兵種 1 対 1：約 10 秒で両方とも消滅する', () => {
-    for (const mode of ['all', 'single'] as const) {
+    for (const mode of ['split', 'all', 'single'] as const) {
       const r = runBattle(duel('spear', 'spear'), makeConfig({ damageMode: mode }));
       expect(r.reason).toBe('annihilation');
       expect(r.winner).toBe('draw');
@@ -316,7 +316,7 @@ describe('段階1：戦闘コア', () => {
 
   it('決定性：同じ入力で 2 回実行すると完全一致する', () => {
     const setup = tenVsTen();
-    for (const mode of ['all', 'single'] as const) {
+    for (const mode of ['split', 'all', 'single'] as const) {
       const a = runBattle(setup, makeConfig({ damageMode: mode }));
       const b = runBattle(structuredClone(setup), makeConfig({ damageMode: mode }));
       expect(JSON.stringify(a)).toBe(JSON.stringify(b));
@@ -685,7 +685,7 @@ describe('補助的な確認', () => {
   it('包囲：1 部隊が 2 部隊と接敵すると 2 倍の速さで減る', () => {
     // 接触した状態から開始できるよう配置範囲の深さを広げた設定で確認。包囲の効き目だけを見るため、角度別ダメージは 1 倍にする（#167）
     const noAngle = { angleDamage: { side: 1, rear: 1 } };
-    const cfg = makeConfig({ deployDepth: 5, ...noAngle });
+    const cfg = makeConfig({ deployDepth: 5, damageMode: 'all', ...noAngle });
     const setup: BattleSetup = {
       player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 5 } }]),
       enemy: soloArmy([
@@ -701,12 +701,37 @@ describe('補助的な確認', () => {
     // 全員へ方式：a は b, c それぞれに 100/秒 → 5 秒で 500 ずつ
     expect(all.remaining.enemy).toBeCloseTo(1000, 0);
 
+    // 分ける方式（既定。#211）：a が倒れるまでの時間は同じで、b, c それぞれに 50/秒 → 5 秒で 250 ずつ
+    const split = runBattle(setup, makeConfig({ deployDepth: 5, ...noAngle }));
+    expect(split.time).toBeCloseTo(endTime, 6);
+    expect(split.remaining.enemy).toBeCloseTo(1500, 0);
+    const strengths = split.frames.at(-1)!.units.map((unit) => unit.strength);
+    expect(strengths[0]).toBeCloseTo(750, 0);
+    expect(strengths[1]).toBeCloseTo(750, 0);
+
     const single = runBattle(setup, makeConfig({ deployDepth: 5, damageMode: 'single', ...noAngle }));
     expect(single.time).toBeCloseTo(endTime, 6);
     // 向きも単一攻撃の対象 b と一致する。
     expect(single.frames[turnSteps].units.find((u) => u.id === 'P:a')!.heading).toBeCloseTo(2 * Math.PI / 3, 6);
     // 1 部隊だけ方式：a は先に処理される b だけを攻撃 → b が 500、c が 1000
     expect(single.remaining.enemy).toBeCloseTo(1500, 0);
+  });
+
+  it('分ける方式（#211）：兵種の倍率は、等分したあとに相手ごとに掛かる', () => {
+    const setup: BattleSetup = {
+      player: soloArmy([{ id: 'a', type: 'spear', pos: { x: 5, y: 5 } }]),
+      enemy: soloArmy([
+        { id: 'b', type: 'cavalry', pos: { x: 4.5, y: 5 + Math.sqrt(3) / 2 } },
+        { id: 'c', type: 'archer', pos: { x: 5.5, y: 5 + Math.sqrt(3) / 2 } },
+      ]),
+    };
+    const lost = (damageMode: 'split' | 'all') => {
+      const { frames } = runBattle(setup, makeConfig({ deployDepth: 5, damageMode, angleDamage: { side: 1, rear: 1 } }));
+      return ['E:b', 'E:c'].map((id) => 1000 - frames.at(-1)!.units.find((unit) => unit.id === id)!.strength);
+    };
+    const [cavalry, archer] = lost('split');
+    expect(cavalry / archer).toBeCloseTo(1.5 ** 2, 6);
+    lost('all').forEach((value, i) => expect(value).toBeCloseTo([cavalry, archer][i] * 2, 6));
   });
 
   it('味方と敵それぞれの移動判定距離を下回らない', () => {
@@ -1326,7 +1351,7 @@ describe('上下を反転した対戦の対称性', () => {
   it('ランダムな配置・兵種・経路・反応・武将・個性のミラー対戦も、両軍が丸めまで含めて上下対称に動く', () => {
     const random = seededRandom(62);
     for (let i = 0; i < 12; i++) {
-      const { sim, mismatch } = runMirrored(randomArmy(random), makeConfig({ damageMode: i % 2 ? 'single' : 'all' }));
+      const { sim, mismatch } = runMirrored(randomArmy(random), makeConfig({ damageMode: (['split', 'all', 'single'] as const)[i % 3] }));
       expect(mismatch, `${i} 件目`).toBeUndefined();
       expect(sim.result!.winner, `${i} 件目`).toBe('draw');
     }

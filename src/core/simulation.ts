@@ -315,9 +315,11 @@ export class Simulation {
       if (es.length === 0) continue;
       const target = this.pickCombatTarget(u, es);
       if (this.turnTowardEnemy(u, target)) continue;
-      const targets = cfg.damageMode === 'all' ? es : [target];
+      const targets = cfg.damageMode === 'single' ? [target] : es;
+      // 'split' では、与えるダメージを接敵中の敵で等分する（受ける側は、囲んだ敵の全員の分を受ける。#211）
+      const share = cfg.damageMode === 'split' ? targets.length : 1;
       for (const e of targets) {
-        const d = cfg.baseDamagePerSec * matchupMultiplier(u.type, e.type, cfg) * angleMultiplier({ pos: e.pos, side: e.side, heading: headingBeforeTurn.get(e)! }, u.pos, cfg) * dt;
+        const d = cfg.baseDamagePerSec * matchupMultiplier(u.type, e.type, cfg) * angleMultiplier({ pos: e.pos, side: e.side, heading: headingBeforeTurn.get(e)! }, u.pos, cfg) * dt / share;
         damage.set(e, (damage.get(e) ?? 0) + d);
       }
     }

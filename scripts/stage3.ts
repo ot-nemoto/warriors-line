@@ -54,7 +54,8 @@ function army(plan: Plan, side: 'player' | 'enemy'): ArmySetup {
 
 function run(setup: BattleSetup) {
   // 段階3 は 10 マスの盤面で調べた記録（docs/stage3-results.md）なので、プリセットを書いた 10 マスの盤面で動かす（#203）
-  return runBattle(setup, makeConfig({ fieldSize: PRESET_FIELD_SIZE }), COMMANDERS);
+  // ダメージ方式も、記録したときの「接敵中の全員へ」にする（#211）
+  return runBattle(setup, makeConfig({ fieldSize: PRESET_FIELD_SIZE, damageMode: 'all' }), COMMANDERS);
 }
 
 console.log('### 1. 個性の割り当て（プレイヤー側）と敵プリセットの対戦\n');
