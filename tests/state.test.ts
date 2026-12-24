@@ -283,6 +283,18 @@ describe('保存した作戦の読み込み', () => {
     expect(units[3].operation).toBe('defense');
     expect(plan.enemy.units[0].objective).toBe('frontRight');
   });
+
+  it('役割「予備」を保存して読み込める。前に保存した総攻撃の守り（守備）は、守備のまま（#216）', () => {
+    const saved = defaultPlan();
+    Object.assign(saved.army.units[0], { operation: 'reserve', objective: 'right' });
+    for (const unit of saved.enemy.units) if (unit.operation === 'reserve') unit.operation = 'defense';
+    stubStorage({ 'battle-formation:plan:v3': JSON.stringify(saved) });
+    const plan = loadPlan();
+    expect(plan.army.units[0].operation).toBe('reserve');
+    expect(plan.army.units[0]).not.toHaveProperty('objective');
+    expect(plan.strategies?.enemy).toEqual({ id: 'allOut', guards: 3 });
+    expect(plan.enemy.units.filter((unit) => unit.operation === 'defense')).toHaveLength(3);
+  });
 });
 
 describe('青と赤を同じように変える（#106）', () => {

@@ -5,17 +5,28 @@ import type { Vec } from './types';
  * 作戦。軍として、各武将（部隊）に「攻勢」か「守勢」かを指定する（#126）。
  * 個性（部隊の動き方の癖）とは別で、武将が何のために動くか（敵の本陣を目指すか、自軍の本陣を守るか）を決める。
  * 個性「迎撃」は、守勢の武将が、いつ迎え撃ちに出るかを決める（docs/decisions/0014-operations.md）。
+ * 予備（reserve。#216）は、攻めに出るまで守勢として動き、出たあとは攻勢・すり抜けとして動く。武将に渡すのは攻勢か守勢だけ（src/core/simulation.ts）。
  */
-export type Operation = 'offense' | 'defense';
+export type Operation = 'offense' | 'defense' | 'reserve';
 
 export interface OperationDefinition {
   name: string;
   description: string;
 }
 
+/** 予備の部隊が攻めに出るまで、残った自軍のだれにも敵が見えない時間が続く長さ（秒）。1〜10 秒で、総攻撃の勝ち数はほとんど変わらない（#216） */
+export const RESERVE_WAIT = 3;
+
+/** 予備の部隊が攻めに出るときの目標（#212 の「すり抜け」） */
+export const RESERVE_OBJECTIVE = 'slip' satisfies Objective;
+
+/** 予備の決まり（説明の文言に使う） */
+const RESERVE_RULE = `自軍の攻める部隊（正面・迂回）が全部倒れ、残った自軍のだれにも敵が見えないまま ${RESERVE_WAIT} 秒たつと、攻めに出て、すり抜けで敵の本陣へ向かう（守りには戻らない）。初めから攻める部隊がいなければ、攻めに出ない。`;
+
 export const OPERATIONS: Readonly<Record<Operation, OperationDefinition>> = Object.freeze({
   offense: { name: '攻勢', description: '敵の本陣を目指す（どこから攻め込むかは指示「目標」で決まる）。自軍の本陣へ向かう敵は、本陣に着く前に追いつけて、ほかに止める味方がいなければ、援護で止めに戻る（個性「援護」）。' },
   defense: { name: '守勢', description: '置いた位置（持ち場）で待ち、敵が見えていなければ前（敵の本陣の側）を、見えていればその敵の方を向いておき、敵が近づいたら迎え撃ちに出る。迎え撃ったあとは、前を向いたまま持ち場へ戻る（いつ出るかは個性「迎撃」で決まる）。' },
+  reserve: { name: '予備', description: `ふだんは守勢と同じ。${RESERVE_RULE}` },
 });
 
 /** 指定しないときの作戦 */
@@ -120,14 +131,15 @@ export function objectivePoint(objective: Objective, enemyGoal: Vec, fieldSize: 
  * - 正面：攻勢で、目標が本陣・本陣手前・すり抜け
  * - 迂回：攻勢で、目標が本陣左・右か本陣手前左・右
  * - 守備：守勢
+ * - 予備：予備（攻めに出るまでは守備と同じ。#216）
  */
-export type Role = 'frontal' | 'flank' | 'guard';
+export type Role = 'frontal' | 'flank' | 'guard' | 'reserve';
 
 export interface RoleDefinition {
   name: string;
   description: string;
   operation: Operation;
-  /** この役割で選べる目標（定義の順。先頭がこの役割の既定）。守備は目標がない */
+  /** この役割で選べる目標（定義の順。先頭がこの役割の既定）。守備・予備は目標がない */
   objectives: readonly Objective[];
 }
 
@@ -150,6 +162,12 @@ export const ROLES: Readonly<Record<Role, RoleDefinition>> = Object.freeze({
     operation: 'defense',
     objectives: Object.freeze([] as const),
   },
+  reserve: {
+    name: '予備',
+    description: `ふだんは守備と同じ（持ち場で待ち、近づいた敵を迎え撃つ）。${RESERVE_RULE}`,
+    operation: 'reserve',
+    objectives: Object.freeze([] as const),
+  },
 });
 
 /** 指定しないときの役割（作戦・目標が既定のときの役割） */
@@ -166,6 +184,7 @@ export function isRole(value: unknown): value is Role {
 /** 作戦 operation と目標 objective（指定がなければ既定）から、部隊の役割を出す */
 export function roleOf(operation: Operation | undefined, objective: Objective | undefined): Role {
   if (resolveOperation(operation) === 'defense') return 'guard';
+  if (operation === 'reserve') return 'reserve';
   return (ROLES.flank.objectives as readonly Objective[]).includes(resolveObjective(objective)) ? 'flank' : 'frontal';
 }
 

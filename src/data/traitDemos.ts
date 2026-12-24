@@ -87,7 +87,7 @@ const protectDemo: TraitDemo = {
   }),
   duration: 20,
   // 迎撃の距離は、見る部隊から測る（#135）。見る部隊が全滅したら描かない。迎撃は守勢にだけ効くので、攻勢では描かない（#140）
-  range: ({ operation, traits }, self) => (self && operation === 'defense' ? {
+  range: ({ operation, traits }, self) => (self && operation !== 'offense' ? {
     center: self, radius: PROTECT_RANGE[traits.protect ?? TRAITS.protect.defaultLevel], label: '迎え撃ちに出る距離（見る部隊から）',
   } : undefined),
   noRangeNote: '正面・迂回の盤面は、迎撃が効かない（本陣へ向かう敵を止めに戻るかは援護で決まる）ので、緑の円を描かない',

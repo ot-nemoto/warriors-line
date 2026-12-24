@@ -24,9 +24,10 @@ describe('作戦（#200）', () => {
   // s1 5.25・c1 6・s2 6.75・a1 7.5・s3 8.25・c2 9・s4 9.75
   const GUARDS = { c3: 'guard:base', a2: 'guard:base', a3: 'guard:base' };
 
-  it('総攻撃：守り以外の全部隊が正面・本陣', () => {
+  it('総攻撃：守り以外の全部隊が正面・本陣で、守りは予備（#216）', () => {
     expect(rolesById(applied('enemy', 'allOut', 3))).toEqual({
-      s1: 'frontal:base', s2: 'frontal:base', s3: 'frontal:base', s4: 'frontal:base', c1: 'frontal:base', a1: 'frontal:base', c2: 'frontal:base', ...GUARDS,
+      s1: 'frontal:base', s2: 'frontal:base', s3: 'frontal:base', s4: 'frontal:base', c1: 'frontal:base', a1: 'frontal:base', c2: 'frontal:base',
+      c3: 'reserve:base', a2: 'reserve:base', a3: 'reserve:base',
     });
   });
 
@@ -70,13 +71,15 @@ describe('作戦（#200）', () => {
     }
   });
 
-  it('守りの数を変えると、自軍の本陣に近い部隊から守備になる', () => {
-    const guardsOf = (guards: number) => Object.entries(rolesById(applied('enemy', 'allOut', guards))).filter(([, role]) => role === 'guard:base').map(([id]) => id).sort();
-    expect(guardsOf(0)).toEqual([]);
-    expect(guardsOf(1)).toEqual(['c3']);
-    expect(guardsOf(3)).toEqual(['a2', 'a3', 'c3']);
-    // 次に近いのは、本陣の真正面（7.5, 13）の a1
-    expect(guardsOf(4)).toEqual(['a1', 'a2', 'a3', 'c3']);
+  it('守りの数を変えると、自軍の本陣に近い部隊から守備（総攻撃は予備）になる', () => {
+    for (const [id, guard] of [['allOut', 'reserve:base'], ['centralBreak', 'guard:base']] as const) {
+      const guardsOf = (guards: number) => Object.entries(rolesById(applied('enemy', id, guards))).filter(([, role]) => role === guard).map(([unit]) => unit).sort();
+      expect(guardsOf(0)).toEqual([]);
+      expect(guardsOf(1)).toEqual(['c3']);
+      expect(guardsOf(3)).toEqual(['a2', 'a3', 'c3']);
+      // 次に近いのは、本陣の真正面（7.5, 13）の a1
+      expect(guardsOf(4)).toEqual(['a1', 'a2', 'a3', 'c3']);
+    }
   });
 
   it('青（自軍の本陣が下）でも、同じ配置なら同じ役割になる（左右は画面の左右）', () => {
@@ -96,8 +99,8 @@ describe('作戦（#200）', () => {
     expect(roles(3, 'flankBreak')).toEqual(['left', 'left', 'base']);
     expect(roles(2, 'flankBreak')).toEqual(['left', 'base']);
     expect(roles(1, 'flankBreak')).toEqual(['base']);
-    // 守りの数が部隊の数より多ければ、全部隊が守備
-    expect(strategyRoles(army(2).units, 'player', { id: 'allOut', guards: 5 }, cfg.fieldSize).map((role) => role.operation)).toEqual(['defense', 'defense']);
+    // 守りの数が部隊の数より多ければ、全部隊が守り（総攻撃は予備）
+    expect(strategyRoles(army(2).units, 'player', { id: 'allOut', guards: 5 }, cfg.fieldSize).map((role) => role.operation)).toEqual(['reserve', 'reserve']);
   });
 
   it('作戦は役割（作戦・目標）だけを入れ、部隊の位置・兵種・個性は変えない。既定の作戦・目標は持たない', () => {
@@ -115,7 +118,7 @@ describe('作戦（#200）', () => {
     expect(army.units.find((unit) => unit.id === 'c3')).not.toHaveProperty('objective');
   });
 
-  it('プリセットは、総攻撃と、守勢の部隊の数の守りで表せる（標準型 3・団子型 0・分散型 0）', () => {
+  it('プリセットは、総攻撃と、予備の部隊の数の守りで表せる（標準型 3・団子型 0・分散型 0）', () => {
     expect(Object.fromEntries(PRESETS.map((preset) => [preset.id, presetStrategy(preset.army)]))).toEqual({
       standard: { id: 'allOut', guards: 3 },
       dango: { id: 'allOut', guards: 0 },
