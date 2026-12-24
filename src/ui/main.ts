@@ -416,7 +416,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
     protect: '役割が「守備」の部隊',
     orders: '役割が「正面」「迂回」で、索敵時が「直進」以外の部隊',
-    onSight: '役割が「正面」「迂回」で、指示が「軽視」か、目標が本陣以外（地点に着いたあとから効く）の部隊',
+    onSight: '役割が「正面」「迂回」で、指示が「軽視」か、目標が本陣・すり抜け以外（地点に着いたあとから効く）の部隊',
   };
 
   /** 部隊の役割（保存した作戦・目標から出す。#199） */

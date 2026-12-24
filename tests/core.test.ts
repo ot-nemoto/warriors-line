@@ -1491,6 +1491,7 @@ describe('役割（#199）', () => {
     expect(roleOf(undefined, undefined)).toBe('frontal');
     expect(roleOf('offense', 'base')).toBe('frontal');
     expect(roleOf('offense', 'front')).toBe('frontal');
+    expect(roleOf('offense', 'slip')).toBe('frontal');
     for (const objective of ['left', 'right', 'frontLeft', 'frontRight'] as const) expect(roleOf('offense', objective), objective).toBe('flank');
     // 守勢は、目標によらず守備（前の版で、守勢の部隊に目標が残っていても）
     expect(roleOf('defense', undefined)).toBe('guard');

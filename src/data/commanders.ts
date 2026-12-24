@@ -3,7 +3,7 @@ import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
 import { FRONT_ARC_MAX, REAR_ARC_MIN } from '../core/simulation';
-import { DEFAULT_OBJECTIVE, objectivePoint, type Objective, type Operation } from '../core/operations';
+import { DEFAULT_OBJECTIVE, objectivePoint, OBJECTIVES, type Objective, type Operation } from '../core/operations';
 import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from './aims';
@@ -157,6 +157,7 @@ function winWith(fight: Fight, joiners: readonly Joiner[]): number {
  * - 一番効率：自分が加わると、相手の敵を倒しきるまでが一番縮む戦い（相性・当たる向き・着くまでの時間で変わる）
  * 向かう敵は、味方の相手の敵のうち、味方に一番ダメージを与えている敵（同じなら自分に近い敵）。
  * 攻勢の部隊は、自軍の本陣へ向かう敵（timeToOwnGoal）も、本陣に着く前に追いつけるなら、同じ並べ方で比べる（#176）。
+ * 目標「すり抜け」の部隊は、味方の戦いを助けに行かず、自軍の本陣へ向かう敵だけを止めに戻る（#212）。
  * 敵は見えている敵だけを数える。自分が交戦中のとき（自分の戦いを離れられないため）と、助けに行ける戦いがないときは選べない
  */
 function supportAlly(view: BattlefieldView): AimCandidate | undefined {
@@ -177,7 +178,7 @@ function supportAlly(view: BattlefieldView): AimCandidate | undefined {
     return false;
   };
   let best: Choice | undefined;
-  for (const ally of view.allies) {
+  for (const ally of slipsThrough(view) ? [] : view.allies) {
     if (!ally.engaged) continue;
     const fight = estimateFight(ally, view);
     if (!fight) continue;
@@ -317,6 +318,69 @@ function rushTo(view: BattlefieldView, goal: Vec, aim: string): AimCandidate['or
     if (best) return detour(best.point);
   }
   return direct;
+}
+
+/** 目標「すり抜け」の部隊か（#212。docs/decisions/0034-slip-through.md） */
+function slipsThrough(view: BattlefieldView): boolean {
+  return view.operation === 'offense' && view.objective === 'slip';
+}
+
+/** すり抜けで、敵の脇を通るときに、接敵する距離に足して空ける幅（マス） */
+const SLIP_ENEMY_MARGIN = 0.1;
+/** すり抜けで、戦っている味方の脇を通るときに空ける、中心間の距離（マス）。味方どうしが近づける距離（0.6 マス）より少し広くする */
+const SLIP_ALLY_CLEARANCE = 0.7;
+/** すり抜けで、道のそばの 1 部隊につき、道の長さに足す値（マス）。1 部隊を避けるために、ここまでは遠回りする */
+const SLIP_BLOCK_COST = 3;
+/** すり抜けで、道を変えるのに求める差（マス）。判断のたびに道が揺れないようにする（0.4 以下だと、団子型で両翼包囲に負け越した。0.5〜1 では大きく変わらない） */
+const SLIP_KEEP = 0.6;
+/** すり抜けで探す経由点の、縦横の間隔と、自分からの横のずれの上限（マス） */
+const SLIP_GRID = 0.5;
+const SLIP_SIDE = 4;
+/** すり抜けで、もう部隊のそばにいるときに、今より近づくとみなす差（マス） */
+const SLIP_CLOSER = 0.02;
+/** すり抜けで、選んでいた経由点に着いたとみなす距離（マス） */
+const SLIP_REACHED = 0.1;
+
+/**
+ * 目標「すり抜け」での、敵の本陣への向かい方（#212）：見えている敵と、戦っている味方の脇を抜けて、敵の本陣へ急ぐ（反応「通り抜ける」）。
+ * rushTo と違い、敵の本陣の周りの敵（守備）も、敵が反応する距離ではなく接敵する距離だけ空けて避ける。戦っている部隊は動けないので、脇を通れるため。
+ * - 道の値＝本陣の円の縁までの道の長さ＋道のそばの部隊の数×SLIP_BLOCK_COST。もうそばにいる部隊は、今より近づく道だけを数える
+ * - まっすぐの道のそばに部隊がいなければ、まっすぐ向かう
+ * - いれば、前に並べた経由点を 1 つ通る道のうち、値が一番小さい道を選ぶ。まっすぐの道か、選んでいた経由点の道より SLIP_KEEP 以上よいときだけ変える
+ */
+function slipToGoal(view: BattlefieldView): AimCandidate['order'] {
+  const { self, enemyGoal: goal } = view;
+  const direct: AimCandidate['order'] = { intent: { kind: 'goal' }, path: [goal], reaction: 'pass' };
+  const obstacles = [
+    ...view.enemies.map((enemy) => ({ pos: enemy.pos, clearance: view.combat.contactDistance + SLIP_ENEMY_MARGIN })),
+    ...view.allies.filter((ally) => ally.engaged).map((ally) => ({ pos: ally.pos, clearance: SLIP_ALLY_CLEARANCE })),
+  ].map(({ pos, clearance }) => ({ pos, clearance: Math.min(clearance, dist(pos, self.pos) - SLIP_CLOSER) }));
+  const legCost = (from: Vec, to: Vec) =>
+    dist(from, to) + SLIP_BLOCK_COST * obstacles.filter(({ pos, clearance }) => segmentDistance(pos, from, to).distance < clearance).length;
+  // 本陣の円の縁に入れば勝ちなので、最後の区間は縁までで見る（中心まで見ると、中心の近くの守備は、どこを通っても避けられないことになる。PR #215 のレビュー）
+  const goalCost = (from: Vec) => {
+    const length = dist(from, goal);
+    const rest = length > 0 ? Math.min((view.combat.goalRadius ?? 0) / length, 1) : 0;
+    return legCost(from, { x: goal.x + (from.x - goal.x) * rest, y: goal.y + (from.y - goal.y) * rest });
+  };
+  const viaCost = (point: Vec) => legCost(self.pos, point) + goalCost(point);
+  const straight = goalCost(self.pos);
+  if (straight <= Math.max(dist(self.pos, goal) - (view.combat.goalRadius ?? 0), 0) + EPS) return direct;
+
+  let best: { cost: number; point?: Vec } = { cost: straight - SLIP_KEEP };
+  const current = view.currentIntent;
+  if (current?.kind === 'move' && view.currentAim === 'raid' && dist(current.point, self.pos) > SLIP_REACHED) {
+    const cost = viaCost(current.point) - SLIP_KEEP;
+    if (cost < best.cost) best = { cost, point: current.point };
+  }
+  for (let y = Math.ceil(self.pos.y / SLIP_GRID) * SLIP_GRID; y <= view.fieldSize - SLIP_GRID; y += SLIP_GRID) {
+    for (let x = SLIP_GRID * 2; x <= view.fieldSize - SLIP_GRID * 2; x += SLIP_GRID) {
+      if (Math.abs(x - self.pos.x) > SLIP_SIDE) continue;
+      const cost = viaCost({ x, y });
+      if (cost < best.cost - EPS) best = { cost, point: { x, y } };
+    }
+  }
+  return best.point ? { intent: { kind: 'move', point: best.point }, path: [best.point, goal], reaction: 'pass' } : direct;
 }
 
 /** 点 p から線分 a–b までの距離と、線分の上での位置（0 が a、1 が b） */
@@ -627,7 +691,7 @@ function lureAim(view: BattlefieldView): AimCandidate | undefined {
  *   「忠実」なら、目標の地点に着いたあとから（目標が本陣なら地点がないので、本陣に着くまで効かない。#172）
  *   （#158 では、着いたあとを個性「到達後」で決めていたが、段階が索敵時と重なるのでなくした。#170）
  * - そうでなければ、指示「目標」が本陣以外で、まだ地点に着いていなければ「目標の地点へ向かう」（地点を経由して敵の本陣へ。#148）、
- *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal）
+ *   着いていれば（目標が本陣なら）「敵の本陣を目指す」（rushGoal。目標が「すり抜け」なら slipToGoal。#212）
  */
 function offenseAim(view: BattlefieldView): AimCandidate {
   const onSight = view.traits.orders === 'disregard' || view.objectiveReached ? onSightAim(view) : undefined;
@@ -635,7 +699,7 @@ function offenseAim(view: BattlefieldView): AimCandidate {
   // 目標の地点に着いたか（objectiveReached）は、地点のある目標でだけ true になる。目標が本陣なら、ずっと着く前
   const point = view.objectiveReached ? undefined : objectivePoint(view.objective, view.enemyGoal, view.fieldSize);
   if (point) return { aim: 'objective', score: AIM_SCORE.base, order: rushTo(view, point, 'objective') };
-  return { aim: 'raid', score: AIM_SCORE.base, order: rushGoal(view) };
+  return { aim: 'raid', score: AIM_SCORE.base, order: slipsThrough(view) ? slipToGoal(view) : rushGoal(view) };
 }
 
 /** 部隊の基本の狙い。作戦が「守勢」なら「持ち場を守る」、「攻勢」なら指示「目標」で決まる狙い（offenseAim） */
@@ -667,12 +731,12 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊が本陣へ向かう敵を止めに戻るかは援護で決まる。#176）
  * - 指示は、攻勢で、索敵時が「直進」以外の部隊だけで効く（直進なら、敵に反応しないので忠実と同じ）
- * - 索敵時は、攻勢で、指示が「軽視」か、目標が本陣以外（地点に着いたあとから効く）の部隊だけで効く（#172）
+ * - 索敵時は、攻勢で、指示が「軽視」か、目標に地点がある（本陣・すり抜け以外。地点に着いたあとから効く）の部隊だけで効く（#172）
  */
 export function traitInEffect(traits: Traits, operation: Operation, id: TraitId, objective: Objective = DEFAULT_OBJECTIVE): boolean {
   if (id === 'protect') return operation === 'defense';
   if (id === 'orders') return operation === 'offense' && traits.onSight !== 'proceed';
-  if (id === 'onSight') return operation === 'offense' && (traits.orders === 'disregard' || objective !== DEFAULT_OBJECTIVE);
+  if (id === 'onSight') return operation === 'offense' && (traits.orders === 'disregard' || OBJECTIVES[objective].offset !== undefined);
   return true;
 }
 

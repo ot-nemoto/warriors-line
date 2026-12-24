@@ -41,18 +41,19 @@ export function operationErrors(value: unknown, unitId: string): string[] {
 
 /**
  * 目標。攻勢の部隊に、作戦と同じく人が指示する、敵の本陣の周りの地点（#148。docs/decisions/0018-offense-target-points.md）。
- * 本陣以外を選んだ部隊は、その地点を経由して敵の本陣へ入る。守勢の部隊には効かない。
+ * 地点のある目標を選んだ部隊は、その地点を経由して敵の本陣へ入る。守勢の部隊には効かない。
  * 地点は、武将に見せる盤面（自軍の本陣が下、敵の本陣が上）で、敵の本陣から横に side、手前に back ずらした地点。
  * 武将に見せる盤面は上下だけを反転するので、どちらの軍でも、左（side が負）は画面の左になる。
+ * すり抜け（slip）は地点がなく、本陣と同じく敵の本陣へ向かうが、味方の戦いを助けに行かず、戦っている部隊の脇を抜ける道を選ぶ（#212。docs/decisions/0034-slip-through.md）
  */
-export type Objective = 'base' | 'left' | 'right' | 'front' | 'frontLeft' | 'frontRight';
+export type Objective = 'base' | 'left' | 'right' | 'front' | 'frontLeft' | 'frontRight' | 'slip';
 
 export interface ObjectiveDefinition {
   name: string;
   description: string;
   /**
    * 敵の本陣からのずれ。side は横の向き（-1 が左、1 が右、0 はずらさない）で、ずらす距離は盤面の広さで決まる（objectiveSide）。
-   * back は手前へのずれ（マス）。本陣はずれがない（地点なし）
+   * back は手前へのずれ（マス）。本陣とすり抜けはずれがない（地点なし）
    */
   offset?: { side: -1 | 0 | 1; back: number };
 }
@@ -81,6 +82,7 @@ export const OBJECTIVES: Readonly<Record<Objective, ObjectiveDefinition>> = Obje
   front: { name: '本陣手前', description: `敵の本陣の手前（${OBJECTIVE_FRONT_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: 0, back: OBJECTIVE_FRONT_BACK } },
   frontLeft: { name: '本陣手前左', description: `敵の本陣の手前の左（左に ${SIDE} マス・手前に ${OBJECTIVE_FRONT_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: -1, back: OBJECTIVE_FRONT_BACK } },
   frontRight: { name: '本陣手前右', description: `敵の本陣の手前の右（右に ${SIDE} マス・手前に ${OBJECTIVE_FRONT_BACK} マス）を経由して、敵の本陣へ入る。`, offset: { side: 1, back: OBJECTIVE_FRONT_BACK } },
+  slip: { name: 'すり抜け', description: '敵の本陣へ直接向かう。味方の戦いを助けに行かず、敵と、戦っている味方の脇を抜ける（自軍の本陣へ向かう敵は、止めに戻る）。' },
 });
 
 /** 指定しないときの目標 */
@@ -104,7 +106,7 @@ export function resolveObjective(value: Objective | undefined): Objective {
 
 /**
  * 目標 objective の地点。武将に見せる盤面（一辺 fieldSize）で、敵の本陣 enemyGoal（自軍の本陣より上）からずらした地点。
- * 本陣なら undefined（地点なし）
+ * 本陣・すり抜けなら undefined（地点なし）
  */
 export function objectivePoint(objective: Objective, enemyGoal: Vec, fieldSize: number): Vec | undefined {
   const offset = OBJECTIVES[objective].offset;
@@ -115,7 +117,7 @@ export function objectivePoint(objective: Objective, enemyGoal: Vec, fieldSize: 
  * 役割（#199。docs/decisions/0029-unit-roles.md）。部隊ごとに人が選ぶ、その部隊が何をするか。
  * 軍全体で選ぶ作戦（#200）と名前がぶつからないよう、部隊ごとに選ぶものは役割と呼ぶ。
  * 保存するデータは作戦（operation）と目標（objective）のままで、役割はそこから出す（roleOf）。
- * - 正面：攻勢で、目標が本陣か本陣手前
+ * - 正面：攻勢で、目標が本陣・本陣手前・すり抜け
  * - 迂回：攻勢で、目標が本陣左・右か本陣手前左・右
  * - 守備：守勢
  */
@@ -132,9 +134,9 @@ export interface RoleDefinition {
 export const ROLES: Readonly<Record<Role, RoleDefinition>> = Object.freeze({
   frontal: {
     name: '正面',
-    description: '敵の本陣を正面から目指す（目標で、まっすぐ向かうか、本陣の手前を経由するかを選ぶ）。自軍の本陣へ向かう敵は、本陣に着く前に追いつけて、ほかに止める味方がいなければ、援護で止めに戻る（個性「援護」）。',
+    description: '敵の本陣を正面から目指す（目標で、まっすぐ向かうか、本陣の手前を経由するか、戦っている部隊の脇をすり抜けるかを選ぶ）。自軍の本陣へ向かう敵は、本陣に着く前に追いつけて、ほかに止める味方がいなければ、援護で止めに戻る（個性「援護」）。',
     operation: 'offense',
-    objectives: Object.freeze(['base', 'front'] as const),
+    objectives: Object.freeze(['base', 'front', 'slip'] as const),
   },
   flank: {
     name: '迂回',

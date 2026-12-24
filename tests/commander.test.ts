@@ -15,6 +15,7 @@ import {
   type Commander,
   type Objective,
   type Operation,
+  type Side,
   type TraitLevel,
   type TraitSetup,
   type OrderIntent,
@@ -966,6 +967,7 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
       front: { x: 5, y: 7 },
       frontLeft: { x: 1, y: 7 },
       frontRight: { x: 9, y: 7 },
+      slip: undefined,
     });
   });
 
@@ -977,6 +979,7 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
       front: { x: 7.5, y: 12 },
       frontLeft: { x: 1.5, y: 12 },
       frontRight: { x: 13.5, y: 12 },
+      slip: undefined,
     });
   });
 
@@ -998,6 +1001,58 @@ describe('指示「目標」（#148）：攻勢の部隊が、敵の本陣の周
     const via = order?.intent.kind === 'move' ? order.intent.point : undefined;
     expect(via).toEqual({ x: 4.5, y: 5 });
     expect(order?.path).toEqual([via, { x: 5, y: 7 }, ENEMY_GOAL]);
+  });
+
+  describe('すり抜け（#212）', () => {
+    const fighter = (id: string, side: Side, x: number, y: number, engaged = true): UnitView => ({
+      id, side, type: 'spear', pos: { x, y }, heading: side === 'player' ? Math.PI / 2 : -Math.PI / 2, strength: 1000, engaged, contacted: engaged, moving: !engaged,
+    });
+    // 目の前で、味方と敵が戦っている
+    const front = [fighter('P:a', 'player', 5, 3.5), fighter('E:a', 'enemy', 5, 4.5)];
+    /** 点 p から、自分の位置と経路を結んだ道までの距離 */
+    const clearance = (p: { x: number; y: number }, path: { x: number; y: number }[]) => {
+      let from = self.pos;
+      let best = Infinity;
+      for (const to of path) {
+        for (let i = 0; i <= 100; i++) best = Math.min(best, dist(p, { x: from.x + ((to.x - from.x) * i) / 100, y: from.y + ((to.y - from.y) * i) / 100 }));
+        from = to;
+      }
+      return best;
+    };
+
+    it('道が空いていれば、地点を経由せずに敵の本陣へ向かう', () => {
+      expect(decide('slip')).toEqual({ aim: 'raid', intent: { kind: 'goal' }, path: [ENEMY_GOAL], reaction: 'pass' });
+    });
+
+    it('味方の戦いを助けに行かず、接敵しない幅を空けて脇を抜ける（目標が本陣なら助けに行く）', () => {
+      expect(decide('base', { units: front })?.aim).toBe('support');
+      const order = decide('slip', { units: front });
+      expect(order).toMatchObject({ aim: 'raid', intent: { kind: 'move' }, reaction: 'pass' });
+      expect(order?.path).toHaveLength(2);
+      expect(order?.path.at(-1)).toEqual(ENEMY_GOAL);
+      expect(clearance(front[0].pos, order!.path)).toBeGreaterThanOrEqual(0.7 - 1e-3);
+      expect(clearance(front[1].pos, order!.path)).toBeGreaterThanOrEqual(1.1 - 1e-3);
+    });
+
+    it.each([14, 14.5])('先頭が本陣の前の守備（y = %s）と戦っているあいだに、後ろの部隊が脇を抜けて本陣に着く（PR #215 のレビュー）', (y) => {
+      const unit = (id: string, at: number) => ({ id, type: 'spear' as const, pos: { x: 7.5, y: at }, commanderId: G, objective: 'slip' as const });
+      const result = runBattle({
+        player: soloArmy([unit('first', 3), unit('second', 1.5)]),
+        enemy: soloArmy([{ id: 'guard', type: 'spear', pos: { x: 7.5, y }, commanderId: G, operation: 'defense' }]),
+      }, makeFieldConfig(), COMMANDERS);
+      expect(result).toMatchObject({ winner: 'player', reason: 'goal' });
+      expect(result.events.some((e) => e.kind === 'contact' && [e.a, e.b].includes('P:first'))).toBe(true);
+      expect(result.events.some((e) => e.kind === 'contact' && [e.a, e.b].includes('P:second'))).toBe(false);
+    });
+
+    it('自軍の本陣へ向かう敵は、止めに戻る', () => {
+      expect(decide('slip', { units: [fighter('E:b', 'enemy', 4, 4, false)].map((u) => ({ ...u, heading: Math.atan2(-4, 1) })) })).toMatchObject({ aim: 'support', intent: { kind: 'attack', target: 'E:b' } });
+    });
+
+    it('地点がないので、索敵時は、指示が「軽視」のときだけ効く', () => {
+      expect(traitInEffect(resolveTraits({ onSight: 'attack' }), 'offense', 'onSight', 'slip')).toBe(false);
+      expect(traitInEffect(resolveTraits({ onSight: 'attack', orders: 'disregard' }), 'offense', 'onSight', 'slip')).toBe(true);
+    });
   });
 
   it('守勢の部隊には効かない', () => {

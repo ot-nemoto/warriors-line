@@ -27,7 +27,7 @@ export const STRATEGIES: Readonly<Record<StrategyId, StrategyDefinition>> = Obje
   centralBreak: {
     name: '中央突破',
     victory: '本陣到達',
-    description: '守り以外の全部隊が、敵の本陣の手前を経由して敵の本陣を目指す。経由する地点を一つにそろえて、まとまったまま中央を押し通る（部隊は動かさないので、中央にまとめた配置で使う）。',
+    description: '守り以外の全部隊が、正面から敵の本陣へ最短で急ぐ。先頭の部隊が敵を止めているあいだに、後ろの部隊が脇をすり抜けて敵の本陣に入る（部隊は動かさないので、中央にまとめた配置で使う）。',
     usesGuards: true,
   },
   doubleEnvelopment: {
@@ -111,7 +111,7 @@ export function strategyRoles(units: readonly UnitSetup[], side: Side, strategy:
   };
   switch (strategy.id) {
     case 'centralBreak':
-      flank(attackers, 'front');
+      flank(attackers, 'slip');
       break;
     case 'doubleEnvelopment': {
       // 左右に同じ数ずつ回し、正面に 1 部隊は残す

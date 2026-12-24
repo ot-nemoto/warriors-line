@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makeConfig, roleOf, type ArmySetup, type Side, type UnitSetup } from '../src/core';
-import { GENERAL_ID } from '../src/data/commanders';
+import { makeConfig, roleOf, runBattle, type ArmySetup, type Side, type UnitSetup } from '../src/core';
+import { COMMANDERS, GENERAL_ID } from '../src/data/commanders';
 import { PRESETS } from '../src/data/presets';
 import { applyStrategy, presetStrategy, strategyLabel, strategyRoles, STRATEGY_IDS, type StrategyId } from '../src/data/strategies';
 import { presetArmy } from '../src/ui/state';
@@ -30,10 +30,21 @@ describe('作戦（#200）', () => {
     });
   });
 
-  it('中央突破：守り以外の全部隊が正面・本陣手前', () => {
+  it('中央突破：守り以外の全部隊が正面・すり抜け（#212）', () => {
     expect(rolesById(applied('enemy', 'centralBreak', 3))).toEqual({
-      s1: 'frontal:front', s2: 'frontal:front', s3: 'frontal:front', s4: 'frontal:front', c1: 'frontal:front', a1: 'frontal:front', c2: 'frontal:front', ...GUARDS,
+      s1: 'frontal:slip', s2: 'frontal:slip', s3: 'frontal:slip', s4: 'frontal:slip', c1: 'frontal:slip', a1: 'frontal:slip', c2: 'frontal:slip', ...GUARDS,
     });
+  });
+
+  it('中央突破は、後ろの部隊が脇をすり抜けて、両翼包囲より先に敵の本陣に着く（団子型・守り 3 対 4。#212）', () => {
+    const run = (objective?: 'front') => {
+      const player = applied('player', 'centralBreak', 3, 'dango');
+      if (objective) for (const unit of player.units) if (unit.objective === 'slip') unit.objective = objective;
+      return runBattle({ player, enemy: applied('enemy', 'doubleEnvelopment', 4, 'dango') }, cfg, COMMANDERS);
+    };
+    expect(run()).toMatchObject({ winner: 'player', reason: 'goal' });
+    // 前の中央突破（本陣手前を経由）では、先に本陣へ入られる
+    expect(run('front')).toMatchObject({ winner: 'enemy', reason: 'goal' });
   });
 
   it('両翼包囲：左端の 2 部隊が迂回・本陣左、右端の 2 部隊が迂回・本陣右、残りは正面', () => {
