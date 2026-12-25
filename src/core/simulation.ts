@@ -1,6 +1,6 @@
 import { battlefieldViewFor, combatRulesOf, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
-import { OBJECTIVE_REACH, objectivePoint, resolveObjective, resolveOperation, type Objective, type Operation } from './operations';
+import { OBJECTIVE_REACH, objectivePoint, RESERVE_OBJECTIVE, RESERVE_WAIT, resolveObjective, resolveOperation, type Objective, type Operation } from './operations';
 import { resolveTraits, type Traits } from './traits';
 import { add, dist, headingOf, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
 import type {
@@ -51,6 +51,8 @@ export type BattleEvent =
   | { time: number; kind: 'reactStart'; unit: string; target: string; reaction: Reaction; source?: 'ripple' }
   | { time: number; kind: 'reactEnd'; unit: string; target: string; why: 'destroyed' | 'lost' }
   | { time: number; kind: 'goal'; unit: string }
+  /** 予備の部隊が攻めに出た（#216） */
+  | { time: number; kind: 'sortie'; unit: string }
   | { time: number; kind: 'order'; unit: string; aim?: string; intent: OrderIntent; reaction: Reaction };
 
 export type MarchEvent = { time: number; unit: string } & (
@@ -83,8 +85,10 @@ interface UnitState {
   detour: { blocker: UnitState; direction: 1 | -1 } | null;
   /** 部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
-  /** 部隊の作戦（指定がなければ攻勢） */
-  operation: Operation;
+  /** 部隊の作戦（指定がなければ攻勢）。予備は、攻めに出るまで守勢、出たあとは攻勢（#216） */
+  operation: Exclude<Operation, 'reserve'>;
+  /** まだ攻めに出ていない予備の部隊か（#216） */
+  reserve: boolean;
   /** 部隊の目標（指定がなければ本陣） */
   objective: Objective;
   /** 目標の地点に一度でも着いたか（武将の判断のときに確かめる） */
@@ -137,6 +141,8 @@ export class Simulation {
   /** 接敵の開始ステップ（キー：両部隊の内部ID） */
   private contactStart = new Map<string, number>();
   private readonly contacted = new Set<string>();
+  /** 予備のいる軍で、攻勢の部隊がいなくなり、残った部隊のだれにも敵が見えなくなった時刻（#216） */
+  private readonly quietSince: Partial<Record<Side, number>> = {};
   private readonly waypointArrivals = new Map<string, Map<string, number>>();
   private readonly arrivalTargets = new Map<string, Set<string>>();
   private readonly marchingTo = new Map<UnitState, number>();
@@ -182,6 +188,7 @@ export class Simulation {
     for (const unit of army.units) {
       const commander = unit.commanderId === undefined ? undefined : this.commanders[unit.commanderId];
       const id = qualify(side, unit.id);
+      const role = resolveOperation(unit.operation);
       if (commander) this.commanded.add(id);
       // 武将の付いた部隊は、開戦時（最初のステップ）の判断で経路と反応が決まる。
       const path = commander ? [] : unit.path.map((point) => ({ ...point, ...this.toInner(point) }));
@@ -206,7 +213,8 @@ export class Simulation {
         targetFromRipple: false,
         detour: null,
         traits: resolveTraits(unit.traits),
-        operation: resolveOperation(unit.operation),
+        operation: role === 'reserve' ? 'defense' : role,
+        reserve: role === 'reserve',
         objective: resolveObjective(unit.objective),
         objectiveReached: false,
         ...(commander && { commander }),
@@ -346,6 +354,8 @@ export class Simulation {
       return this.finish(winner, 'annihilation');
     }
 
+    this.releaseReserves(t);
+
     // 4. 武将の判断（一定の間隔と、接敵・撃破が起きたステップ）
     const decisionSteps = Math.max(1, Math.round(cfg.commanderDecisionInterval / dt));
     if (this.steps % decisionSteps === 0 || this.events.length > eventCount) this.commandUnits(t);
@@ -409,6 +419,34 @@ export class Simulation {
         ...(u.orderIntent?.kind === 'attack' && { target: u.orderIntent.target }),
       }),
     };
+  }
+
+  /**
+   * 予備の部隊を攻めに出す（#216。docs/decisions/0035-reserve.md）。
+   * 戦闘の始めに攻勢の部隊がいた軍で、その部隊が全部倒れ、残った部隊のだれの索敵範囲にも敵がいないまま RESERVE_WAIT 秒たったら、
+   * 残った予備の部隊が全員、攻勢・すり抜けに変わる。出来事に残すので、同じステップで武将が判断し直す
+   */
+  private releaseReserves(t: number): void {
+    for (const side of ['player', 'enemy'] as const) {
+      const own = this.alive(side);
+      if (!own.some((u) => u.reserve) || !this.units.some((u) => u.side === side && u.operation === 'offense')) continue;
+      const foes = this.alive(side === 'player' ? 'enemy' : 'player');
+      const quiet = own.every((u) => u.operation !== 'offense' &&
+        foes.every((e) => dist(u.pos, e.pos) > this.cfg.sightRange[u.traits.sight] + EPS));
+      if (!quiet) {
+        delete this.quietSince[side];
+        continue;
+      }
+      const since = this.quietSince[side] ??= t;
+      if (t - since < RESERVE_WAIT - EPS) continue;
+      for (const u of own) {
+        if (!u.reserve) continue;
+        u.reserve = false;
+        u.operation = 'offense';
+        u.objective = RESERVE_OBJECTIVE;
+        this.events.push({ time: t, kind: 'sortie', unit: u.id });
+      }
+    }
   }
 
   /** 武将の付いた部隊の指示を決め直す。全員が同じ時点の戦場の様子を見て決める */

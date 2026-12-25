@@ -48,7 +48,7 @@ export interface UnitSetup {
   traits?: TraitSetup;
   /** 部隊（武将）の作戦。指定しなければ攻勢（src/core/operations.ts） */
   operation?: Operation;
-  /** 攻勢の部隊の目標（敵の本陣の周りの地点）。指定しなければ本陣。守勢の部隊には効かない（src/core/operations.ts） */
+  /** 攻勢の部隊の目標（敵の本陣の周りの地点）。指定しなければ本陣。守勢・予備の部隊には効かない（src/core/operations.ts） */
   objective?: Objective;
 }
 

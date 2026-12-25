@@ -21,7 +21,7 @@ export const STRATEGIES: Readonly<Record<StrategyId, StrategyDefinition>> = Obje
   allOut: {
     name: '総攻撃',
     victory: '本陣到達',
-    description: '守り以外の全部隊が、正面から敵の本陣を目指す。数で押し切り、1 部隊でも敵の本陣に着けば勝つ。',
+    description: '守り以外の全部隊が、正面から敵の本陣を目指す。数で押し切り、1 部隊でも敵の本陣に着けば勝つ。守りは予備で、攻める部隊が全部倒れて敵も見えなくなったら、残った全員で敵の本陣へ攻めに出る。',
     usesGuards: true,
   },
   centralBreak: {
@@ -87,10 +87,11 @@ interface RoleAssignment {
 
 const FRONTAL: RoleAssignment = { operation: 'offense', objective: 'base' };
 const GUARD: RoleAssignment = { operation: 'defense', objective: 'base' };
+const RESERVE: RoleAssignment = { operation: 'reserve', objective: 'base' };
 
 /**
  * 作戦 strategy で、軍 side（盤面の一辺 fieldSize）の部隊に入れる役割（部隊と同じ順）。
- * - 自軍の本陣に近い順に、守りの数だけ守備にする（専守防衛は全員）
+ * - 自軍の本陣に近い順に、守りの数だけ守備にする（専守防衛は全員。総攻撃は、守備の代わりに予備。#216）
  * - 残りの攻める部隊を、横の位置の小さい順（画面の左から）に並べ、端から何部隊目かで左右を決める
  *   （盤面を 3 等分すると、中央にまとめた配置で左右が空になるため）
  * - 回り込む部隊を取ると正面が残らないときは、正面が 1 部隊は残るように減らす
@@ -104,7 +105,7 @@ export function strategyRoles(units: readonly UnitSetup[], side: Side, strategy:
     Math.hypot(a.unit.pos.x - ownBase.x, a.unit.pos.y - ownBase.y) - Math.hypot(b.unit.pos.x - ownBase.x, b.unit.pos.y - ownBase.y) ||
     a.unit.pos.x - b.unit.pos.x || a.index - b.index);
   const guards = STRATEGIES[strategy.id].usesGuards ? Math.min(clampGuards(strategy.guards), units.length) : units.length;
-  for (const { index } of byBase.slice(0, guards)) roles[index] = GUARD;
+  for (const { index } of byBase.slice(0, guards)) roles[index] = strategy.id === 'allOut' ? RESERVE : GUARD;
   const attackers = byBase.slice(guards).sort((a, b) => a.unit.pos.x - b.unit.pos.x || a.index - b.index);
   const flank = (list: typeof attackers, objective: Objective) => {
     for (const { index } of list) roles[index] = { operation: 'offense', objective };
@@ -152,10 +153,10 @@ export function applyStrategy(army: ArmySetup, side: Side, strategy: Pick<ArmySt
 }
 
 /**
- * プリセットの軍 army を表す作戦：総攻撃と、守勢の部隊の数を守りの数にしたもの（どのプリセットも、守勢の部隊は自軍の本陣に近い部隊）
+ * プリセットの軍 army を表す作戦：総攻撃と、予備の部隊の数を守りの数にしたもの（どのプリセットも、予備の部隊は自軍の本陣に近い部隊）
  */
 export function presetStrategy(army: ArmySetup): ArmyStrategy {
-  return { id: 'allOut', guards: Math.min(army.units.filter((unit) => unit.operation === 'defense').length, MAX_GUARDS) };
+  return { id: 'allOut', guards: Math.min(army.units.filter((unit) => unit.operation === 'reserve').length, MAX_GUARDS) };
 }
 
 /** 作戦の表示名。カスタムなら「カスタム（元：<作戦名>）」、作戦がなければ「なし（部隊ごと）」 */

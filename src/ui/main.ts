@@ -166,7 +166,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
             </div>
           </div>
           <h3 class="army-heading" id="army-heading">両軍の部隊</h3>
-          <p class="small">決めるのは、両軍の作戦と、部隊の数・兵種・配置・役割・目標・個性です。作戦を選ぶと、配置の場所に応じて各部隊の役割と目標が入ります。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、役割が正面（既定）か迂回なら敵の本陣を（目標を選べば、敵の本陣の周りの地点を経由して）目指し、守備なら自軍の本陣の前を守ります。</p>
+          <p class="small">決めるのは、両軍の作戦と、部隊の数・兵種・配置・役割・目標・個性です。作戦を選ぶと、配置の場所に応じて各部隊の役割と目標が入ります。青（味方）と赤（敵）は同じように変えられます。戦闘が始まると、全部隊が同じ武将の判断で動き、役割が正面（既定）か迂回なら敵の本陣を（目標を選べば、敵の本陣の周りの地点を経由して）目指し、守備なら自軍の本陣の前を守ります。予備は、攻める部隊がいなくなるまで守り、そのあと攻めに出ます。</p>
           <div class="setup-tabs" role="tablist" aria-labelledby="army-heading">
             ${SIDES.map((key) => `<button type="button" role="tab" id="tab-${key}" data-setup-tab="${key}"
               aria-controls="setup-${key}">${setupTabs[key]}</button>`).join('')}
@@ -414,7 +414,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
-    protect: '役割が「守備」の部隊',
+    protect: '役割が「守備」「予備」の部隊',
     orders: '役割が「正面」「迂回」で、索敵時が「直進」以外の部隊',
     onSight: '役割が「正面」「迂回」で、指示が「軽視」か、目標が本陣・すり抜け以外（地点に着いたあとから効く）の部隊',
   };
@@ -430,7 +430,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     }));
     return `<div class="setting-row operation-control"><span class="setting-name" id="${prefix}-role">役割</span>
       ${segmented(`${prefix}-role`, 'role', options, current)}
-      <p class="small trait-description">${current === undefined ? '部隊ごとに、正面・迂回・守備のどれを受け持つかを決める。' : `<strong>${esc(ROLES[current].name)}</strong>：${esc(ROLES[current].description)}`}</p>
+      <p class="small trait-description">${current === undefined ? '部隊ごとに、正面・迂回・守備・予備のどれを受け持つかを決める。' : `<strong>${esc(ROLES[current].name)}</strong>：${esc(ROLES[current].description)}`}</p>
     </div>`;
   }
 
@@ -800,11 +800,11 @@ const WINNER_LABEL = { player: 'プレイヤーの勝利', enemy: '敵の勝利'
 // 倍率表示の「×1」は観戦用に調整した基準再生速度。
 const NORMAL_PLAYBACK_RATE = 0.65;
 
-/** 行動履歴に並べる出来事：武将の指示の変更 */
-type HistoryEvent = Extract<BattleEvent, { kind: 'order' }>;
+/** 行動履歴に並べる出来事：武将の指示の変更と、予備の部隊が攻めに出たこと（#216） */
+type HistoryEvent = Extract<BattleEvent, { kind: 'order' | 'sortie' }>;
 
 function historyEvents(result: { events: BattleEvent[] }): HistoryEvent[] {
-  return result.events.filter((event): event is HistoryEvent => event.kind === 'order');
+  return result.events.filter((event): event is HistoryEvent => event.kind === 'order' || event.kind === 'sortie');
 }
 
 function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: number) {
@@ -825,6 +825,7 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
   }
 
   function historyLabel(event: HistoryEvent): string {
+    if (event.kind === 'sortie') return '予備：攻める部隊がいなくなり、敵も見えないので、攻めに出る';
     const aim = aimLabel(event.aim);
     return `${aim ? `狙い：${aim}・` : ''}指示：${intentLabel(event.intent)}・索敵時は「${REACTION_LABEL[event.reaction]}」`;
   }

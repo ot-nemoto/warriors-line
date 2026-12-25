@@ -3,7 +3,7 @@ import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
 import { FRONT_ARC_MAX, REAR_ARC_MIN } from '../core/simulation';
-import { DEFAULT_OBJECTIVE, objectivePoint, OBJECTIVES, type Objective, type Operation } from '../core/operations';
+import { DEFAULT_OBJECTIVE, objectivePoint, OBJECTIVES, RESERVE_OBJECTIVE, type Objective, type Operation } from '../core/operations';
 import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from './aims';
@@ -715,7 +715,7 @@ function baseAim(view: BattlefieldView): AimCandidate {
 const general: Commander = {
   id: 'general',
   name: '武将',
-  description: '役割が正面・迂回なら敵の本陣を目指し（どこから攻め込むかは指示「目標」で決まる）、守備なら自軍の本陣を守る。部隊の動き方は、部隊の個性で決まる。',
+  description: '役割が正面・迂回なら敵の本陣を目指し（どこから攻め込むかは指示「目標」で決まる）、守備なら自軍の本陣を守る。予備は、攻めに出るまで守備と同じ。部隊の動き方は、部隊の個性で決まる。',
   aims: AIM_PRIORITY,
   decide: (view) => chooseAim([interceptIntruder(view), supportAlly(view), baseAim(view)], AIM_PRIORITY),
 };
@@ -729,19 +729,22 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
+ * - 予備は、攻めに出るまで守勢、出たあとは攻勢・すり抜けなので、どちらかで効けば効く（#216）
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊が本陣へ向かう敵を止めに戻るかは援護で決まる。#176）
  * - 指示は、攻勢で、索敵時が「直進」以外の部隊だけで効く（直進なら、敵に反応しないので忠実と同じ）
  * - 索敵時は、攻勢で、指示が「軽視」か、目標に地点がある（本陣・すり抜け以外。地点に着いたあとから効く）の部隊だけで効く（#172）
  */
 export function traitInEffect(traits: Traits, operation: Operation, id: TraitId, objective: Objective = DEFAULT_OBJECTIVE): boolean {
+  if (operation === 'reserve') return traitInEffect(traits, 'defense', id) || traitInEffect(traits, 'offense', id, RESERVE_OBJECTIVE);
   if (id === 'protect') return operation === 'defense';
   if (id === 'orders') return operation === 'offense' && traits.onSight !== 'proceed';
   if (id === 'onSight') return operation === 'offense' && (traits.orders === 'disregard' || OBJECTIVES[objective].offset !== undefined);
   return true;
 }
 
-/** 盤面の駒に付ける印。動き方の目立つ作戦（守勢）を 1 文字で示す。なければ undefined（待ち・戦い方の印は、個性とともに削除した。#142） */
+/** 盤面の駒に付ける印。動き方の目立つ作戦（守勢・予備）を 1 文字で示す。なければ undefined（待ち・戦い方の印は、個性とともに削除した。#142） */
 export function traitMark(_traits: Traits, operation: Operation): string | undefined {
   if (operation === 'defense') return '陣';
+  if (operation === 'reserve') return '予';
   return undefined;
 }
