@@ -1,6 +1,8 @@
 import { battlefieldViewFor, combatRulesOf, sameIntent, type Commander, type OrderIntent, type UnitView } from './commander';
 import { EPS, makeConfig, type GameConfig } from './config';
-import { OBJECTIVE_REACH, objectivePoint, RESERVE_OBJECTIVE, RESERVE_WAIT, resolveObjective, resolveOperation, type Objective, type Operation } from './operations';
+import {
+  AMBUSH_CLEAR, AMBUSH_LIMIT, AMBUSH_OBJECTIVE, AMBUSH_WAIT, OBJECTIVE_REACH, objectivePoint, RESERVE_OBJECTIVE, RESERVE_WAIT, resolveObjective, resolveOperation, type Objective, type Operation,
+} from './operations';
 import { resolveTraits, type Traits } from './traits';
 import { add, dist, headingOf, initialHeading, len, maxFractionOutsideCircle, scale, stepToward, sub } from './geometry';
 import type {
@@ -51,8 +53,11 @@ export type BattleEvent =
   | { time: number; kind: 'reactStart'; unit: string; target: string; reaction: Reaction; source?: 'ripple' }
   | { time: number; kind: 'reactEnd'; unit: string; target: string; why: 'destroyed' | 'lost' }
   | { time: number; kind: 'goal'; unit: string }
-  /** 予備の部隊が攻めに出た（#216） */
-  | { time: number; kind: 'sortie'; unit: string }
+  /**
+   * 予備の部隊（#216）か、待ち伏せの部隊（#221）が攻めに出た。ambush は待ち伏せの部隊だけに付け、
+   * 攻めが止んだので反撃に出た（counter）か、だれも戦わないまま時間がたった（limit）か
+   */
+  | { time: number; kind: 'sortie'; unit: string; ambush?: 'counter' | 'limit' }
   | { time: number; kind: 'order'; unit: string; aim?: string; intent: OrderIntent; reaction: Reaction };
 
 export type MarchEvent = { time: number; unit: string } & (
@@ -85,10 +90,12 @@ interface UnitState {
   detour: { blocker: UnitState; direction: 1 | -1 } | null;
   /** 部隊の個性（指定のない個性は既定の段階） */
   traits: Traits;
-  /** 部隊の作戦（指定がなければ攻勢）。予備は、攻めに出るまで守勢、出たあとは攻勢（#216） */
-  operation: Exclude<Operation, 'reserve'>;
+  /** 部隊の作戦（指定がなければ攻勢）。予備と待ち伏せは、攻めに出るまで守勢、出たあとは攻勢（#216・#221） */
+  operation: Exclude<Operation, 'reserve' | 'ambush'>;
   /** まだ攻めに出ていない予備の部隊か（#216） */
   reserve: boolean;
+  /** まだ攻めに出ていない待ち伏せの部隊か（#221） */
+  ambush: boolean;
   /** 部隊の目標（指定がなければ本陣） */
   objective: Objective;
   /** 目標の地点に一度でも着いたか（武将の判断のときに確かめる） */
@@ -143,6 +150,8 @@ export class Simulation {
   private readonly contacted = new Set<string>();
   /** 予備のいる軍で、攻勢の部隊がいなくなり、残った部隊のだれにも敵が見えなくなった時刻（#216） */
   private readonly quietSince: Partial<Record<Side, number>> = {};
+  /** 待ち伏せの部隊のいる軍で、一度戦ったあと、待ち伏せの部隊の近くに敵がいなくなった時刻（#221） */
+  private readonly clearSince: Partial<Record<Side, number>> = {};
   private readonly waypointArrivals = new Map<string, Map<string, number>>();
   private readonly arrivalTargets = new Map<string, Set<string>>();
   private readonly marchingTo = new Map<UnitState, number>();
@@ -213,8 +222,9 @@ export class Simulation {
         targetFromRipple: false,
         detour: null,
         traits: resolveTraits(unit.traits),
-        operation: role === 'reserve' ? 'defense' : role,
+        operation: role === 'reserve' || role === 'ambush' ? 'defense' : role,
         reserve: role === 'reserve',
+        ambush: role === 'ambush',
         objective: resolveObjective(unit.objective),
         objectiveReached: false,
         ...(commander && { commander }),
@@ -355,6 +365,7 @@ export class Simulation {
     }
 
     this.releaseReserves(t);
+    this.releaseAmbush(t);
 
     // 4. 武将の判断（一定の間隔と、接敵・撃破が起きたステップ）
     const decisionSteps = Math.max(1, Math.round(cfg.commanderDecisionInterval / dt));
@@ -449,6 +460,36 @@ export class Simulation {
     }
   }
 
+  /**
+   * 待ち伏せの部隊を攻めに出す（#221。docs/decisions/0036-ambush.md）。残った待ち伏せの部隊が全員、攻勢・本陣に変わる。
+   * - 自軍のだれかが一度でも戦ったあと、待ち伏せの部隊のどれからも AMBUSH_CLEAR マス以内に敵がいないまま AMBUSH_WAIT 秒たったとき
+   * - 自軍のだれも戦わないまま AMBUSH_LIMIT 秒たったとき（攻めてこない敵を、制限時間まで待ち続けないため）
+   * 出来事に残すので、同じステップで武将が判断し直す
+   */
+  private releaseAmbush(t: number): void {
+    for (const side of ['player', 'enemy'] as const) {
+      const waiting = this.alive(side).filter((u) => u.ambush);
+      if (waiting.length === 0) continue;
+      // 接敵は両軍のあいだで起きるので、どちらかの部隊が戦っていれば、自軍も戦っている
+      const fought = this.contacted.size > 0;
+      const foes = this.alive(side === 'player' ? 'enemy' : 'player');
+      if (fought) {
+        if (waiting.some((u) => foes.some((e) => dist(u.pos, e.pos) <= AMBUSH_CLEAR + EPS))) {
+          delete this.clearSince[side];
+          continue;
+        }
+        const since = this.clearSince[side] ??= t;
+        if (t - since < AMBUSH_WAIT - EPS) continue;
+      } else if (t < AMBUSH_LIMIT - EPS) continue;
+      for (const u of waiting) {
+        u.ambush = false;
+        u.operation = 'offense';
+        u.objective = AMBUSH_OBJECTIVE;
+        this.events.push({ time: t, kind: 'sortie', unit: u.id, ambush: fought ? 'counter' : 'limit' });
+      }
+    }
+  }
+
   /** 武将の付いた部隊の指示を決め直す。全員が同じ時点の戦場の様子を見て決める */
   private commandUnits(t: number): void {
     const units = this.alive();
@@ -472,7 +513,7 @@ export class Simulation {
     });
     const orders = units.map((u, i) => u.commander?.decide(
       battlefieldViewFor(views[u.side][i], views[u.side], {
-        ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation,
+        ...context, goals: goals[u.side], currentIntent: u.orderIntent, currentAim: u.orderAim, traits: u.traits, operation: u.operation, ambush: u.ambush,
         post: this.toCommander(u.post, u.side),
         objective: u.objective, objectiveReached: u.objectiveReached, sightRange: this.cfg.sightRange[u.traits.sight], combat,
       }),

@@ -3,7 +3,7 @@ import { EPS } from '../core/config';
 import { dist } from '../core/geometry';
 import { matchup } from '../core/matchup';
 import { FRONT_ARC_MAX, REAR_ARC_MIN } from '../core/simulation';
-import { DEFAULT_OBJECTIVE, objectivePoint, OBJECTIVES, RESERVE_OBJECTIVE, type Objective, type Operation } from '../core/operations';
+import { AMBUSH_FRONT, AMBUSH_OBJECTIVE, AMBUSH_RANGE, DEFAULT_OBJECTIVE, objectivePoint, OBJECTIVES, RESERVE_OBJECTIVE, type Objective, type Operation } from '../core/operations';
 import type { TraitId, TraitLevel, Traits } from '../core/traits';
 import type { Vec } from '../core/types';
 import { AIM_SCORE, AIM_PRIORITY, chooseAim, PROTECT_RANGE, type AimCandidate, type AimId } from './aims';
@@ -428,9 +428,12 @@ const POST_REACH = 0.1;
  */
 function interceptIntruder(view: BattlefieldView): AimCandidate | undefined {
   if (view.operation !== 'defense') return undefined;
-  const { self } = view;
+  const { self, ownGoal } = view;
   const range = PROTECT_RANGE[view.traits.protect];
-  const intruder = nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, self.pos) <= range));
+  // 待ち伏せの部隊は、自軍の本陣の前の範囲に見えている敵へ、自分から離れていても攻めかかる（どの部隊も同じ範囲の敵に向かうので、まとまって囲む。#221）
+  const zone = { x: ownGoal.x, y: ownGoal.y + AMBUSH_FRONT };
+  const ambushed = view.ambush ? nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, zone) <= AMBUSH_RANGE + EPS)) : undefined;
+  const intruder = ambushed ?? nearestUnit(self.pos, view.enemies.filter((enemy) => dist(enemy.pos, self.pos) <= range));
   if (!intruder) return undefined;
   return { aim: 'defend', score: AIM_SCORE.base, order: { intent: { kind: 'attack', target: intruder.id }, path: [intruder.pos], reaction: 'advance' } };
 }
@@ -715,7 +718,7 @@ function baseAim(view: BattlefieldView): AimCandidate {
 const general: Commander = {
   id: 'general',
   name: '武将',
-  description: '役割が正面・迂回なら敵の本陣を目指し（どこから攻め込むかは指示「目標」で決まる）、守備なら自軍の本陣を守る。予備は、攻めに出るまで守備と同じ。部隊の動き方は、部隊の個性で決まる。',
+  description: '役割が正面・迂回なら敵の本陣を目指し（どこから攻め込むかは指示「目標」で決まる）、守備なら自軍の本陣を守る。予備は、攻めに出るまで守備と同じ。待ち伏せは、本陣の前に入った敵へまとまって攻めかかり、攻めが止んだら反撃に出る。部隊の動き方は、部隊の個性で決まる。',
   aims: AIM_PRIORITY,
   decide: (view) => chooseAim([interceptIntruder(view), supportAlly(view), baseAim(view)], AIM_PRIORITY),
 };
@@ -729,22 +732,24 @@ export const COMMANDERS: Readonly<Record<string, Commander>> = Object.freeze({
 
 /**
  * 個性 id が、この作戦と個性の組み合わせの部隊の動きに効くか（画面の注記に使う）。
- * - 予備は、攻めに出るまで守勢、出たあとは攻勢・すり抜けなので、どちらかで効けば効く（#216）
+ * - 予備は、攻めに出るまで守勢、出たあとは攻勢・すり抜けなので、どちらかで効けば効く（#216）。待ち伏せも同じ（出たあとは攻勢・本陣。#221）
  * - 迎撃は、守勢の部隊だけで効く（攻勢の部隊が本陣へ向かう敵を止めに戻るかは援護で決まる。#176）
  * - 指示は、攻勢で、索敵時が「直進」以外の部隊だけで効く（直進なら、敵に反応しないので忠実と同じ）
  * - 索敵時は、攻勢で、指示が「軽視」か、目標に地点がある（本陣・すり抜け以外。地点に着いたあとから効く）の部隊だけで効く（#172）
  */
 export function traitInEffect(traits: Traits, operation: Operation, id: TraitId, objective: Objective = DEFAULT_OBJECTIVE): boolean {
   if (operation === 'reserve') return traitInEffect(traits, 'defense', id) || traitInEffect(traits, 'offense', id, RESERVE_OBJECTIVE);
+  if (operation === 'ambush') return traitInEffect(traits, 'defense', id) || traitInEffect(traits, 'offense', id, AMBUSH_OBJECTIVE);
   if (id === 'protect') return operation === 'defense';
   if (id === 'orders') return operation === 'offense' && traits.onSight !== 'proceed';
   if (id === 'onSight') return operation === 'offense' && (traits.orders === 'disregard' || OBJECTIVES[objective].offset !== undefined);
   return true;
 }
 
-/** 盤面の駒に付ける印。動き方の目立つ作戦（守勢・予備）を 1 文字で示す。なければ undefined（待ち・戦い方の印は、個性とともに削除した。#142） */
+/** 盤面の駒に付ける印。動き方の目立つ作戦（守勢・予備・待ち伏せ）を 1 文字で示す。なければ undefined（待ち・戦い方の印は、個性とともに削除した。#142） */
 export function traitMark(_traits: Traits, operation: Operation): string | undefined {
   if (operation === 'defense') return '陣';
   if (operation === 'reserve') return '予';
+  if (operation === 'ambush') return '伏';
   return undefined;
 }

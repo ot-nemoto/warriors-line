@@ -414,7 +414,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
 
   /** 効く条件のある個性の、条件の説明 */
   const TRAIT_CONDITION: Partial<Record<TraitId, string>> = {
-    protect: '役割が「守備」「予備」の部隊',
+    protect: '役割が「守備」「予備」「待ち伏せ」の部隊',
     orders: '役割が「正面」「迂回」で、索敵時が「直進」以外の部隊',
     onSight: '役割が「正面」「迂回」で、指示が「軽視」か、目標が本陣・すり抜け以外（地点に着いたあとから効く）の部隊',
   };
@@ -430,7 +430,7 @@ function showSetup(replay?: ReturnType<typeof createReplay>): void {
     }));
     return `<div class="setting-row operation-control"><span class="setting-name" id="${prefix}-role">役割</span>
       ${segmented(`${prefix}-role`, 'role', options, current)}
-      <p class="small trait-description">${current === undefined ? '部隊ごとに、正面・迂回・守備・予備のどれを受け持つかを決める。' : `<strong>${esc(ROLES[current].name)}</strong>：${esc(ROLES[current].description)}`}</p>
+      <p class="small trait-description">${current === undefined ? '部隊ごとに、正面・迂回・守備・予備・待ち伏せのどれを受け持つかを決める。' : `<strong>${esc(ROLES[current].name)}</strong>：${esc(ROLES[current].description)}`}</p>
     </div>`;
   }
 
@@ -800,7 +800,7 @@ const WINNER_LABEL = { player: 'プレイヤーの勝利', enemy: '敵の勝利'
 // 倍率表示の「×1」は観戦用に調整した基準再生速度。
 const NORMAL_PLAYBACK_RATE = 0.65;
 
-/** 行動履歴に並べる出来事：武将の指示の変更と、予備の部隊が攻めに出たこと（#216） */
+/** 行動履歴に並べる出来事：武将の指示の変更と、予備の部隊（#216）・待ち伏せの部隊（#221）が攻めに出たこと */
 type HistoryEvent = Extract<BattleEvent, { kind: 'order' | 'sortie' }>;
 
 function historyEvents(result: { events: BattleEvent[] }): HistoryEvent[] {
@@ -825,6 +825,8 @@ function createBattleHistory(setup: BattleSetup, events: HistoryEvent[], dt: num
   }
 
   function historyLabel(event: HistoryEvent): string {
+    if (event.kind === 'sortie' && event.ambush === 'counter') return '待ち伏せ：近くに敵がいなくなったので、反撃に出る';
+    if (event.kind === 'sortie' && event.ambush === 'limit') return '待ち伏せ：敵が攻めてこないので、攻めに出る';
     if (event.kind === 'sortie') return '予備：攻める部隊がいなくなり、敵も見えないので、攻めに出る';
     const aim = aimLabel(event.aim);
     return `${aim ? `狙い：${aim}・` : ''}指示：${intentLabel(event.intent)}・索敵時は「${REACTION_LABEL[event.reaction]}」`;
