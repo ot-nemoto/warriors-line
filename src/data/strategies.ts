@@ -45,7 +45,7 @@ export const STRATEGIES: Readonly<Record<StrategyId, StrategyDefinition>> = Obje
   totalDefense: {
     name: '専守防衛',
     victory: '時間切れの判定',
-    description: '全部隊が守備になり、自軍の本陣の前で迎え撃つ。敵を本陣に入れずに削り、時間切れのときに残りの兵が多いほうで勝つ。',
+    description: '全部隊が守備になり、自軍の本陣の前で迎え撃つ。敵を本陣に入れずに削り、時間切れのときに残りの兵が多いほうで勝つ（部隊は動かさないので、本陣の前にまとめた配置で使う。左右に散った配置では、本陣の前が薄くなり、敵に入られやすい）。',
     usesGuards: false,
   },
 });
