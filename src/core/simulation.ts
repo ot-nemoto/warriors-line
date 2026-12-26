@@ -55,7 +55,7 @@ export type BattleEvent =
   | { time: number; kind: 'goal'; unit: string }
   /**
    * 予備の部隊（#216）か、待ち伏せの部隊（#221）が攻めに出た。ambush は待ち伏せの部隊だけに付け、
-   * 攻めが止んだので反撃に出た（counter）か、だれも戦わないまま時間がたった（limit）か
+   * 攻めが止んだので反撃に出た（counter）か、待ち伏せの部隊がどれも戦わないまま時間がたった（limit）か
    */
   | { time: number; kind: 'sortie'; unit: string; ambush?: 'counter' | 'limit' }
   | { time: number; kind: 'order'; unit: string; aim?: string; intent: OrderIntent; reaction: Reaction };
@@ -150,7 +150,7 @@ export class Simulation {
   private readonly contacted = new Set<string>();
   /** 予備のいる軍で、攻勢の部隊がいなくなり、残った部隊のだれにも敵が見えなくなった時刻（#216） */
   private readonly quietSince: Partial<Record<Side, number>> = {};
-  /** 待ち伏せの部隊のいる軍で、一度戦ったあと、待ち伏せの部隊の近くに敵がいなくなった時刻（#221） */
+  /** 待ち伏せの部隊が一度戦ったあと、その近くに敵がいなくなった時刻（#221） */
   private readonly clearSince: Partial<Record<Side, number>> = {};
   private readonly waypointArrivals = new Map<string, Map<string, number>>();
   private readonly arrivalTargets = new Map<string, Set<string>>();
@@ -462,16 +462,16 @@ export class Simulation {
 
   /**
    * 待ち伏せの部隊を攻めに出す（#221。docs/decisions/0036-ambush.md）。残った待ち伏せの部隊が全員、攻勢・本陣に変わる。
-   * - 自軍のだれかが一度でも戦ったあと、待ち伏せの部隊のどれからも AMBUSH_CLEAR マス以内に敵がいないまま AMBUSH_WAIT 秒たったとき
-   * - 自軍のだれも戦わないまま AMBUSH_LIMIT 秒たったとき（攻めてこない敵を、制限時間まで待ち続けないため）
+   * - 待ち伏せの部隊のどれかが一度でも戦ったあと、残った待ち伏せの部隊のどれからも AMBUSH_CLEAR マス以内に敵がいないまま AMBUSH_WAIT 秒たったとき
+   * - 待ち伏せの部隊がどれも戦わないまま AMBUSH_LIMIT 秒たったとき（攻めてこない敵を、制限時間まで待ち続けないため）
    * 出来事に残すので、同じステップで武将が判断し直す
    */
   private releaseAmbush(t: number): void {
     for (const side of ['player', 'enemy'] as const) {
       const waiting = this.alive(side).filter((u) => u.ambush);
       if (waiting.length === 0) continue;
-      // 接敵は両軍のあいだで起きるので、どちらかの部隊が戦っていれば、自軍も戦っている
-      const fought = this.contacted.size > 0;
+      // ほかの役割の味方が離れた所で戦っているだけでは、待つのをやめない（PR #222 のレビュー）。倒れた部隊も、戦った部隊として数える
+      const fought = this.units.some((u) => u.side === side && u.ambush && this.contacted.has(u.id));
       const foes = this.alive(side === 'player' ? 'enemy' : 'player');
       if (fought) {
         if (waiting.some((u) => foes.some((e) => dist(u.pos, e.pos) <= AMBUSH_CLEAR + EPS))) {

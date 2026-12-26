@@ -68,6 +68,17 @@ describe('役割「待ち伏せ」（#221）', () => {
     expect(sorties(result)).toEqual([]);
   });
 
+  it('ほかの役割の味方が離れた所で戦っても、待ち伏せの部隊は、自分たちが戦うまで反撃に出ない（PR #222 のレビュー）', () => {
+    // 正面の a が、盤面の奥の camper と先に戦う。待ち伏せの範囲に入る赤はいない
+    const attacker: Placed = { id: 'a', type: 'archer', pos: { x: 9.5, y: 3 }, path: [{ x: 9.5, y: 9 }] };
+    // もう 1 部隊の赤は、奥の左端にとどまる（camper が倒れても、戦闘が終わらないように）
+    const result = run([ambush('l', 2), ambush('r', 4), attacker], [camper, { ...camper, id: 'y', pos: { x: 0.5, y: 9.5 } }]);
+    const contact = result.events.find((e) => e.kind === 'contact')!;
+    expect(contact).toMatchObject({ a: 'P:a' });
+    expect(contact.time + AMBUSH_WAIT).toBeLessThan(AMBUSH_LIMIT - 5);
+    expect(sorties(result).map(({ time, ambush: why }) => `${time.toFixed(2)} ${why}`)).toEqual(Array(2).fill(`${AMBUSH_LIMIT.toFixed(2)} limit`));
+  });
+
   it('敵が攻めてこなければ、30 秒で自分から攻めに出る', () => {
     const result = run([ambush('l', 3), ambush('r', 7)], [camper]);
     expect(sorties(result).map(({ unit, ambush: why }) => `${unit} ${why}`)).toEqual(['P:l limit', 'P:r limit']);

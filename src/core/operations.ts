@@ -32,14 +32,14 @@ export const AMBUSH_RANGE = 4;
 export const AMBUSH_WAIT = 3;
 export const AMBUSH_CLEAR = 4;
 
-/** 自軍が一度も戦わなければ、待ち伏せの部隊が自分から攻めに出る時刻（秒） */
+/** 待ち伏せの部隊がどれも一度も戦わなければ、自分から攻めに出る時刻（秒） */
 export const AMBUSH_LIMIT = 30;
 
 /** 待ち伏せの部隊が攻めに出るときの目標。すり抜けでも勝ち数はほぼ同じで、本陣のほうが、敵を倒して（全滅で）勝つことが多い（#221） */
 export const AMBUSH_OBJECTIVE = 'base' satisfies Objective;
 
 /** 待ち伏せの決まり（説明の文言に使う） */
-const AMBUSH_RULE = `自軍の本陣の前（${AMBUSH_FRONT} マス前の地点から ${AMBUSH_RANGE} マス以内）に敵が見えたら、その中の一番近い敵へ攻めかかる。一度戦ったあと、待ち伏せの部隊の近く（${AMBUSH_CLEAR} マス以内）に敵がいないまま ${AMBUSH_WAIT} 秒たつと、反撃に出て、正面から敵の本陣へ向かう（待ち伏せには戻らない）。${AMBUSH_LIMIT} 秒たっても自軍のだれも戦っていなければ、同じように攻めに出る。`;
+const AMBUSH_RULE = `自軍の本陣の前（${AMBUSH_FRONT} マス前の地点から ${AMBUSH_RANGE} マス以内）に敵が見えたら、その中の一番近い敵へ攻めかかる。待ち伏せの部隊のどれかが一度戦ったあと、残った待ち伏せの部隊の近く（${AMBUSH_CLEAR} マス以内）に敵がいないまま ${AMBUSH_WAIT} 秒たつと、反撃に出て、正面から敵の本陣へ向かう（待ち伏せには戻らない）。${AMBUSH_LIMIT} 秒たっても待ち伏せの部隊がどれも戦っていなければ、同じように攻めに出る。`;
 
 export const OPERATIONS: Readonly<Record<Operation, OperationDefinition>> = Object.freeze({
   offense: { name: '攻勢', description: '敵の本陣を目指す（どこから攻め込むかは指示「目標」で決まる）。自軍の本陣へ向かう敵は、本陣に着く前に追いつけて、ほかに止める味方がいなければ、援護で止めに戻る（個性「援護」）。' },
