@@ -1497,10 +1497,11 @@ describe('役割（#199）', () => {
     expect(roleOf('defense', undefined)).toBe('guard');
     expect(roleOf('defense', 'left')).toBe('guard');
     expect(roleOf('reserve', undefined)).toBe('reserve');
+    expect(roleOf('ambush', undefined)).toBe('ambush');
   });
 
   it('どの作戦・目標の組も、どれか 1 つの役割になり、その役割で選べる目標になっている', () => {
-    for (const operation of ['offense', 'defense', 'reserve'] as const) {
+    for (const operation of ['offense', 'defense', 'reserve', 'ambush'] as const) {
       for (const objective of OBJECTIVE_IDS) {
         const role = roleOf(operation, objective);
         expect(ROLES[role].operation).toBe(operation);
@@ -1518,10 +1519,11 @@ describe('役割（#199）', () => {
     expect(roleSetup('flank', undefined, false)).toEqual({ operation: 'offense', objective: 'right' });
     expect(roleSetup('guard', 'left')).toEqual({ operation: 'defense' });
     expect(roleSetup('reserve', 'left')).toEqual({ operation: 'reserve' });
+    expect(roleSetup('ambush', 'left')).toEqual({ operation: 'ambush' });
   });
 
-  it('役割の一覧は正面・迂回・守備・予備で、目標はどれか 1 つの役割にだけ入る', () => {
-    expect(ROLE_IDS.map((id) => ROLES[id].name)).toEqual(['正面', '迂回', '守備', '予備']);
+  it('役割の一覧は正面・迂回・守備・予備・待ち伏せで、目標はどれか 1 つの役割にだけ入る', () => {
+    expect(ROLE_IDS.map((id) => ROLES[id].name)).toEqual(['正面', '迂回', '守備', '予備', '待ち伏せ']);
     const objectives = ROLE_IDS.flatMap((id) => [...ROLES[id].objectives]);
     expect([...objectives].sort()).toEqual([...OBJECTIVE_IDS].sort());
   });

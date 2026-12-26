@@ -4,9 +4,9 @@ import type { ArmySetup, Side, UnitSetup } from '../core/types';
 /**
  * 作戦（#200。docs/decisions/0031-strategies.md）。軍全体で選び、配置の場所に応じて各部隊に役割（#199）を入れるプリセット。
  * 作戦は役割（作戦 operation・目標 objective）だけを入れ、部隊の位置・兵種・個性は変えない。
- * 個性を外して考えた、どう攻めて勝つかの型（#198）。勝ち筋は、本陣到達か、時間切れの判定。
+ * 個性を外して考えた、どう攻めて勝つかの型（#198）。勝ち筋は、本陣到達・全滅・時間切れの判定のどれか。
  */
-export type StrategyId = 'allOut' | 'centralBreak' | 'doubleEnvelopment' | 'flankBreak' | 'totalDefense';
+export type StrategyId = 'allOut' | 'centralBreak' | 'doubleEnvelopment' | 'flankBreak' | 'totalDefense' | 'ambush';
 
 export interface StrategyDefinition {
   name: string;
@@ -48,6 +48,12 @@ export const STRATEGIES: Readonly<Record<StrategyId, StrategyDefinition>> = Obje
     description: '全部隊が守備になり、自軍の本陣の前で迎え撃つ。敵を本陣に入れずに削り、時間切れのときに残りの兵が多いほうで勝つ（部隊は動かさないので、本陣の前にまとめた配置で使う。左右に散った配置では、本陣の前が薄くなり、敵に入られやすい）。',
     usesGuards: false,
   },
+  ambush: {
+    name: '待ち伏せ',
+    victory: '全滅',
+    description: '守り以外の全部隊が、置いた位置で敵を待つ。本陣の前に入ってきた敵にまとまって攻めかかって倒し、攻めが止んだら全員で反撃に出る。敵が攻めてこなければ、しばらく待ってから自分から攻める（部隊は動かさないので、本陣の前にまとめた配置で使う。左右に散った配置では、本陣の前が薄くなり、敵に入られやすい）。',
+    usesGuards: true,
+  },
 });
 
 /** 作戦の一覧（定義の順） */
@@ -88,6 +94,7 @@ interface RoleAssignment {
 const FRONTAL: RoleAssignment = { operation: 'offense', objective: 'base' };
 const GUARD: RoleAssignment = { operation: 'defense', objective: 'base' };
 const RESERVE: RoleAssignment = { operation: 'reserve', objective: 'base' };
+const AMBUSH: RoleAssignment = { operation: 'ambush', objective: 'base' };
 
 /**
  * 作戦 strategy で、軍 side（盤面の一辺 fieldSize）の部隊に入れる役割（部隊と同じ順）。
@@ -133,6 +140,9 @@ export function strategyRoles(units: readonly UnitSetup[], side: Side, strategy:
       }
       break;
     }
+    case 'ambush':
+      for (const { index } of attackers) roles[index] = AMBUSH;
+      break;
     default:
       break;
   }

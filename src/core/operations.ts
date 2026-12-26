@@ -6,8 +6,9 @@ import type { Vec } from './types';
  * 個性（部隊の動き方の癖）とは別で、武将が何のために動くか（敵の本陣を目指すか、自軍の本陣を守るか）を決める。
  * 個性「迎撃」は、守勢の武将が、いつ迎え撃ちに出るかを決める（docs/decisions/0014-operations.md）。
  * 予備（reserve。#216）は、攻めに出るまで守勢として動き、出たあとは攻勢・すり抜けとして動く。武将に渡すのは攻勢か守勢だけ（src/core/simulation.ts）。
+ * 待ち伏せ（ambush。#221）も同じで、攻めに出るまでは守勢（待ち伏せの範囲に見えた敵へ攻めかかる）、出たあとは攻勢・本陣として動く。
  */
-export type Operation = 'offense' | 'defense' | 'reserve';
+export type Operation = 'offense' | 'defense' | 'reserve' | 'ambush';
 
 export interface OperationDefinition {
   name: string;
@@ -23,10 +24,28 @@ export const RESERVE_OBJECTIVE = 'slip' satisfies Objective;
 /** 予備の決まり（説明の文言に使う） */
 const RESERVE_RULE = `自軍の攻める部隊（正面・迂回）が全部倒れ、残った自軍のだれにも敵が見えないまま ${RESERVE_WAIT} 秒たつと、攻めに出て、すり抜けで敵の本陣へ向かう（守りには戻らない）。初めから攻める部隊がいなければ、攻めに出ない。`;
 
+/** 待ち伏せの範囲：自軍の本陣から前（敵の本陣の側）へ AMBUSH_FRONT マスの地点を中心に、AMBUSH_RANGE マス以内（#221。docs/decisions/0036-ambush.md） */
+export const AMBUSH_FRONT = 4;
+export const AMBUSH_RANGE = 4;
+
+/** 待ち伏せの部隊が反撃に出るまで、待ち伏せの部隊のどれからも AMBUSH_CLEAR マス以内に敵がいない時間が続く長さ（秒） */
+export const AMBUSH_WAIT = 3;
+export const AMBUSH_CLEAR = 4;
+
+/** 待ち伏せの部隊がどれも一度も戦わなければ、自分から攻めに出る時刻（秒） */
+export const AMBUSH_LIMIT = 30;
+
+/** 待ち伏せの部隊が攻めに出るときの目標。すり抜けでも勝ち数はほぼ同じで、本陣のほうが、敵を倒して（全滅で）勝つことが多い（#221） */
+export const AMBUSH_OBJECTIVE = 'base' satisfies Objective;
+
+/** 待ち伏せの決まり（説明の文言に使う） */
+const AMBUSH_RULE = `自軍の本陣の前（${AMBUSH_FRONT} マス前の地点から ${AMBUSH_RANGE} マス以内）に敵が見えたら、その中の一番近い敵へ攻めかかる。待ち伏せの部隊のどれかが一度戦ったあと、残った待ち伏せの部隊の近く（${AMBUSH_CLEAR} マス以内）に敵がいないまま ${AMBUSH_WAIT} 秒たつと、反撃に出て、正面から敵の本陣へ向かう（待ち伏せには戻らない）。${AMBUSH_LIMIT} 秒たっても待ち伏せの部隊がどれも戦っていなければ、同じように攻めに出る。`;
+
 export const OPERATIONS: Readonly<Record<Operation, OperationDefinition>> = Object.freeze({
   offense: { name: '攻勢', description: '敵の本陣を目指す（どこから攻め込むかは指示「目標」で決まる）。自軍の本陣へ向かう敵は、本陣に着く前に追いつけて、ほかに止める味方がいなければ、援護で止めに戻る（個性「援護」）。' },
   defense: { name: '守勢', description: '置いた位置（持ち場）で待ち、敵が見えていなければ前（敵の本陣の側）を、見えていればその敵の方を向いておき、敵が近づいたら迎え撃ちに出る。迎え撃ったあとは、前を向いたまま持ち場へ戻る（いつ出るかは個性「迎撃」で決まる）。' },
   reserve: { name: '予備', description: `ふだんは守勢と同じ。${RESERVE_RULE}` },
+  ambush: { name: '待ち伏せ', description: `守勢と同じく持ち場で待つ。${AMBUSH_RULE}` },
 });
 
 /** 指定しないときの作戦 */
@@ -132,14 +151,15 @@ export function objectivePoint(objective: Objective, enemyGoal: Vec, fieldSize: 
  * - 迂回：攻勢で、目標が本陣左・右か本陣手前左・右
  * - 守備：守勢
  * - 予備：予備（攻めに出るまでは守備と同じ。#216）
+ * - 待ち伏せ：待ち伏せ（自軍の本陣の前で敵を囲み、攻めが止んだら反撃に出る。#221）
  */
-export type Role = 'frontal' | 'flank' | 'guard' | 'reserve';
+export type Role = 'frontal' | 'flank' | 'guard' | 'reserve' | 'ambush';
 
 export interface RoleDefinition {
   name: string;
   description: string;
   operation: Operation;
-  /** この役割で選べる目標（定義の順。先頭がこの役割の既定）。守備・予備は目標がない */
+  /** この役割で選べる目標（定義の順。先頭がこの役割の既定）。守備・予備・待ち伏せは目標がない */
   objectives: readonly Objective[];
 }
 
@@ -168,6 +188,12 @@ export const ROLES: Readonly<Record<Role, RoleDefinition>> = Object.freeze({
     operation: 'reserve',
     objectives: Object.freeze([] as const),
   },
+  ambush: {
+    name: '待ち伏せ',
+    description: `守備と同じく持ち場で待つ。${AMBUSH_RULE}`,
+    operation: 'ambush',
+    objectives: Object.freeze([] as const),
+  },
 });
 
 /** 指定しないときの役割（作戦・目標が既定のときの役割） */
@@ -184,7 +210,7 @@ export function isRole(value: unknown): value is Role {
 /** 作戦 operation と目標 objective（指定がなければ既定）から、部隊の役割を出す */
 export function roleOf(operation: Operation | undefined, objective: Objective | undefined): Role {
   if (resolveOperation(operation) === 'defense') return 'guard';
-  if (operation === 'reserve') return 'reserve';
+  if (operation === 'reserve' || operation === 'ambush') return operation;
   return (ROLES.flank.objectives as readonly Objective[]).includes(resolveObjective(objective)) ? 'flank' : 'frontal';
 }
 

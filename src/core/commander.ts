@@ -96,6 +96,8 @@ export interface BattlefieldView {
   traits: Traits;
   /** 自分の部隊の作戦（指定がなければ攻勢） */
   operation: Operation;
+  /** 自分の部隊が、攻めに出る前の待ち伏せの部隊か（operation は守勢で渡す。#221） */
+  ambush: boolean;
   /** 自分の部隊の目標（指定がなければ本陣。地点は src/core/operations.ts の objectivePoint） */
   objective: Objective;
   /** 自分の部隊が、目標の地点に一度でも着いたか（地点から OBJECTIVE_REACH 以内に入ったか。着いたあとは敵の本陣へ向かう） */
@@ -161,7 +163,7 @@ export function battlefieldViewFor(
   self: UnitView,
   units: readonly UnitView[],
   context: Pick<BattlefieldView, 'time' | 'fieldSize' | 'reactionRadius' | 'currentIntent' | 'currentAim' | 'traits' | 'sightRange'>
-    & Partial<Pick<BattlefieldView, 'operation' | 'objective' | 'objectiveReached' | 'combat' | 'post'>> & { goals: Record<Side, Vec> },
+    & Partial<Pick<BattlefieldView, 'operation' | 'ambush' | 'objective' | 'objectiveReached' | 'combat' | 'post'>> & { goals: Record<Side, Vec> },
 ): BattlefieldView {
   const enemySide: Side = self.side === 'player' ? 'enemy' : 'player';
   return {
@@ -178,6 +180,7 @@ export function battlefieldViewFor(
     traits: context.traits,
     // 作戦を指定しなければ攻勢（UnitSetup と同じ）
     operation: context.operation ?? DEFAULT_OPERATION,
+    ambush: context.ambush ?? false,
     objective: context.objective ?? DEFAULT_OBJECTIVE,
     objectiveReached: context.objectiveReached ?? false,
     sightRange: context.sightRange,

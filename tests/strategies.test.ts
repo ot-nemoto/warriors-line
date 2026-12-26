@@ -71,6 +71,18 @@ describe('作戦（#200）', () => {
     }
   });
 
+  it('待ち伏せ：守り以外の全部隊が待ち伏せ（#221）', () => {
+    expect(rolesById(applied('enemy', 'ambush', 3))).toEqual({
+      s1: 'ambush:base', s2: 'ambush:base', s3: 'ambush:base', s4: 'ambush:base', c1: 'ambush:base', a1: 'ambush:base', c2: 'ambush:base', ...GUARDS,
+    });
+  });
+
+  it('待ち伏せは、攻めてきた敵を倒しきって勝ち、同じ場面の専守防衛は、時間切れまで決まらない（標準型・守り 3 対 3。#221）', () => {
+    const run = (id: StrategyId) => runBattle({ player: applied('player', id, 3), enemy: applied('enemy', 'centralBreak', 3) }, cfg, COMMANDERS);
+    expect(run('ambush')).toMatchObject({ winner: 'player', reason: 'annihilation' });
+    expect(run('totalDefense').reason).toBe('timeout');
+  });
+
   it('守りの数を変えると、自軍の本陣に近い部隊から守備（総攻撃は予備）になる', () => {
     for (const [id, guard] of [['allOut', 'reserve:base'], ['centralBreak', 'guard:base']] as const) {
       const guardsOf = (guards: number) => Object.entries(rolesById(applied('enemy', id, guards))).filter(([, role]) => role === guard).map(([unit]) => unit).sort();
